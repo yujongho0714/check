@@ -112,6 +112,9 @@ class SmsService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
     private var started = false
+    private var smsRegistered = false
+    private val syncKick = Channel<Unit>(Channel.CONFLATED)
+    private var smsObserver: android.database.ContentObserver? = null
     private lateinit var prefs: Prefs
     private lateinit var classTimes: ClassTimes
     @Volatile private var students: List<Student> = emptyList()
@@ -184,6 +187,35 @@ class SmsService : Service() {
         }
     }
 
+    /** 문자 받기 권한이 있으면 수신 감시를 (한 번만) 켬. 5분 점검 알람·권한 허용 직후에도 불러서, 권한을 늦게 줘도 놓치지 않아요 */
+    private fun ensureSmsReceiver() {
+        if (smsRegistered) return
+        if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) return
+        ContextCompat.registerReceiver(this, smsReceiver, IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION), ContextCompat.RECEIVER_EXPORTED)
+        smsRegistered = true
+    }
+
+    /** 폰 문자함 전체(받은 문자 + 내가 직접 보낸 문자)를 PC [💬 문자]로 계속 올림 — 문자함이 바뀔 때마다 + 1분마다 (문자함 읽기 권한 필요) */
+    private fun startSmsSync() {
+        runCatching {
+            val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) { syncKick.trySend(Unit) }
+            }
+            contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, obs)
+            smsObserver = obs
+        }
+        scope.launch {
+            while (isActive) {
+                try {
+                    val n = SmsSync.run(this@SmsService, students)
+                    if (n > 0) android.util.Log.d(TAG, "문자함 → PC ${n}건 동기화")
+                } catch (e: Exception) { android.util.Log.w(TAG, "문자함 동기화 실패: ${e.message}") }
+                kotlinx.coroutines.withTimeoutOrNull(60_000L) { syncKick.receive() }
+                delay(3_000) // 한 통이 여러 번 알려 와도 한 번에 처리
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -200,7 +232,7 @@ class SmsService : Service() {
         val n = buildNotification("시작하는 중…")
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(NOTI_ID, n)
-        if (!started) { started = true; begin() }
+        if (!started) { started = true; begin() } else ensureSmsReceiver() // 문자 받기 권한을 나중에 허용해도 서버를 껐다 켜지 않고 바로 문자 감시 시작
         scheduleWatchdog(this)
         return START_STICKY // 시스템이 죽여도 다시 살림
     }
@@ -228,9 +260,8 @@ class SmsService : Service() {
         ContextCompat.registerReceiver(this, deliveryReceiver, IntentFilter(SmsSender.ACTION_DELIVERED), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         // 학부모 문자 수신 감지 (문자 받기 권한이 있을 때 동작)
-        if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED) {
-            ContextCompat.registerReceiver(this, smsReceiver, IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION), ContextCompat.RECEIVER_EXPORTED)
-        }
+        ensureSmsReceiver()
+        startSmsSync()
 
         // 실시간 감시
         listener = Repo.events().whereEqualTo("status", Status.PENDING).addSnapshotListener { snap, e ->
@@ -443,14 +474,17 @@ class SmsService : Service() {
         words.split(",", "\n").map { it.trim() }.filter { it.isNotEmpty() }.any { body.contains(it) }
 
     private fun onSmsReceived(from: String, body: String) {
+        SmsSync.note(this, "in", from, body) // 이미 기록하는 문자는 문자함 동기화가 다시 올리지 않게
         val matched = students.filter { s -> s.status != StudentStatus.LEFT && s.phones.any { Repo.normalizePhone(it) == from } }
         val absent = hasWord(body, prefs.absentWords)
         val schedule = !absent && prefs.scheduleToKakao && hasWord(body, prefs.scheduleWords)
 
         // ── 등록 안 된 번호: 결석 키워드가 있을 때만 (광고 문자는 제외) → 어느 아이인지 고르는 창 ──
         if (matched.isEmpty()) {
-            if (!absent || body.contains("(광고)") || body.contains("무료수신거부")) return
+            if (body.contains("(광고)") || body.contains("무료수신거부")) return
+            // 결석 키워드가 없어도 PC [받은 문자]에 남김 (등록 안 된 번호의 학부모 연락을 놓치지 않게)
             val id = Inbox.add(from, body, emptyList(), "", InboxKind.UNKNOWN)
+            if (!absent) { notifyMissed(Repo.prettyPhone(from), "등록 안 된 번호", body); return }
             if (!prefs.smsPopup) return
             val header = "등록 안 된 번호 ${Repo.prettyPhone(from)} 문자"
             openReason(ReasonActivity.intent(this, emptyList(), from, header, false)
@@ -553,6 +587,8 @@ class SmsService : Service() {
         runCatching { unregisterReceiver(deliveryReceiver) }
         runCatching { unregisterReceiver(phoneReceiver) }
         runCatching { unregisterReceiver(smsReceiver) }
+        smsObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
+        smsRegistered = false
         scope.cancel()
         runCatching { Repo.heartbeat("server", mapOf("running" to false)) }
         runCatching { wakeLock?.release() }

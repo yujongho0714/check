@@ -34,6 +34,7 @@ object SmsSender {
 
     suspend fun send(ctx: Context, phone: String, text: String, eventId: String? = null): String? {
         if (text.isBlank()) return "문자 내용이 비어 있음"
+        SmsSync.note(ctx, "out", phone, text) // 이 앱이 보낸 문자는 '내 문자 내역 동기화'에서 빼려고 기록
         // 성공은 "" , 실패는 이유 문자열, 시간초과는 null
         val r: String = withTimeoutOrNull(30_000L) {
         suspendCancellableCoroutine<String> { cont ->

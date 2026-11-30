@@ -220,6 +220,8 @@ private fun StatusAndLog() {
     }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         refresh()
+        // 서버가 이미 켜져 있으면 방금 허용한 권한(문자 받기 등)을 바로 쓰도록 서비스에 알림
+        if (SmsService.running.value) runCatching { androidx.core.content.ContextCompat.startForegroundService(ctx, Intent(ctx, SmsService::class.java)) }
         // 안드로이드가 창을 안 띄우고 바로 거절한 경우(예전에 거부했거나 '제한된 설정') → 앱 설정 화면으로 보내서 직접 허용
         if (res.values.any { !it }) {
             android.widget.Toast.makeText(ctx, "권한 → 해당 항목을 '허용'으로 바꿔 주세요. 회색이면 오른쪽 위 ⋮ → '제한된 설정 허용' 먼저", android.widget.Toast.LENGTH_LONG).show()
@@ -260,7 +262,7 @@ private fun StatusAndLog() {
                     CheckRow("문자 받기 권한 (학부모 문자 오면 사유 입력 창)", recvOk) {
                         permLauncher.launch(arrayOf(Manifest.permission.RECEIVE_SMS))
                     }
-                    CheckRow("(선택) 문자함 확인 권한 (보낸 문자가 문자함에 있으면 '전송됨'으로 표시)", readOk) {
+                    CheckRow("문자함 읽기 권한 (내 문자 내역 전체를 PC로 가져오기 · 보낸 문자 '전송됨' 표시)", readOk) {
                         permLauncher.launch(arrayOf(Manifest.permission.READ_SMS))
                     }
                     CheckRow("알림 표시 권한", notiOk) {
