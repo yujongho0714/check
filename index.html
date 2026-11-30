@@ -364,7 +364,7 @@ function onAuth(user){
   unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['today']); }, err));
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
-  unsubs.push(onSnapshot(query(collection(db, 'inbox'), orderBy('at', 'desc'), limit(300)), snap => { S.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['absent', 'chat']); updChatBadge(); }, () => {}));
+  unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', Date.now() - 90 * 864e5), orderBy('at', 'desc'), limit(2500)), snap => { S.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['absent', 'chat']); updChatBadge(); }, () => {}));
   unsubs.push(onSnapshot(doc(db, 'config', 'pcChat'), d => { S.chatHidden = (d.exists() && d.get('hidden')) || {}; S.chatGone = (d.exists() && d.get('gone')) || {}; rerender(['chat']); }, () => {}));
   ['server', 'kiosk'].forEach(w => unsubs.push(onSnapshot(doc(db, 'status', w), d => { S.dev[w] = d.exists() ? d.data() : null; renderDev(); }, () => {})));
   const t = setInterval(renderDev, 30000); unsubs.push(() => clearInterval(t));
@@ -402,7 +402,7 @@ $('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return
 function tabFromHash(){ const t = (location.hash || '').slice(1); const b = t && document.querySelector(`#tabs [data-t="${t}"]`); if (b){ S.tab = t; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); } return !!b; }
 addEventListener('hashchange', () => { if (tabFromHash() && !$('#app').classList.contains('hidden')) render(); });
 function rerender(tabs){ if (!tabs.includes(S.tab)) return; if (S.tab === 'chat') { drawChat(); return; } if (S.tab === 'fee' || S.tab === 'unpaid') { tuRefresh(); return; } if (!S.busyInput) render(); }
-function updChatBadge(){ const n = S.inbox.filter(x => !x.handled).length; const b = document.querySelector('#tabs [data-t=chat]'); if (b) b.innerHTML = '💬 문자' + (n ? ` <span class="cbadge">${n}</span>` : ''); }
+function updChatBadge(){ const n = S.inbox.filter(x => x.dir !== 'out' && !x.handled).length; const b = document.querySelector('#tabs [data-t=chat]'); if (b) b.innerHTML = '💬 문자' + (n ? ` <span class="cbadge">${n}</span>` : ''); }
 function render(){ const p = $('#panel'); ({ today: rToday, chat: rChat, roster: rRoster, bulk: rBulk, month: rMonth, absent: rAbsent, msg: rMsg, call: rCall, char: rChar, fee: rFee, unpaid: rUnpaid, edu: rEdu, stats: rStats, bus: rBus, life: rLife })[S.tab](p); }
 // 글 쓰는 중에는 실시간 갱신으로 화면을 다시 그리지 않음
 document.addEventListener('focusin', e => { if (e.target.matches('#panel input[type=text], #panel textarea')) S.busyInput = true; });
@@ -1209,7 +1209,7 @@ function rAbsent(p){
     </div>
     <div>
       <h2>학부모님께 받은 문자 <span class="muted">(문자 폰이 받은 것)</span></h2>
-      ${S.inbox.map(m => { const k = KIND[m.kind] || KIND.OTHER; return `<div class="card" style="margin-bottom:8px;${m.handled ? 'opacity:.6' : ''}">
+      ${S.inbox.filter(m => m.dir !== 'out').slice(0, 300).map(m => { const k = KIND[m.kind] || KIND.OTHER; return `<div class="card" style="margin-bottom:8px;${m.handled ? 'opacity:.6' : ''}">
         <div class="row"><span class="tag ${k[1]}">${k[0]}</span><b>${esc(m.names || prettyPhone(m.from || ''))}</b> <span class="muted">${esc(m.label || '')}</span><div class="grow"></div><span class="muted">${new Date(m.at || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
         <div style="margin:6px 0;white-space:pre-wrap">${esc(m.body)}</div>
         ${m.reply ? `<div class="muted">↪ 답장: ${esc(m.reply)}</div>` : ''}
@@ -1281,7 +1281,7 @@ function buildConvs(){
   const m = new Map();
   const put = (p, msg) => { p = normPhone(p); if (p.length < 9) return; if (!m.has(p)) m.set(p, []); m.get(p).push(msg); };
   S.inbox.forEach(x => {
-    put(x.from, { at: x.at || 0, me: false, text: x.body || '', unread: !x.handled, id: x.id });
+    put(x.from, { at: x.at || 0, me: x.dir === 'out', text: x.body || '', unread: x.dir !== 'out' && !x.handled, id: x.id, ...(x.dir === 'out' ? { st: 'ok' } : {}) });
     if (x.reply) put(x.from, { at: (x.at || 0) + 1, me: true, text: x.reply, st: x.replyError ? 'fail' : 'ok', err: x.replyError });
   });
   S.bulkAll.forEach(j => (j.items || []).forEach((it, i) => {
@@ -1445,7 +1445,7 @@ function groupMsgs(j){
   const res = j.results || {}; const n = (j.items || []).length;
   const ok = Object.values(res).filter(v => v === 'OK').length, fail = Object.values(res).filter(v => v !== 'OK').length;
   const out = [{ at: from, me: true, all: true, text: (j.items[0] || {}).t || '', st: j.status === 'DONE' ? (fail ? 'fail' : 'ok') : 'wait', info: `${n}명에게 · 성공 ${ok}${fail ? ` · 실패 ${fail}` : ''}${j.status !== 'DONE' ? ' · 보내는 중' : ''}` }];
-  S.inbox.forEach(x => { const p = normPhone(x.from); if (phones.has(p) && (x.at || 0) >= from) out.push({ at: x.at || 0, me: false, p, text: x.body || '', unread: !x.handled, id: x.id }); });
+  S.inbox.forEach(x => { const p = normPhone(x.from); if (phones.has(p) && (x.at || 0) >= from) out.push({ at: x.at || 0, me: x.dir === 'out', p, text: x.body || '', unread: x.dir !== 'out' && !x.handled, id: x.id, ...(x.dir === 'out' ? { st: 'ok' } : {}) }); });
   // 같은 방에서 다시 보낸 것 (모두 / 답장 없는 분만)
   S.bulkAll.filter(o => o.parent === j.id).forEach(o => { const r = o.results || {}; const n = (o.items || []).length; const ok = Object.values(r).filter(v => v === 'OK').length, fl = Object.values(r).filter(v => v !== 'OK').length;
     out.push({ at: o.createdMs || 0, me: true, all: true, label: o.label || '📢 모두에게', text: (o.items[0] || {}).t || '', st: o.status === 'DONE' ? (fl ? 'fail' : 'ok') : 'wait', info: `${n}명에게 · 성공 ${ok}${fl ? ` · 실패 ${fl}` : ''}${o.status !== 'DONE' ? ' · 보내는 중' : ''}` }); });
