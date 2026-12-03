@@ -250,7 +250,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 /* ═════════════ 기본 도우미 ═════════════ */
@@ -337,12 +337,17 @@ $('#logoutBtn').onclick = () => signOut(auth);
 $('#qsmsBtn').onclick = () => document.querySelector('#tabs [data-t=chat]').click();
 
 // 기사님 링크: ?c=JD1-…(연결 코드)&e=이메일 → 코드 저장하고 이메일 미리 채우기
+// 12/3: 링크 끝(#…&k=)에 열쇠가 있으면 기사님은 아이디 · 비밀번호 없이 바로 들어가요 (# 뒤는 서버로 안 가요)
+let DRV_AUTO = null;
 { const q = new URLSearchParams(location.search); const c = q.get('c'), em = q.get('e');
+  const hk = (location.hash.match(/[#&]k=([^&]+)/) || [])[1];
   if (c && parseCode(c)){ lsSet('jdpc_cfg', JSON.stringify(parseCode(c))); }
   if (em) setTimeout(() => { if ($('#emailIn')) $('#emailIn').value = em; }, 0);
-  if (c || em) history.replaceState(null, '', location.pathname + location.hash); }
+  if (em && hk){ try { DRV_AUTO = { em, pw: decodeURIComponent(escape(atob(hk.replace(/-/g, '+').replace(/_/g, '/')))) }; } catch(e){} }
+  if (c || em || hk) history.replaceState(null, '', location.pathname + (hk ? '#drive' : location.hash)); }
 const saved = lsGet('jdpc_cfg');
-if (saved){ try { connect(JSON.parse(saved)); onAuthStateChanged(auth, onAuth); } catch(e){ showLogin(); } } else showLogin();
+if (saved){ try { connect(JSON.parse(saved)); onAuthStateChanged(auth, onAuth);
+  if (DRV_AUTO){ const A = DRV_AUTO; DRV_AUTO = null; signInWithEmailAndPassword(auth, A.em, A.pw).catch(e => { toast('링크가 오래됐어요. 관장님께 새 링크를 받아 주세요'); }); } } catch(e){ showLogin(); } } else showLogin();
 
 /* ═════════════ 실시간 데이터 ═════════════ */
 const S = { chatHidden: {}, students: [], todayEv: [], groups: [], bulk: [], bulkAll: [], inbox: [], dev: {}, tab: 'today' };
@@ -2471,12 +2476,18 @@ function busCfgModal(){
       <div class="row" style="margin-top:6px"><input type="text" id="bcNav" value="${esc(c.naverId || '')}" placeholder="비워 두면 임시 지도(오픈스트리트맵)" class="grow"></div>
       <p class="muted" style="margin:6px 0 0">네이버 클라우드 플랫폼 → Maps → Application 등록(Dynamic Map 체크) → 웹 서비스 URL에 <b>https://yujongho0714.github.io</b> 넣기 → 나온 Client ID를 여기에 붙여 넣으세요.</p></div>
     <div class="card" style="margin-bottom:10px"><b>기사님·차량 선생님 링크</b>
-      <p class="muted" style="margin:4px 0 6px">Firebase에서 만든 기사님 계정 이메일(…@jungdo.driver)을 넣으면, 카톡으로 보낼 링크가 만들어져요. 기사님은 링크를 열고 비밀번호만 넣으면 운행 화면이 떠요.</p>
-      <div class="row"><input type="text" id="bcDrv" placeholder="car1@jungdo.driver" class="grow"><button class="btn small" id="bcDrvGo">링크 만들기</button></div><input type="text" id="bcDrvOut" readonly style="width:100%;margin-top:6px;display:none" onclick="this.select()"></div>
+      <p class="muted" style="margin:4px 0 6px">차 이름(영어 · 숫자, 예: <b>car1</b>)을 넣고 「링크 만들기」를 누르면 기사님 계정이 자동으로 만들어지고 링크가 복사돼요. 기사님은 <b>링크만 열면</b> 아이디 · 비밀번호 없이 운행 화면이 떠요 (한 번 열면 그 폰은 계속 들어가져요). 링크는 열쇠라서 기사님께만 보내 주세요.</p>
+      <div class="row"><input type="text" id="bcDrv" placeholder="car1" class="grow"><button class="btn small" id="bcDrvGo">링크 만들기</button></div><input type="text" id="bcDrvOut" readonly style="width:100%;margin-top:6px;display:none" onclick="this.select()"></div>
     <div class="row"><div class="grow"></div><button class="btn ghost" id="bcC">취소</button><button class="btn" id="bcS">저장</button></div>`);
-  r.querySelector('#bcDrvGo').onclick = () => { const em = r.querySelector('#bcDrv').value.trim(); if (!/@jungdo\.driver$/i.test(em)) return toast('이메일은 …@jungdo.driver 로 끝나야 해요');
-    let c = ''; try { const g = JSON.parse(lsGet('jdpc_cfg') || 'null'); c = 'JD1-' + btoa(g.projectId + '|' + g.apiKey + '|' + (g.storageBucket || '')).replace(/\+/g, '-').replace(/\//g, '_'); } catch(e){ return toast('연결 코드를 못 찾았어요'); }
-    const url = `https://yujongho0714.github.io/check/?c=${encodeURIComponent(c)}&e=${encodeURIComponent(em)}#drive`; const o = r.querySelector('#bcDrvOut'); o.style.display = 'block'; o.value = url; o.select();
+  r.querySelector('#bcDrvGo').onclick = async () => { let nm = r.querySelector('#bcDrv').value.trim().toLowerCase(); if (!nm) nm = 'car1';
+    const em = /@/.test(nm) ? nm : nm.replace(/[^a-z0-9._-]/g, '') + '@jungdo.driver'; if (!/^[a-z0-9._-]+@jungdo\.driver$/i.test(em)) return toast('차 이름은 영어 · 숫자로 넣어 주세요 (예: car1)');
+    let c = '', g = null; try { g = JSON.parse(lsGet('jdpc_cfg') || 'null'); c = 'JD1-' + btoa(g.projectId + '|' + g.apiKey + '|' + (g.storageBucket || '')).replace(/\+/g, '-').replace(/\//g, '_'); } catch(e){ return toast('연결 코드를 못 찾았어요'); }
+    // 기사님 계정을 따로 만들어요 (관장님 로그인은 그대로) · 비밀번호는 아무도 몰라도 돼요 (링크 안에만 있어요)
+    const rnd = new Uint8Array(12); crypto.getRandomValues(rnd); const pw = 'Jd' + Array.from(rnd, b => b.toString(36).padStart(2, '0')).join('');
+    let a2 = null; try { const app2 = initializeApp(g, 'drv' + Date.now()); a2 = getAuth(app2); toast('기사님 계정 만드는 중…'); await createUserWithEmailAndPassword(a2, em, pw); try { await signOut(a2); } catch(e){} }
+    catch(e){ if (e.code === 'auth/email-already-in-use') return toast(em.split('@')[0] + ' 은(는) 이미 있어요. 다른 이름(예: car2)으로 만들어 주세요'); return toast('계정을 못 만들었어요: ' + (e.code || e.message)); }
+    const k = btoa(unescape(encodeURIComponent(pw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const url = `https://yujongho0714.github.io/check/?c=${encodeURIComponent(c)}&e=${encodeURIComponent(em)}#drive&k=${k}`; const o = r.querySelector('#bcDrvOut'); o.style.display = 'block'; o.value = url; o.select();
     navigator.clipboard && navigator.clipboard.writeText(url).then(() => toast('링크를 복사했어요 — 기사님께 카톡으로 보내세요')); };
   r.querySelector('#bcHere').onclick = () => navigator.geolocation && navigator.geolocation.getCurrentPosition(p => { r.querySelector('#bcLat').value = p.coords.latitude.toFixed(6); r.querySelector('#bcLng').value = p.coords.longitude.toFixed(6); }, e => toast('위치를 못 찾았어요'), { enableHighAccuracy: true, timeout: 15000 });
   r.querySelector('#bcC').onclick = closeModal;
