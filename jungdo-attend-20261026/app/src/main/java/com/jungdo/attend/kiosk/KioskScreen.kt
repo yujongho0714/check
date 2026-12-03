@@ -147,7 +147,9 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     val allStudents by rememberStudents()
     val holidaysNow by rememberCustomHolidays()   // 수업 없는 날 계산(연속 출석)에 쓰는 휴관일 목록
     // 재원생만 (휴관·퇴관은 출석체크 화면에 안 나옴)
-    val students = remember(allStudents) { allStudents.filter { it.isActive } }
+    // 12/3: 관장님(유종호)도 시험용으로 출결돼요 · 번호는 늘 0714
+    val students = remember(allStudents) { allStudents.filter { it.isActive || (it.isStaff && it.status == com.jungdo.attend.data.StudentStatus.ACTIVE) }
+        .map { if (it.name.trim() == "유종호" && it.attendNo != "0714") it.copy(attendNo = "0714") else it } }
     val events by rememberEventsOfDay(day)
     val server by rememberDeviceStatus("server")
     val latest = remember(events) { events.sortedBy { it.clientTime }.associateBy { it.studentId } }

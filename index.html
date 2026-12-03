@@ -377,13 +377,17 @@ function onAuth(user){
   tabFromHash(); render();
   if (location.hash === '#drive') driveOpen('');
 }
+// 12/3: 보호자 이름표 — 어머님 · 아버님 성함이 있으면 늘 같이 보여요 (예: 어머님(장현정))
+function plab(s, i){ const L = (s.phoneLabels && s.phoneLabels[i]) || '보호자'; const nm = /어머|엄마|^모/.test(L) ? s.mom : /아버|아빠|^부/.test(L) ? s.dad : ''; return nm ? `${L}(${nm})` : L; }
+const parentsTxt = s => [s.mom ? `모 ${s.mom}` : '', s.dad ? `부 ${s.dad}` : ''].filter(Boolean).join(' · ');
 function toStudent(d){
   const x = d.data();
   return { id: d.id, name: x.name || '', grade: x.grade || x.className || '', age: x.age || 0, ageYear: x.ageYear || 0,
     phones: x.phones || [], phoneLabels: x.phoneLabels || [], memo: x.memo || '', siblingKey: x.siblingKey || '', demo: !!x.demo,
     status: x.status || 'ACTIVE', statusReason: x.statusReason || '', joinedMonth: x.joinedMonth || '', leftMonth: x.leftMonth || '',
     order: x.order || 0, attendNo: x.attendNo || '', school: x.school || '', fee: x.fee || 0, belt: x.belt || '', beltManual: !!x.beltManual,
-    beltAt: x.beltAt || 0, jumpGrade: x.jumpGrade || '', staff: x.staff === true, inDay: x.inDay || '', outDay: x.outDay || '' };
+    beltAt: x.beltAt || 0, jumpGrade: x.jumpGrade || '', staff: x.staff === true, inDay: x.inDay || '', outDay: x.outDay || '',
+    mom: x.mom || '', dad: x.dad || '', leaveMonth: x.leaveMonth || '', wk: x.wk || '', wd: x.wd || '' };
 }
 // 관장 · 사범 · 코치는 학년 칸에 그렇게 적으면 수련생으로 안 세요 (명단 · 수련비 · 현황 · 다른 앱 모두)
 const isStaff = s => !!s && (s.staff === true || /^(관장|부관장|사범|코치)$/.test(String(s.grade || '').trim()));
@@ -770,7 +774,7 @@ function rRoster(p){
       <td>${esc(s.attendNo)}${s.attendNo && dupNo[s.attendNo] > 1 ? ' <span class="tag t-bad">겹침</span>' : ''}</td>
       <td data-nobubble><select data-belt-of="${s.id}" style="padding:4px 6px;font-size:13px"><option value="">-</option>${beltOptions(s.belt)}</select>${s.beltManual ? ' <span title="직접 고정한 띠 (통합관리 연동이 안 바꿈)">📌</span>' : ''}</td>
       <td>${esc(s.jumpGrade)}</td>
-      <td>${s.phones.map((x, i) => `${esc(s.phoneLabels[i] || '보호자')} ${esc(prettyPhone(normPhone(x)))}`).join('<br>')}</td>
+      <td>${s.phones.map((x, i) => `${esc(plab(s, i))} ${esc(prettyPhone(normPhone(x)))}`).join('<br>')}</td>
       <td>${isStaff(s) ? '<span class="tag t-wait">' + esc(String(s.grade || '관장').trim()) + '</span>' : s.status === 'ACTIVE' ? '재원' : s.status === 'LEAVE' ? '<span class="tag t-wait">휴관</span>' : '<span class="tag t-gray">퇴관</span>'}</td>
       <td class="muted">${esc(s.memo)}</td></tr>`).join('');
     $('#rbody').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-nobubble]')) return; editStudent(S.students.find(s => s.id === tr.dataset.id)); });
@@ -784,7 +788,7 @@ function rRoster(p){
   p.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { RS.status = b.dataset.st; rRoster(p); });
   $('#radd').onclick = () => editStudent(null);
   $('#rsync').onclick = beltSyncModal;
-  $('#rx').onclick = () => exportXlsx([['이름','나이','학년','출결번호','띠','줄넘기','보호자 번호','상태','메모'], ...list.map(s => [s.name, ageKey(s) || '', gradeOf(s), s.attendNo, normBelt(s.belt), s.jumpGrade, s.phones.map((x, i) => `${s.phoneLabels[i] || '보호자'} ${prettyPhone(normPhone(x))}`).join(' / '), s.status === 'ACTIVE' ? '재원' : s.status === 'LEAVE' ? '휴관' : '퇴관', s.memo])], `roster_${today()}.xlsx`, '원생 명단');
+  $('#rx').onclick = () => exportXlsx([['이름','나이','학년','출결번호','띠','줄넘기','보호자 번호','상태','메모'], ...list.map(s => [s.name, ageKey(s) || '', gradeOf(s), s.attendNo, normBelt(s.belt), s.jumpGrade, s.phones.map((x, i) => `${plab(s, i)} ${prettyPhone(normPhone(x))}`).join(' / '), s.status === 'ACTIVE' ? '재원' : s.status === 'LEAVE' ? '휴관' : '퇴관', s.memo])], `roster_${today()}.xlsx`, '원생 명단');
 }
 /** 띠 고르기 목록: 색띠 + 1~4품 각 급 */
 function beltOptions(cur){
@@ -910,7 +914,7 @@ function quickSmsModal(pre){
   const picked = new Map();   // 번호 → 이름
   const drawPh = () => { r.querySelector('#qph').innerHTML = [...picked].map(([p, n]) => `<span class="pill on">${esc(n)} ${esc(prettyPhone(p))} <a href="#" data-unp="${p}" style="color:#fff">✕</a></span>`).join('') || '<span class="muted">아이를 누르면 보호자 번호가 들어가요</span>';
     r.querySelectorAll('[data-unp]').forEach(a => a.onclick = e => { e.preventDefault(); picked.delete(a.dataset.unp); drawPh(); }); };
-  const addKid = k => { k.phones.forEach((p, i) => { const n = normPhone(p); if (n.length >= 9) picked.set(n, `${k.name} ${k.phoneLabels[i] || '보호자'}`); }); drawPh(); };
+  const addKid = k => { k.phones.forEach((p, i) => { const n = normPhone(p); if (n.length >= 9) picked.set(n, `${k.name} ${plab(k, i)}`); }); drawPh(); };
   const drawK = () => { const q = r.querySelector('#qq').value.trim(); const list = q ? active().filter(k => nameMatch(k.name, q)).sort(byName).slice(0, 30) : [];
     r.querySelector('#qk').innerHTML = list.map(k => `<button class="kid" data-qk="${k.id}">${esc(k.name)} <span class="muted">${esc(gradeOf(k))}</span></button>`).join('');
     r.querySelectorAll('[data-qk]').forEach(b => b.onclick = () => addKid(S.students.find(x => x.id === b.dataset.qk))); };
@@ -971,7 +975,7 @@ async function rCall(p){
     <div class="scroll"><table><tr><th>이름</th><th>나이·학년</th><th>마지막 출석</th><th>연속 결석</th><th>보호자 번호</th><th></th></tr>
     ${list.map(x => `<tr><td><b>${esc(x.s.name)}</b></td><td>${ageKey(x.s) ? ageKey(x.s) + '세 ' : ''}${esc(gradeOf(x.s))}</td><td>${x.last.slice(5).replace('-', '/')}</td>
       <td><span class="tag ${x.gap >= 4 ? 't-bad' : 't-wait'}">수업일 ${x.gap}일</span></td>
-      <td>${x.s.phones.map((ph, i) => `${esc(x.s.phoneLabels[i] || '보호자')} <b>${esc(prettyPhone(normPhone(ph)))}</b>`).join('<br>')}</td>
+      <td>${x.s.phones.map((ph, i) => `${esc(plab(x.s, i))} <b>${esc(prettyPhone(normPhone(ph)))}</b>`).join('<br>')}</td>
       <td><button class="btn small ghost" data-cs="${x.s.id}">✉️ 문자</button> <button class="btn small" data-ca="${x.s.id}">결석 등록</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">전화할 아이가 없어요 👍</td></tr>'}
     </table></div>`;
   p.querySelectorAll('[data-cs]').forEach(b => b.onclick = () => openChatWith(S.students.find(s => s.id === b.dataset.cs)));
@@ -1002,6 +1006,7 @@ function editStudent(s){
       <label>학년</label><select id="fGrade"><option value="">${age ? '(나이로 자동)' : '고르기'}</option>${PICK.map(g => `<option ${!age && gradeOf(s) === g ? 'selected' : ''}>${g}</option>`).join('')}${!age && s.grade && !PICK.includes(s.grade) ? `<option selected>${esc(s.grade)}</option>` : ''}</select>
       <label>출결번호</label><input type="text" id="fNo" value="${esc(s.attendNo)}" placeholder="키오스크에서 누르는 번호">
       <label>보호자 번호</label><div><div id="fPhones">${phoneRows}</div><button class="btn small ghost" id="fAddPhone">+ 번호 추가</button></div>
+      <label>부모님 성함</label><div class="row"><input type="text" id="fMom" value="${esc(s.mom || '')}" placeholder="어머님 성함" style="width:140px"><input type="text" id="fDad" value="${esc(s.dad || '')}" placeholder="아버님 성함" style="width:140px"><span class="muted">명단 · 수련비 · 문자에 늘 같이 보여요</span></div>
       <label>띠</label><div>
         <div class="row" style="gap:4px">${COLORS.map(c => `<button class="pill ${normBelt(s.belt) === c ? 'on' : ''}" data-belt="${c}" style="font-size:12.5px;padding:3px 9px">${c}</button>`).join('')}</div>
         <div class="row" style="margin-top:6px"><input type="text" id="fBelt" value="${esc(normBelt(s.belt))}" placeholder="품띠는 직접 (예: 1품 5급)" style="width:200px">
@@ -1055,6 +1060,8 @@ function editStudent(s){
     const data = { name, grade, age: ageV, ageYear: ageYearV, phones, phoneLabels: labels, memo: r.querySelector('#fMemo').value, siblingKey: s.siblingKey || '', demo: r.querySelector('#fDemo').checked,
       status, statusReason: status === 'ACTIVE' ? '' : r.querySelector('#fReason').value.trim(),
       joinedMonth: s.joinedMonth || thisMonth(), leftMonth: status === 'LEFT' ? (s.status === 'LEFT' && s.leftMonth ? s.leftMonth : thisMonth()) : '',
+      leaveMonth: status === 'LEAVE' ? (s.status === 'LEAVE' && s.leaveMonth ? s.leaveMonth : thisMonth()) : '',   // 휴관한 달까지만 수련비 명단에 · 다음 달부터 빠짐
+      mom: r.querySelector('#fMom').value.trim(), dad: r.querySelector('#fDad').value.trim(),
       order: s.order || 0, attendNo: no, school: r.querySelector('#fSchool').value.trim(), fee: s.fee || 0,
       belt: normBelt(r.querySelector('#fBelt').value), beltManual: r.querySelector('#fLock').checked, jumpGrade: r.querySelector('#fJump').value,
       ...(normBelt(r.querySelector('#fBelt').value) !== normBelt(s.belt) || r.querySelector('#fLock').checked !== !!s.beltManual ? { beltAt: Date.now() } : {}),
@@ -1154,7 +1161,7 @@ function buildReply(tpl, names, label){
 function buildItems(tpl, kids, allPhones){
   const byPhone = new Map(), noPhone = [];
   kids.forEach(s => {
-    const all = []; s.phones.forEach((p, i) => { const n = normPhone(p); if (n.length >= 9 && !all.some(x => x[0] === n)) all.push([n, s.phoneLabels[i] || '보호자']); });
+    const all = []; s.phones.forEach((p, i) => { const n = normPhone(p); if (n.length >= 9 && !all.some(x => x[0] === n)) all.push([n, (s.phoneLabels[i] || '보호자')]); });
     const use = allPhones ? all : all.slice(0, 1);
     if (!use.length) noPhone.push(s.name);
     use.forEach(([p, l]) => { if (!byPhone.has(p)) byPhone.set(p, []); byPhone.get(p).push([s, l]); });
@@ -1280,14 +1287,15 @@ async function rMsg(p){
 const CH = { cur: '', q: '', ev: [], evLoaded: false, showAttend: false, unsub: null };
 function phoneOwners(p){
   const out = [];
-  S.students.forEach(s => s.phones.forEach((x, i) => { if (normPhone(x) === p) out.push({ s, label: s.phoneLabels[i] || '보호자' }); }));
+  S.students.forEach(s => s.phones.forEach((x, i) => { if (normPhone(x) === p) out.push({ s, label: (s.phoneLabels[i] || '보호자') }); }));
   return out;
 }
 function convTitle(p){
   const o = phoneOwners(p);
   if (!o.length) return { name: prettyPhone(p), sub: '등록 안 된 번호' };
   const names = [...new Set(o.map(x => x.s.name))].join(', ');
-  return { name: `${names} ${o[0].label}`, sub: `${o.map(x => x.s.name).filter((v, i, a) => a.indexOf(v) === i).join(', ')} · ${prettyPhone(p)}` };
+  const pn = (() => { const L = o[0].label, x = o[0].s; return /어머|엄마|^모/.test(L) ? x.mom : /아버|아빠|^부/.test(L) ? x.dad : ''; })();
+  return { name: `${names} ${o[0].label}${pn ? ` (${pn})` : ''}`, sub: `${o.map(x => x.s.name).filter((v, i, a) => a.indexOf(v) === i).join(', ')} · ${prettyPhone(p)}` };
 }
 /** 번호별 대화: 받은 문자 + 보낸 단체/PC 문자 + (선택) 등원·하원 알림 */
 function buildConvs(){
@@ -1419,7 +1427,7 @@ function newChatPicker(){
     <input type="text" id="nq" placeholder="이름 · 초성" style="width:100%"><div id="nk" style="max-height:300px;overflow:auto;margin:8px 0"></div>
     <div class="row"><input type="text" id="nnum" placeholder="번호 직접: 010-1234-5678" class="grow"><button class="btn" id="ngo">이 번호로</button></div>`);
   const draw = () => { const q = r.querySelector('#nq').value.trim(); const list = q ? active().filter(s => nameMatch(s.name, q)).sort(byName).slice(0, 30) : [];
-    r.querySelector('#nk').innerHTML = list.map(s => `<div class="card" style="margin-bottom:6px;padding:8px 10px"><b>${esc(s.name)}</b> <span class="muted">${esc(gradeOf(s))}</span><div class="row" style="margin-top:6px">${s.phones.map((x, i) => `<button class="pill" data-np="${normPhone(x)}">${esc(s.phoneLabels[i] || '보호자')} ${esc(prettyPhone(normPhone(x)))}</button>`).join('') || '<span class="muted">번호 없음</span>'}</div></div>`).join('');
+    r.querySelector('#nk').innerHTML = list.map(s => `<div class="card" style="margin-bottom:6px;padding:8px 10px"><b>${esc(s.name)}</b> <span class="muted">${esc(gradeOf(s))}</span><div class="row" style="margin-top:6px">${s.phones.map((x, i) => `<button class="pill" data-np="${normPhone(x)}">${esc(plab(s, i))} ${esc(prettyPhone(normPhone(x)))}</button>`).join('') || '<span class="muted">번호 없음</span>'}</div></div>`).join('');
     r.querySelectorAll('[data-np]').forEach(b => b.onclick = () => { CH.cur = b.dataset.np; closeModal(); drawChat(); }); };
   const nq = r.querySelector('#nq'); nq.addEventListener('input', e => { if (!e.isComposing) draw(); }); nq.addEventListener('compositionend', draw); nq.focus();
   r.querySelector('#ngo').onclick = () => { const n = normPhone(r.querySelector('#nnum').value); if (n.length < 9) return toast('번호를 확인해 주세요'); CH.cur = n; closeModal(); drawChat(); };
@@ -1594,7 +1602,8 @@ function tuShown(s, m){
   const D = TU.docs[m]; if (D && D.listed) return !!(D.rows && D.rows[s.id]);   // 엑셀에서 가져온 달은 그 달 명단에 있던 원생만
   if (s.joinedMonth && m < s.joinedMonth) return false;
   if (isStaff(s)) return false;   // 관장 · 사범은 수련비 명단에 없음
-  if (s.status === 'ACTIVE' || s.status === 'LEAVE') return true;
+  if (s.status === 'ACTIVE') return true;
+  if (s.status === 'LEAVE') return s.leaveMonth ? m <= s.leaveMonth : m < thisMonth();   // 12/3: 휴관한 달까지만 · 다음 달 수련비 명단엔 안 나와요 (예전 휴관생은 이번 달부터 빠짐)
   return !!(s.leftMonth && m <= s.leftMonth);   // 퇴관한 달까지는 명단에 있음 (미납 · 띠 확인), 다음 달부터 빠짐
 }
 // 학생×달 계산 (이월 차감을 이어서 계산)
@@ -1690,6 +1699,9 @@ function rFee(p){
   const rows = all.filter(x => (!q || nameMatch(x.s.name, q)) && (TU.f === 'all' || (TU.f === 'unpaid' ? !x.paid && !x.skip : TU.f === 'paid' ? x.paid : TU.f === 'ded' ? (x.ded || x.carryIn) : x.skip)));
   const paidN = all.filter(x => x.paid).length, unpaidN = all.filter(x => !x.paid && !x.skip).length;
   const got = all.reduce((a, x) => a + (x.paid ? (x.amount ?? x.fee) : 0), 0), left = all.reduce((a, x) => a + (!x.paid && !x.skip ? x.due : 0), 0);
+  // 12/3: 엑셀처럼 — 형제는 같은 색 · 시범단 표시 · 수업일수 · 요일
+  const FAMC = ['#FFEB9C', '#C6EFCE', '#FFC7CE', '#D9C2F0', '#BDE0FE', '#FDE2C4'], famOf = new Map();
+  try { familyGroups(all.map(x => x.s)).forEach((g, gi) => g.forEach(k => famOf.set(k.id, { c: FAMC[gi % FAMC.length], sib: g.filter(y => y !== k).map(y => y.name) }))); } catch(e){}
   const months = tuMonths();
   const mopt = months.map(x => `<option value="${x}" ${x === m ? 'selected' : ''}>${x.slice(0, 4)}년 ${+x.slice(5)}월</option>`).join('');
   const F = [['all', '전체'], ['unpaid', '미납'], ['paid', '납부'], ['ded', '차감 있음'], ['skip', '휴관·면제']];
@@ -1716,14 +1728,15 @@ function rFee(p){
       <div class="grow"></div><span class="muted">칸을 고치면 바로 저장돼요 · [오늘 납부]를 누르면 낼 금액으로 납부 처리</span>
     </div>
     <div class="scroll" style="max-height:62vh"><table class="tut" id="tuBody">
-      <tr><th>번호</th><th>이름</th><th>학년</th><th>보호자 연락처</th><th>원비</th><th>결석 차감</th><th>이월 차감</th><th>낼 금액</th><th>납입일</th><th>결제</th><th>납입액</th><th>비고</th><th></th></tr>
+      <tr><th>번호</th><th>이름</th><th>학년</th><th>수업</th><th>보호자 연락처</th><th>원비</th><th>결석 차감</th><th>이월 차감</th><th>낼 금액</th><th>납입일</th><th>결제</th><th>납입액</th><th>비고</th><th></th></tr>
       ${rows.map((x, i) => { const s = x.s, r = x.r;
-        const ph = s.phones.map((p, j) => `${esc(s.phoneLabels[j] || '보호자')} ${prettyPhone(normPhone(p))}`).join('<br>');
+        const ph = s.phones.map((p, j) => `${esc(plab(s, j))} ${prettyPhone(normPhone(p))}`).join('<br>');
         const st = x.paid ? '' : x.skip ? 'skip' : 'un';
         return `<tr class="${st}" data-id="${s.id}">
         <td class="muted">${i + 1}</td>
-        <td style="white-space:nowrap"><b>${esc(s.name)}</b>${s.status === 'LEAVE' ? ' <span class="tag t-gray">휴관</span>' : s.status === 'LEFT' ? ' <span class="tag t-gray">퇴관</span>' : ''}</td>
+        <td style="white-space:nowrap;${famOf.has(s.id) ? `background:${famOf.get(s.id).c}` : ''}" title="${famOf.has(s.id) ? '형제: ' + esc(famOf.get(s.id).sib.join(', ')) : ''}"><b>${esc(s.name)}</b>${s.demo ? ' <span class="tag t-gray">시범단</span>' : ''}${s.status === 'LEAVE' ? ' <span class="tag t-gray">휴관</span>' : s.status === 'LEFT' ? ' <span class="tag t-gray">퇴관</span>' : ''}${famOf.has(s.id) ? `<div class="muted" style="font-size:11px">형제 ${esc(famOf.get(s.id).sib.join(', '))}</div>` : ''}</td>
         <td class="muted" style="white-space:nowrap">${esc(gradeOf(s))}</td>
+        <td style="white-space:nowrap"><input type="text" class="sin" data-sk2="wk" value="${esc(s.wk || '')}" placeholder="주5" style="width:44px"><input type="text" class="sin" data-sk2="wd" value="${esc(s.wd || '')}" placeholder="월화수목금" style="width:84px"></td>
         <td class="muted" style="font-size:12px;white-space:nowrap">${ph || '-'}</td>
         <td><input type="number" class="tin" data-k="fee" value="${x.fee}" step="1000" style="width:92px"></td>
         <td class="num ${x.ded ? 'dd' : ''}" title="${esc(x.dedNote)}">${x.ded ? '-' + won(x.ded) : ''}${x.ded ? `<div class="muted" style="font-size:11px">${[x.sick.length ? '병' + x.sickN : '', x.trip.length ? '여' + x.tripN : ''].filter(Boolean).join('·')}일</div>` : ''}</td>
@@ -1734,7 +1747,7 @@ function rFee(p){
         <td><input type="number" class="tin" data-k="amount" value="${r.amount ?? ''}" step="1000" placeholder="${x.paid ? '' : won(x.due)}" style="width:92px"></td>
         <td style="min-width:220px"><input type="text" class="tin" data-k="note" value="${esc(r.note || '')}" placeholder="메모" style="width:100%">${x.autoNote ? `<div class="auto">${esc(x.autoNote)}</div>` : ''}</td>
         <td style="white-space:nowrap">${x.coveredBy ? '' : x.paid ? `<button class="btn small ghost" data-un="1">납부 취소</button>` : x.skip && r.skip ? `<button class="btn small ghost" data-sk="0">면제 취소</button>` : `<button class="btn small" data-pay="1">오늘 납부</button> <button class="btn small ghost" data-sk="1" title="휴관 등으로 이 달은 안 받기">면제</button>`}</td>
-      </tr>`; }).join('') || '<tr><td colspan="13" class="muted">해당하는 원생이 없어요</td></tr>'}
+      </tr>`; }).join('') || '<tr><td colspan="14" class="muted">해당하는 원생이 없어요</td></tr>'}
     </table></div>`; });
   const go = mm => { TU.month = mm; render(); };
   $('#tuM').onchange = e => go(e.target.value);
@@ -1743,6 +1756,7 @@ function rFee(p){
   const qi = $('#tuQ'); const qf = () => { TU.q = qi.value; render(); setTimeout(() => { const n = $('#tuQ'); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); };
   qi.addEventListener('input', e => { if (!e.isComposing) qf(); }); qi.addEventListener('compositionend', qf);
   p.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => { TU.f = b.dataset.tf; render(); });
+  p.querySelectorAll('.sin').forEach(inp => inp.addEventListener('change', () => { const id = inp.closest('tr').dataset.id; updateDoc(doc(db, 'students', id), { [inp.dataset.sk2]: inp.value.trim() }).then(() => toast('저장했어요')).catch(e => toast('저장 못 했어요: ' + (e.code || e.message))); }));
   p.querySelectorAll('.tin').forEach(inp => inp.addEventListener('change', async () => {
     const id = inp.closest('tr').dataset.id, k = inp.dataset.k; let v = inp.value.trim();
     if (k === 'fee' || k === 'amount') v = v === '' ? '' : Math.max(0, Math.round(+v.replace(/[^\d.]/g, '')));
@@ -1767,7 +1781,7 @@ function rFee(p){
 function tuSheet(m, C){
   const list = S.students.filter(s => tuShown(s, m)).sort(byName).map(s => C.get(s.id + '|' + m)).filter(Boolean);
   const rows = [['번호', '이름', '학년', '보호자 연락처', '원비', '결석 차감', '이월 차감', '낼 금액', '납입일', '결제', '납입액', '상태', '비고', '차감 내역']];
-  list.forEach((x, i) => rows.push([i + 1, x.s.name, gradeOf(x.s), x.s.phones.map((p, j) => `${x.s.phoneLabels[j] || '보호자'} ${prettyPhone(normPhone(p))}`).join(' / '),
+  list.forEach((x, i) => rows.push([i + 1, x.s.name, gradeOf(x.s), x.s.phones.map((p, j) => `${plab(x.s, j)} ${prettyPhone(normPhone(p))}`).join(' / '),
     x.fee, x.ded ? -x.ded : '', x.carryIn ? -x.carryIn : '', x.skip ? 0 : x.due, x.r.paid || '', x.r.method || '', x.paid ? (x.amount ?? x.fee) : '',
     x.coveredBy ? `형제 합산(${x.coveredBy})` : x.paid ? '납부' : x.skip ? '면제' : '미납', x.r.note || '', x.autoNote]));
   const sum = k => list.reduce((a, x) => a + k(x), 0);
@@ -1777,7 +1791,7 @@ function tuSheet(m, C){
 function unpaidSheet(U){
   const rows = [['이름', '학년', '미납 달', '개월 수', '미납 합계', '보호자 연락처', '마지막 안내 문자']];
   const log = tuCfg().smsLog || {};
-  U.forEach(u => rows.push([u.s.name, gradeOf(u.s), monthsText(u.ms), u.ms.length, u.total, u.s.phones.map((p, j) => `${u.s.phoneLabels[j] || '보호자'} ${prettyPhone(normPhone(p))}`).join(' / '), log[u.s.id] || '']));
+  U.forEach(u => rows.push([u.s.name, gradeOf(u.s), monthsText(u.ms), u.ms.length, u.total, u.s.phones.map((p, j) => `${plab(u.s, j)} ${prettyPhone(normPhone(p))}`).join(' / '), log[u.s.id] || '']));
   return ['미납자', rows, [9, 7, 16, 7, 11, 34, 12]];
 }
 function exportBook(sheets, file){
@@ -1817,7 +1831,7 @@ function rUnpaid(p){
         <td><b style="color:var(--bad)">${monthsText(u.ms)}</b><div class="muted" style="font-size:11.5px">${u.ms.map(x => `${mLabel(x.m)} ${won(x.due)}`).join(' · ')}</div></td>
         <td><span class="tag ${u.ms.length >= 3 ? 't-bad' : u.ms.length === 2 ? 't-wait' : 't-gray'}">${u.ms.length}개월</span></td>
         <td class="num"><b>${won(u.total)}원</b></td>
-        <td class="muted" style="font-size:12.5px;white-space:nowrap">${s.phones.map((p, j) => `${esc(s.phoneLabels[j] || '보호자')} ${prettyPhone(normPhone(p))}`).join('<br>') || '<span style="color:var(--bad)">번호 없음</span>'}</td>
+        <td class="muted" style="font-size:12.5px;white-space:nowrap">${s.phones.map((p, j) => `${esc(plab(s, j))} ${prettyPhone(normPhone(p))}`).join('<br>') || '<span style="color:var(--bad)">번호 없음</span>'}</td>
         <td class="muted">${log[s.id] ? `${+log[s.id].slice(5, 7)}/${+log[s.id].slice(8)} 보냄` : '-'}</td>
         <td style="white-space:nowrap"><button class="btn small ghost" data-one="1">문자</button> <button class="btn small" data-paym="1">납부 처리</button></td>
       </tr>`; }).join('') || `<tr><td colspan="9" class="muted" style="padding:30px;text-align:center">미납자가 없어요 🎉</td></tr>`}
@@ -1848,7 +1862,7 @@ function unpaidSmsModal(list){
   const cfg = tuCfg();
   const build = (tpl, allPhones) => {
     const byPhone = new Map(), noPhone = [];
-    list.forEach(u => { const s = u.s, ph = []; s.phones.forEach((p, i) => { const n = normPhone(p); if (n.length >= 9 && !ph.some(x => x[0] === n)) ph.push([n, s.phoneLabels[i] || '보호자']); });
+    list.forEach(u => { const s = u.s, ph = []; s.phones.forEach((p, i) => { const n = normPhone(p); if (n.length >= 9 && !ph.some(x => x[0] === n)) ph.push([n, (s.phoneLabels[i] || '보호자')]); });
       const use = allPhones ? ph : ph.slice(0, 1); if (!use.length) noPhone.push(s.name);
       use.forEach(([p, l]) => { if (!byPhone.has(p)) byPhone.set(p, { l, us: [] }); byPhone.get(p).us.push(u); }); });
     const items = [...byPhone].map(([p, o]) => {
@@ -1953,7 +1967,7 @@ function tuImportXlsx(m){
       const out = [];
       for (const t of use){
         const { a, i, h, ni } = t; const col = re => h.findIndex(x => re.test(x));
-        const ci = { grade: col(/학년|반|부$/), days: col(/수업일수|주\d|횟수|수강/), paid: col(/납입일|납부일|입금일|결제일|날짜/), method: col(/카\/?계|결제|방법|구분|수단/), amount: col(/납입비|납입액|납부액|입금액|^금액|수납/), fee: col(/원비|^수련비|교육비|청구/), note: col(/비고|메모/) };
+        const ci = { grade: col(/학년|반|부$/), days: col(/수업일수|주\d|횟수|수강/), paid: col(/납입일|납부일|입금일|결제일|날짜/), method: col(/카\/?계|결제|방법|구분|수단/), amount: col(/납입비|납입액|납부액|입금액|^금액|수납/), fee: col(/원비|^수련비|교육비|청구/), note: col(/비고|메모/), wd: col(/수업요일|^요일/) };
         const recs = a.slice(i + 1).filter(r => String(r[ni]).trim() && !/^(합계|총|계)$/.test(String(r[ni]).trim())).map(r => {
           const name = String(r[ni]).trim(), amount = ci.amount >= 0 && r[ci.amount] !== '' ? +String(r[ci.amount]).replace(/[^\d.]/g, '') || null : null;
           let fee = ci.fee >= 0 && ci.fee !== ci.amount ? +String(r[ci.fee]).replace(/[^\d.]/g, '') || null : null;
@@ -1961,8 +1975,10 @@ function tuImportXlsx(m){
             if (/[45]/.test(d) || /[23]/.test(d)){ fee = /[45]/.test(d) ? cfg.defaultFee : cfg.fee23;
               if (k && /품/.test(k.belt || '')) fee -= cfg.poomDisc;      // 품띠 띠값 5,000원 빼기
               if (k && inFam(k.id)) fee -= cfg.sibDisc; } }               // 형제 5,000원 빼기
-          return { name, grade: ci.grade >= 0 ? r[ci.grade] : '', paid: ci.paid >= 0 ? normPayDate(r[ci.paid], t.month) : '', method: ci.method >= 0 && ci.method !== ci.paid ? normMethod(r[ci.method]) : '', amount, fee, note: ci.note >= 0 ? r[ci.note] : '' }; });
+          return { name, wk: ci.days >= 0 ? String(r[ci.days]).trim() : '', wd: ci.wd >= 0 ? String(r[ci.wd]).trim() : '', grade: ci.grade >= 0 ? r[ci.grade] : '', paid: ci.paid >= 0 ? normPayDate(r[ci.paid], t.month) : '', method: ci.method >= 0 && ci.method !== ci.paid ? normMethod(r[ci.method]) : '', amount, fee, note: ci.note >= 0 ? r[ci.note] : '' }; });
         const { hit, miss } = await tuApply(t.month, recs, 'listed'); out.push({ t, hit, miss });
+        // 12/3: 수업일수 · 수업요일도 원생에 넣어요 (비어 있을 때만 · 가장 최근 달 기준)
+        if (t === use[use.length - 1]) { const b = writeBatch(db); let n = 0; recs.forEach(rc => { const k = findKid(rc.name, rc.grade); if (!k) return; const pp = {}; if (rc.wk && !k.wk) pp.wk = rc.wk; if (rc.wd && !k.wd) pp.wd = rc.wd; if (Object.keys(pp).length){ b.update(doc(db, 'students', k.id), pp); n++; } }); if (n) await b.commit().catch(() => {}); }
       }
       TU.month = use[use.length - 1].month; render();
       const miss = [...new Set(out.flatMap(o => o.miss))];
@@ -2113,7 +2129,22 @@ function familyGroups(list){
   const fam = new Map(); list.forEach(s => { const r = f(s.id); if (!fam.has(r)) fam.set(r, []); fam.get(r).push(s); });
   return [...fam.values()].filter(g => g.length > 1).map(g => g.sort((a, b) => ageKey(b) - ageKey(a) || a.name.localeCompare(b.name, 'ko'))).sort((a, b) => a[0].name.localeCompare(b[0].name, 'ko'));
 }
-const phonesHtml = s => s.phones.map((x, i) => { const n = normPhone(x); return `<a href="tel:${n}" style="color:inherit;text-decoration:none">${esc(s.phoneLabels[i] || '보호자')} <b>${esc(prettyPhone(n))}</b></a>`; }).join('<br>') || '<span style="color:var(--bad)">번호 없음</span>';
+const phonesHtml = s => s.phones.map((x, i) => { const n = normPhone(x); return `<a href="tel:${n}" style="color:inherit;text-decoration:none">${esc(plab(s, i))} <b>${esc(prettyPhone(n))}</b></a>`; }).join('<br>') || '<span style="color:var(--bad)">번호 없음</span>';
+// 12/3: 입관지원서 엑셀의 「부:이름 010… 모:이름 010…」 칸에서 부모님 성함을 읽어 원생에 넣어요 (비어 있는 것만 채움)
+function parentImport(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls';
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; if (!window.XLSX) return toast('엑셀 도구를 못 불러왔어요');
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); const found = new Map();
+    wb.SheetNames.forEach(sn => { XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' }).forEach(row => {
+      const nm = String(row[0] || row[1] || '').replace(/\s/g, ''); if (!/^[가-힣]{2,4}$/.test(nm)) return;
+      const t = row.map(String).join(' '); const d = t.match(/부\s*[:：]\s*([가-힣]{2,4})/), m = t.match(/모\s*[:：]\s*([가-힣]{2,4})/); if (!d && !m) return;
+      const o = found.get(nm) || {}; if (d && !o.dad) o.dad = d[1]; if (m && !o.mom) o.mom = m[1]; found.set(nm, o); }); });
+    const ups = []; S.students.forEach(s => { const o = found.get(s.name.replace(/\s/g, '')); if (!o) return; const p = {}; if (o.mom && !s.mom) p.mom = o.mom; if (o.dad && !s.dad) p.dad = o.dad; if (Object.keys(p).length) ups.push([s, p]); });
+    if (!ups.length) return toast(`엑셀에서 ${found.size}명 찾았지만 새로 넣을 성함이 없어요`);
+    if (!confirm(`${ups.length}명의 부모님 성함을 넣을까요?\n\n${ups.slice(0, 12).map(([s, p]) => `${s.name}: ${[p.mom ? '모 ' + p.mom : '', p.dad ? '부 ' + p.dad : ''].filter(Boolean).join(' · ')}`).join('\n')}${ups.length > 12 ? '\n…' : ''}`)) return;
+    const b = writeBatch(db); ups.forEach(([s, p]) => b.update(doc(db, 'students', s.id), p)); await b.commit(); toast(`${ups.length}명 부모님 성함을 넣었어요`); };
+  inp.click();
+}
 function rStats(p){
   const act = active(), leave = S.students.filter(s => s.status === 'LEAVE'), fams = familyGroups(act);
   const yr = String(thisYear()), leftThisYear = S.students.filter(s => s.status === 'LEFT' && (s.leftMonth || '').startsWith(yr)).length;
@@ -2123,7 +2154,7 @@ function rStats(p){
   const max = Math.max(1, ...grades.map(g => byG.get(g).length));
   const q = SV.q.trim(), match = s => !q || nameMatch(s.name, q) || s.phones.some(x => normPhone(x).includes(q.replace(/\D/g, '') || '@@'));
   const gone = S.students.filter(s => s.status === 'LEFT').sort((a, b) => (b.leftMonth || '').localeCompare(a.leftMonth || '') || a.name.localeCompare(b.name, 'ko'));
-  const V = [['grade', '학년별'], ['family', `형제 ${fams.length}가정`], ['phone', '보호자 연락처'], ['left', `퇴관 기록 ${gone.length}명`]];
+  const V = [['grade', '학년별'], ['family', `형제 ${fams.length}가정`], ['leave', `휴관 ${leave.length}명`], ['phone', '보호자 연락처'], ['left', `퇴관 기록 ${gone.length}명`]];
   let body = '';
   if (SV.view === 'grade'){
     const gs = SV.g ? [SV.g] : grades;
@@ -2131,10 +2162,17 @@ function rStats(p){
       return `<div class="stcol"><div class="stcolh"><b>${esc(g)}</b><span>${l.length}명</span></div>${l.map(s => `<div class="stkid" data-id="${s.id}"><b>${esc(s.name)}</b>${ageKey(s) ? ` <span class="muted">${ageKey(s)}세</span>` : ''}${s.belt ? ` <span class="muted">· ${esc(normBelt(s.belt))}</span>` : ''}</div>`).join('')}</div>`; }).join('')}</div>`;
   } else if (SV.view === 'family'){
     const fl = fams.filter(g => g.some(match));
-    body = `<div class="stfams">${fl.map(g => { const ph = [...new Map(g.flatMap(s => s.phones.map((x, i) => [normPhone(x), s.phoneLabels[i] || '보호자']))).entries()].filter(([n]) => n.length >= 9);
+    body = `<div class="stfams">${fl.map(g => { const ph = [...new Map(g.flatMap(s => s.phones.map((x, i) => [normPhone(x), plab(s, i)]))).entries()].filter(([n]) => n.length >= 9);
+      const pm = g.find(x => x.mom) || {}, pd = g.find(x => x.dad) || {}; const par = [pm.mom ? `어머님 <b>${esc(pm.mom)}</b>` : '', pd.dad ? `아버님 <b>${esc(pd.dad)}</b>` : ''].filter(Boolean).join(' · ');
       return `<div class="card stfam"><div class="row" style="gap:6px">${g.map(s => `<span class="stkid inline" data-id="${s.id}"><b>${esc(s.name)}</b> <span class="muted">${esc(gradeOf(s))}</span></span>`).join('')}<div class="grow"></div><span class="tag t-in">${g.length}남매</span></div>
+        ${par ? `<div style="margin-top:6px">${par}</div>` : ''}
         <div class="muted" style="margin-top:6px">${ph.map(([n, l]) => `${esc(l)} <a href="tel:${n}" style="color:inherit"><b>${prettyPhone(n)}</b></a>`).join(' · ') || '번호 없음'}</div></div>`; }).join('') || '<p class="muted">형제 원생이 없어요</p>'}</div>
       <p class="muted">같은 보호자 번호를 쓰거나 원생 명단에서 형제로 묶은 아이들을 한 가족으로 보여줘요. 휴관·퇴관 원생은 빠져요.</p>`;
+  } else if (SV.view === 'leave'){
+    const l = leave.filter(match).sort(byName), mk = thisMonth();
+    body = l.length ? `<div class="scroll"><table><tr><th>이름</th><th>학년</th><th>휴관한 달</th><th>사유</th><th>부모님</th><th>보호자 연락처</th></tr>
+      ${l.map(s => `<tr class="click" data-id="${s.id}"><td><b>${esc(s.name)}</b>${s.leaveMonth === mk ? ' <span class="tag t-wait">이번 달 수련비 명단엔 있음</span>' : ''}</td><td>${esc(gradeOf(s))}</td><td>${s.leaveMonth ? esc(s.leaveMonth.replace('-', '년 ') + '월') : '<span class="muted">기록 없음</span>'}</td><td>${s.statusReason ? esc(s.statusReason) : '<span class="muted">-</span>'}</td><td>${esc(parentsTxt(s)) || '<span class="muted">-</span>'}</td><td>${phonesHtml(s)}</td></tr>`).join('')}</table></div>
+      <p class="muted">휴관한 달까지는 수련비 명단에 있고, 다음 달부터는 수련비 · 미납 명단에서 빠져요. 다시 다니면 이름을 눌러 「재원」으로 바꿔요.</p>` : '<p class="muted">휴관 중인 원생이 없어요</p>';
   } else if (SV.view === 'left'){
     const l = gone.filter(match), mk = thisMonth();
     body = l.length ? `<div class="scroll"><table><tr><th>이름</th><th>학년</th><th>퇴관한 달</th><th>사유</th><th>띠</th><th>보호자 연락처</th></tr>
@@ -2142,16 +2180,16 @@ function rStats(p){
       <p class="muted">퇴관한 달까지는 수련비 · 미납 · 띠 명단에 남고, 다음 달부터 모든 앱 명단에서 빠져요. 사유를 고치려면 이름을 눌러요.</p>` : '<p class="muted">퇴관 기록이 없어요</p>';
   } else {
     const l = act.filter(match).sort(byName);
-    body = `<div class="scroll"><table><tr><th>이름</th><th>학년</th><th>나이</th><th>보호자 연락처</th><th>형제</th><th>메모</th></tr>
-      ${l.map(s => { const fam = fams.find(g => g.includes(s)); return `<tr class="click" data-id="${s.id}"><td><b>${esc(s.name)}</b></td><td>${esc(gradeOf(s))}</td><td>${ageKey(s) ? ageKey(s) + '세' : ''}</td><td>${phonesHtml(s)}</td><td class="muted">${fam ? esc(fam.filter(x => x !== s).map(x => x.name).join(', ')) : ''}</td><td class="muted">${esc(s.memo)}</td></tr>`; }).join('')}</table></div>`;
+    body = `<div class="scroll"><table><tr><th>이름</th><th>학년</th><th>나이</th><th>부모님</th><th>보호자 연락처</th><th>형제</th><th>메모</th></tr>
+      ${l.map(s => { const fam = fams.find(g => g.includes(s)); return `<tr class="click" data-id="${s.id}"><td><b>${esc(s.name)}</b></td><td>${esc(gradeOf(s))}</td><td>${ageKey(s) ? ageKey(s) + '세' : ''}</td><td>${esc(parentsTxt(s))}</td><td>${phonesHtml(s)}</td><td class="muted">${fam ? esc(fam.filter(x => x !== s).map(x => x.name).join(', ')) : ''}</td><td class="muted">${esc(s.memo)}</td></tr>`; }).join('')}</table></div>`;
   }
   p.innerHTML = `
-    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">수련생 현황</h2><span class="muted">${today()} 기준</span><div class="grow"></div><button class="btn ghost" id="stx">📥 현황 엑셀</button></div>
+    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">수련생 현황</h2><span class="muted">${today()} 기준</span><div class="grow"></div><button class="btn ghost" id="stPar">📤 부모님 성함 엑셀에서 가져오기</button><button class="btn ghost" id="stx">📥 현황 엑셀</button></div>
     <div class="stcards">
       <div class="card"><div class="muted">재원생</div><div class="stat">${act.length}<small>명</small></div></div>
-      <div class="card"><div class="muted">휴관</div><div class="stat" style="color:var(--warn)">${leave.length}<small>명</small></div></div>
+      <div class="card click" id="stLeave" title="휴관 중인 원생 보기"><div class="muted">휴관 · 눌러서 보기</div><div class="stat" style="color:var(--warn)">${leave.length}<small>명</small></div></div>
       <div class="card click" id="stLeft" title="퇴관 기록 보기"><div class="muted">${yr}년 새로 온 원생 · 그만둔 원생</div><div class="stat"><span style="color:var(--ok)">+${joinedThisYear}</span> <span style="color:var(--bad);font-size:22px">-${leftThisYear}</span></div></div>
-      <div class="card"><div class="muted">형제 가정</div><div class="stat" style="color:var(--blue)">${fams.length}<small>가정 · ${fams.reduce((a, g) => a + g.length, 0)}명</small></div></div>
+      <div class="card click" id="stFam" title="형제 가정 보기"><div class="muted">형제 가정 · 눌러서 보기</div><div class="stat" style="color:var(--blue)">${fams.length}<small>가정 · ${fams.reduce((a, g) => a + g.length, 0)}명</small></div></div>
     </div>
     <div class="card" style="margin:12px 0"><div class="row" style="margin-bottom:8px"><b>학년별 인원</b><span class="muted">막대를 누르면 그 학년만 보여요</span>${SV.g ? `<button class="btn small ghost" id="stg0">전체 학년 보기</button>` : ''}</div>
       <div class="stbars">${grades.map(g => { const n = byG.get(g).length; return `<button class="stbar ${SV.g === g ? 'on' : ''}" data-g="${esc(g)}"><span class="stbn">${n}</span><span class="stbf" style="height:${Math.round(n / max * 100)}%"></span><span class="stbl">${esc(g)}</span></button>`; }).join('')}</div></div>
@@ -2162,11 +2200,13 @@ function rStats(p){
   p.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { SV.g = SV.g === b.dataset.g ? '' : b.dataset.g; SV.view = 'grade'; render(); });
   if ($('#stg0')) $('#stg0').onclick = () => { SV.g = ''; render(); };
   if ($('#stLeft')) $('#stLeft').onclick = () => { SV.view = 'left'; render(); };
+  $('#stLeave').onclick = () => { SV.view = 'leave'; render(); }; $('#stFam').onclick = () => { SV.view = 'family'; render(); };
+  $('#stPar').onclick = parentImport;
   p.querySelectorAll('[data-id]').forEach(el => el.onclick = e => { if (e.target.closest('a')) return; editStudent(S.students.find(s => s.id === el.dataset.id)); });
   const qi = $('#stq'); const qf = () => { SV.q = qi.value; render(); setTimeout(() => { const n = $('#stq'); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); };
   qi.addEventListener('input', e => { if (!e.isComposing) qf(); }); qi.addEventListener('compositionend', qf);
   $('#stx').onclick = () => {
-    const ph = s => s.phones.map((x, i) => `${s.phoneLabels[i] || '보호자'} ${prettyPhone(normPhone(x))}`).join(' / ');
+    const ph = s => s.phones.map((x, i) => `${plab(s, i)} ${prettyPhone(normPhone(x))}`).join(' / ');
     if (!window.XLSX) return toast('엑셀 도구를 못 불러왔어요');
     const wb = XLSX.utils.book_new(), add = (n, rows, w) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, n); };
     add('요약', [['기준일', today()], ['재원생', act.length], ['휴관', leave.length], [`${yr}년 입관`, joinedThisYear], [`${yr}년 퇴관`, leftThisYear], ['형제 가정', fams.length], [], ['학년', '인원'], ...grades.map(g => [g, byG.get(g).length])], [14, 10]);
