@@ -221,7 +221,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 <div id="app" class="hidden">
   <header>
     <h1>🥋 정도 출결 PC</h1>
-    <div class="dev"><span id="devServer"><i class="dot"></i>문자 폰</span><span id="devKiosk"><i class="dot"></i>키오스크</span></div>
+    <div class="dev"><span id="devServer"><i class="dot"></i>문자 폰</span><span id="devKiosk"><i class="dot"></i>키오스크</span><span id="devSms" style="display:none;cursor:pointer;background:#dc2626;color:#fff;border-radius:999px;padding:2px 10px;font-weight:700"></span></div>
     <div class="sp"></div>
     <button id="qsmsBtn" style="background:#f5c518;color:#111;font-weight:800">✉️ 문자 보내기</button>
     <span class="who" id="who"></span>
@@ -400,6 +400,13 @@ function renderDev(){
     const ago = ms ? Math.round((now - ms) / 60000) : null;
     $(sel).innerHTML = `<i class="dot ${on ? 'on' : 'off'}"></i>${label} ${on ? '연결됨' : (ago != null ? `${ago < 60 ? ago + '분' : Math.round(ago/60) + '시간'} 전` : '기록 없음')}`;
   });
+  // 12/3: 문자 폰이 받은 문자를 못 올리는 이유 알려 주기 (권한 꺼짐 · 동기화 멈춤)
+  const d = S.dev.server, w = $('#devSms'); if (!w) return;
+  let msg = '', tip = '';
+  if (d && d.smsRead === false) { msg = '⚠ 받은 문자 안 올라감'; tip = '문자 폰에서 「문자 읽기」 권한이 꺼져 있어요.\n문자 폰 → 설정 → 애플리케이션 → 정도 출결 → 권한 → SMS → 허용\n(오래 안 열면 폰이 권한을 자동으로 끄기도 해요: 「사용하지 않으면 권한 삭제」도 꺼 주세요)'; }
+  else if (d && d.syncAt && now - d.syncAt > 10 * 60000) { msg = '⚠ 문자 동기화 멈춤'; tip = `문자 폰이 ${Math.round((now - d.syncAt) / 60000)}분째 문자함을 못 읽었어요${d.syncErr ? ' (' + d.syncErr + ')' : ''}.\n문자 폰에서 정도 출결 앱을 열어 「문자 서버」를 다시 켜 주세요.`; }
+  else if (d && d.syncErr) { msg = '⚠ 문자 동기화 오류'; tip = d.syncErr; }
+  w.style.display = msg ? '' : 'none'; w.textContent = msg; w.title = tip; w.onclick = () => alert(tip + (d && d.newestSms ? `\n\n폰에 온 마지막 문자: ${new Date(d.newestSms).toLocaleString('ko-KR')}` : ''));
 }
 
 /* ═════════════ 탭 ═════════════ */

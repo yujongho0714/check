@@ -34,6 +34,18 @@ object SmsSync {
 
     private val busy = AtomicBoolean(false)
 
+    /** 12/3: PC 에 보여 줄 문자 폰 상태 (권한 · 마지막 동기화 · 폰 문자함의 가장 최근 문자 시각) */
+    @Volatile var lastRunAt = 0L; @Volatile var lastResult = 0; @Volatile var newestSms = 0L; @Volatile var newestMms = 0L; @Volatile var lastErr = ""
+    fun health(ctx: Context): Map<String, Any?> {
+        val a = ctx.applicationContext
+        val def = runCatching { Telephony.Sms.getDefaultSmsPackage(a) }.getOrNull() ?: ""
+        return mapOf(
+            "smsRead" to (a.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED),
+            "smsRecv" to (a.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED),
+            "syncAt" to lastRunAt, "syncN" to lastResult, "newestSms" to maxOf(newestSms, newestMms), "syncErr" to lastErr, "smsApp" to def,
+        )
+    }
+
     private fun sp(ctx: Context) = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
     private fun norm(body: String) = body.filter { !it.isWhitespace() }
     private fun key(kind: String, phone: String, body: String) = "$kind|${Repo.normalizePhone(phone)}|${norm(body).hashCode()}"
@@ -64,7 +76,7 @@ object SmsSync {
     /** 새 문자를 올리고 올린 건수를 돌려줘요. 권한이 없으면 -1 */
     suspend fun run(ctx: Context, students: List<Student>): Int = withContext(Dispatchers.IO) {
         val app = ctx.applicationContext
-        if (app.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return@withContext -1
+        if (app.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) { lastRunAt = System.currentTimeMillis(); lastResult = -1; lastErr = "문자 읽기 권한 없음"; return@withContext -1 }
         if (!busy.compareAndSet(false, true)) return@withContext 0
         try {
             val p = sp(app); val now = System.currentTimeMillis()
@@ -109,8 +121,39 @@ object SmsSync {
                 }
             }
 
+            // 가장 최근 문자 시각 (PC 에서 '폰엔 문자가 오는데 안 올라오나?' 확인용)
+            runCatching { app.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.DATE), "${Telephony.Sms.TYPE} = 1", null, "${Telephony.Sms.DATE} DESC LIMIT 1")?.use { c -> if (c.moveToFirst()) newestSms = c.getLong(0) } }
+
+            // 12/3: 긴 문자 · 사진 문자 · 단체 문자(MMS)도 올려요 — 예전엔 일반 문자(SMS)만 올라갔어요
+            val mmark = p.getLong("mmark", 0L)
+            val mFrom = if (mmark == 0L) now - 30 * DAY_MS else mmark
+            var mLast = mmark
+            runCatching {
+                app.contentResolver.query(android.net.Uri.parse("content://mms"), arrayOf("_id", "date", "msg_box"),
+                    "date > ? AND msg_box = 1", arrayOf((mFrom / 1000).toString()), "date ASC")?.use { c ->
+                    while (c.moveToNext() && rows.size < MAX_PER_RUN) {
+                        val id = c.getLong(0); val at = c.getLong(1) * 1000L; mLast = maxOf(mLast, at); newestMms = maxOf(newestMms, at)
+                        var from = ""
+                        app.contentResolver.query(android.net.Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), "type = 137", null, null)?.use { a -> if (a.moveToFirst()) from = a.getString(0) ?: "" }
+                        val sb = StringBuilder()
+                        app.contentResolver.query(android.net.Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text"), "mid = ?", arrayOf(id.toString()), null)?.use { pc ->
+                            while (pc.moveToNext()) {
+                                if (pc.getString(1) != "text/plain") continue
+                                val t = pc.getString(2) ?: runCatching { app.contentResolver.openInputStream(android.net.Uri.parse("content://mms/part/" + pc.getLong(0)))?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull() ?: ""
+                                if (t.isNotBlank()) { if (sb.isNotEmpty()) sb.append('\n'); sb.append(t) }
+                            }
+                        }
+                        val phone = Repo.normalizePhone(from); val body = sb.toString().trim().ifBlank { "(사진 · 파일 문자)" }
+                        if (phone.length < 9) continue
+                        if (body.contains("(광고)") || body.contains("무료수신거부")) continue
+                        if (ledger[key("in", phone, body)]?.any { kotlin.math.abs(it - at) <= SAME_WINDOW_MS } == true) continue
+                        rows += Row("in", phone, at, body)
+                    }
+                }
+            }.onFailure { lastErr = "MMS: " + (it.message ?: "") }
+
             var uploaded = 0
-            for (chunk in rows.chunked(300)) {
+            for (chunk in rows.sortedBy { it.at }.chunked(300)) {
                 val batch = Repo.db.batch()
                 chunk.forEach { r ->
                     val matched = students.filter { s -> s.status != StudentStatus.LEFT && s.phones.any { Repo.normalizePhone(it) == r.phone } }
@@ -127,9 +170,9 @@ object SmsSync {
                 }
                 batch.commit().await()
                 uploaded += chunk.size
-                p.edit().putLong("mark", chunk.last().at).apply()                          // 올린 데까지 기억 (끊겨도 이어서)
             }
-            if (rows.size < MAX_PER_RUN) p.edit().putLong("mark", maxOf(lastSeen, if (first) now else mark)).apply()
+            p.edit().putLong("mark", if (rows.size < MAX_PER_RUN) maxOf(lastSeen, if (first) now else mark) else lastSeen).putLong("mmark", maxOf(mLast, mFrom)).apply()   // 올린 데까지 기억
+            lastRunAt = System.currentTimeMillis(); lastResult = uploaded; lastErr = if (lastErr.startsWith("MMS")) lastErr else ""
             uploaded
         } finally { busy.set(false) }
     }

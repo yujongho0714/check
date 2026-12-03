@@ -202,6 +202,7 @@ class SmsService : Service() {
                 override fun onChange(selfChange: Boolean) { syncKick.trySend(Unit) }
             }
             contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, obs)
+            runCatching { contentResolver.registerContentObserver(android.net.Uri.parse("content://mms-sms/"), true, obs) }   // 긴 문자 · 사진 문자(MMS)도
             smsObserver = obs
         }
         scope.launch {
@@ -209,7 +210,7 @@ class SmsService : Service() {
                 try {
                     val n = SmsSync.run(this@SmsService, students)
                     if (n > 0) android.util.Log.d(TAG, "문자함 → PC ${n}건 동기화")
-                } catch (e: Exception) { android.util.Log.w(TAG, "문자함 동기화 실패: ${e.message}") }
+                } catch (e: Exception) { SmsSync.lastErr = e.message ?: "동기화 실패"; android.util.Log.w(TAG, "문자함 동기화 실패: ${e.message}") }
                 kotlinx.coroutines.withTimeoutOrNull(60_000L) { syncKick.receive() }
                 delay(3_000) // 한 통이 여러 번 알려 와도 한 번에 처리
             }
@@ -307,7 +308,7 @@ class SmsService : Service() {
         // 1분마다: 살아있음 신호 + 놓친 신호 다시 확인
         scope.launch {
             while (isActive) {
-                runCatching { Repo.heartbeat("server", mapOf("running" to true)) }
+                runCatching { Repo.heartbeat("server", mapOf("running" to true) + SmsSync.health(this@SmsService)) }
                 sweep()
                 delay(60_000)
             }
