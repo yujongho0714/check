@@ -2193,7 +2193,7 @@ function rStats(p){
   p.innerHTML = `
     <div class="row" style="margin-bottom:12px"><h2 style="margin:0">수련생 현황</h2><span class="muted">${today()} 기준</span><div class="grow"></div><button class="btn ghost" id="stPar">📤 부모님 성함 엑셀에서 가져오기</button><button class="btn ghost" id="stx">📥 현황 엑셀</button></div>
     <div class="stcards">
-      <div class="card"><div class="muted">재원생</div><div class="stat">${act.length}<small>명</small></div></div>
+      <div class="card click" id="stAct" title="재원생 전체 보기"><div class="muted">재원생 · 눌러서 보기</div><div class="stat">${act.length}<small>명</small></div></div>
       <div class="card click" id="stLeave" title="휴관 중인 원생 보기"><div class="muted">휴관 · 눌러서 보기</div><div class="stat" style="color:var(--warn)">${leave.length}<small>명</small></div></div>
       <div class="card click" id="stLeft" title="퇴관 기록 보기"><div class="muted">${yr}년 새로 온 원생 · 그만둔 원생</div><div class="stat"><span style="color:var(--ok)">+${joinedThisYear}</span> <span style="color:var(--bad);font-size:22px">-${leftThisYear}</span></div></div>
       <div class="card click" id="stFam" title="형제 가정 보기"><div class="muted">형제 가정 · 눌러서 보기</div><div class="stat" style="color:var(--blue)">${fams.length}<small>가정 · ${fams.reduce((a, g) => a + g.length, 0)}명</small></div></div>
@@ -2207,6 +2207,7 @@ function rStats(p){
   p.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { SV.g = SV.g === b.dataset.g ? '' : b.dataset.g; SV.view = 'grade'; render(); });
   if ($('#stg0')) $('#stg0').onclick = () => { SV.g = ''; render(); };
   if ($('#stLeft')) $('#stLeft').onclick = () => { SV.view = 'left'; render(); };
+  $('#stAct').onclick = () => { SV.view = 'grade'; SV.g = ''; SV.q = ''; render(); };   // 재원생 전체 (학년별 · 모든 학년)
   $('#stLeave').onclick = () => { SV.view = 'leave'; render(); }; $('#stFam').onclick = () => { SV.view = 'family'; render(); };
   $('#stPar').onclick = parentImport;
   p.querySelectorAll('[data-id]').forEach(el => el.onclick = e => { if (e.target.closest('a')) return; editStudent(S.students.find(s => s.id === el.dataset.id)); });
