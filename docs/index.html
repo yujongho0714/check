@@ -77,6 +77,13 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 @media(max-width:1100px){.blive{grid-template-columns:1fr}}
 .blist{display:flex;flex-direction:column;gap:6px;max-height:75vh;overflow:auto}
 .bslot{margin:10px 0 4px;padding:6px 10px;border-radius:8px;background:#1e293b;color:#fff;font-weight:800;font-size:13.5px;display:flex;gap:8px;align-items:baseline}.bslot span{font-weight:500;color:#cbd5e1;font-size:12px}.bslot.vac{background:#c2410c}
+.bpc{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;background:#fff;overflow:hidden}
+.bpch{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#1e293b;color:#fff}.bpch b{font-size:15px}.bpch .muted{color:#cbd5e1}.bpch.vac{background:#c2410c}.bpch.none{background:#64748b}
+.bpch input[type=time]{padding:4px 6px;border-radius:6px;border:0;font:inherit;font-size:13px}
+.bpch .btn{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.25)}
+.bpr{display:flex;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.bpadd{padding:8px 12px;border-top:1px dashed var(--line);background:#f8fafc}.bpadd select{max-width:100%}
+.bpem{padding:10px 12px;color:#94a3b8;font-size:13px}
 .broute{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:3px;font-size:14px}
 .broute.on{border-color:var(--blue);background:#eff6ff}.broute:hover{border-color:#93c5fd}
 .bmap{height:62vh;border-radius:12px;border:1px solid var(--line);overflow:hidden;background:#e5e7eb}
@@ -2251,7 +2258,42 @@ const busHdr = (r, i, A) => { const k = r.slot || ''; if (i > 0 && (A[i - 1].slo
   return `<div class="bslot ${busVac() ? 'vac' : ''}">${hm12(k)} 회차<span>${hm12(k)}~${hm12(hmAdd(k, 10))} 출발</span></div>`; };
 const hmAdd = (hm, d) => { const m = minOf(hm) + d; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
 const busSort = (a, b) => minOf(busStart0(a)) - minOf(busStart0(b)) || String(a.name).localeCompare(String(b.name), 'ko');
-const busToday = () => { const w = new Date().getDay(), md = busVac() ? 'vac' : 'term'; return BUS.routes.filter(r => (!r.days || !r.days.length || r.days.includes(w)) && (busMode(r) === 'both' || busMode(r) === md)); };   // 방학이면 방학 노선만
+// 12/4 운행 시간표: 요일(월~토) · 방학마다 회차 카드 → 회차마다 도는 노선을 넣고 빼요 (config/bus.plan)
+//   노선은 정류장 순서 · 아이만 한 번 만들고, 같은 노선을 여러 회차에 넣으면 회차 시간만큼 정류장 시간이 밀려요
+const BUS_KEYS = ['1', '2', '3', '4', '5', '6', 'vac'];
+const busKeyName = k => k === 'vac' ? '방학' : DAYS_KO[+k];
+const busKeyNow = () => busVac() ? 'vac' : String(busDow());
+const busHasPlan = () => !!(BUS.cfg.plan && typeof BUS.cfg.plan === 'object' && Object.keys(BUS.cfg.plan).length);
+function busPlanDerive(k){   // 예전 방식(노선마다 요일 · 회차)으로 만든 노선을 시간표로 바꿔 보여주기
+  const vac = k === 'vac', d = vac ? null : +k, md = vac ? 'vac' : 'term';
+  const ok = BUS.routes.filter(r => (busMode(r) === 'both' || busMode(r) === md) && (vac || !r.days || !r.days.length || r.days.includes(d)));
+  const m = new Map(); busSlots(k).forEach(t => m.set(t, []));
+  ok.forEach(r => { const t = r.slot || busStart0(r, d) || ''; if (!m.has(t)) m.set(t, []); m.get(t).push(r.id); });
+  return [...m].map(([t, routes]) => ({ t, routes })).sort((a, b) => minOf(a.t) - minOf(b.t));
+}
+const busPlan = k => { const p = BUS.cfg.plan; return (p && Array.isArray(p[k])) ? p[k] : busPlanDerive(k); };
+const busPlanAll = () => Object.fromEntries(BUS_KEYS.map(k => [k, busPlan(k).map(e => ({ t: e.t || '', routes: [...(e.routes || [])] }))]));
+async function busPlanSave(plan){
+  BUS_KEYS.forEach(k => { const m = new Map(); (plan[k] || []).forEach(e => { const t = e.t || ''; if (!m.has(t)) m.set(t, []); (e.routes || []).forEach(id => { if (!m.get(t).includes(id)) m.get(t).push(id); }); });
+    plan[k] = [...m].map(([t, routes]) => ({ t, routes })).sort((a, b) => minOf(a.t) - minOf(b.t)); });
+  const slots = Object.fromEntries(BUS_KEYS.map(k => [k, plan[k].map(e => e.t).filter(Boolean)]));
+  BUS.cfg = { ...BUS.cfg, plan, slots };
+  try { await setDoc(doc(db, 'config', 'bus'), { plan, slots }, { merge: true }); } catch(e){ toast('시간표를 못 저장했어요: ' + (e.code || e.message)); }
+}
+// 이 노선이 도는 곳 (예: 월 2:20 · 3:20)
+const busWhere = id => BUS_KEYS.map(k => [k, busPlan(k).filter(e => (e.routes || []).includes(id)).map(e => e.t)]).filter(x => x[1].length);
+const busPlanDays = id => busWhere(id).map(x => x[0]).filter(k => k !== 'vac').map(Number);
+// 회차 하나에서 도는 노선 (정류장 시간을 회차 시간만큼 밀어요)
+function busInst(r, t, d){
+  const base = r.slot || stTime(r.stops && r.stops[0], d) || '', sh = t && base && minOf(base) < 9999 && minOf(t) < 9999 ? minOf(t) - minOf(base) : 0;
+  const stops = (r.stops || []).map(s => { const tm = stTime(s, d); return { ...s, time: tm && sh ? hmAdd(tm, sh) : (tm || ''), times: {} }; });
+  return { ...r, id: t ? `${r.id}~${t.replace(':', '')}` : r.id, rid: r.id, slot: t || '', stops };
+}
+const busToday = () => { const k = busKeyNow(), d = busDow(), seen = new Set();
+  if (k === '0') return [];
+  return busPlan(k).flatMap(e => (e.routes || []).map(id => BUS.routes.find(r => r.id === id)).filter(Boolean).map(r => busInst(r, e.t, d))).filter(x => !seen.has(x.id) && seen.add(x.id)); };
+const busFind = id => busToday().find(x => x.id === id) || BUS.routes.find(x => x.id === id);
+const busBase = r => r ? (BUS.routes.find(x => x.id === (r.rid || r.id)) || r) : null;
 const kidName = id => { const s = S.students.find(x => x.id === id); return s ? s.name : '(지운 원생)'; };
 // 부모님 링크용 공개 사본 (아이 이름·번호는 안 올라가요: 정류장 이름·시간·차 위치만)
 const PUB_BUS = 'https://taekwondo-wordgame-default-rtdb.asia-southeast1.firebasedatabase.app/apps/pub_bus/data/';
@@ -2259,7 +2301,7 @@ const PUB_PAGE = 'https://yujongho0714.github.io/check/bus.html';
 const pubNewKey = () => Array.from(crypto.getRandomValues(new Uint8Array(15)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const pubRoute = r => ({ name: r.name || '', type: r.type || 'car', dir: r.dir || 'in', car: (r.car || '').split(' ')[0], stops: (r.stops || []).map(x => ({ name: x.name || '', time: stTime(x), lat: x.lat ?? null, lng: x.lng ?? null })), naverId: BUS.cfg.naverId || '', dojo: DOJANG_SHORT, at: Date.now() });
 async function pubSend(key, path, data, method){ if (!key) return; try { await fetch(`${PUB_BUS}r_${key}/${path}.json`, { method: method || 'PUT', body: JSON.stringify(data) }); } catch(e){} }
-async function pubEnsure(r){ if (r.pubKey) return r.pubKey; const k = pubNewKey(); r.pubKey = k; await setDoc(doc(db, 'routes', r.id), { pubKey: k }, { merge: true }); await pubSend(k, 'route', pubRoute(r)); return k; }
+async function pubEnsure(r){ if (r.pubKey) return r.pubKey; const k = pubNewKey(), b = busBase(r); r.pubKey = k; if (b) b.pubKey = k; await setDoc(doc(db, 'routes', r.rid || r.id), { pubKey: k }, { merge: true }); await pubSend(k, 'route', pubRoute(r)); return k; }
 const pubLink = (r, stopIdx) => `${PUB_PAGE}?k=${r.pubKey}${stopIdx != null && stopIdx >= 0 ? '&s=' + stopIdx : ''}`;
 const busKind = r => r.type === 'walk' ? ['🚶 도보', 't-ok'] : ['🚐 차량', 't-in'];
 const busDir = r => r.dir === 'out' ? '하원' : '등원';
@@ -2275,7 +2317,7 @@ function busRefresh(liveOnly){
   if (BUS.drive) driveDraw();
   if (S.tab !== 'bus') return;
   if (BUS.view === 'live'){ busLiveDraw(); return; }
-  if (BUS.view === 'routes' && !BUS.edit && !liveOnly) render();
+  if ((BUS.view === 'routes' || BUS.view === 'plan') && !BUS.edit && !liveOnly) render();
 }
 
 /* ── 지도: 네이버 지도 키가 있으면 네이버, 없으면 오픈스트리트맵(임시) ── */
@@ -2372,13 +2414,13 @@ function busTimelineHtml(r, run, forDriver){
 /* ── 탭 화면 ── */
 function rBus(p){
   busStart();
-  const V = [['live', '🟢 오늘 운행'], ['routes', '🗺 노선 관리']];
+  const V = [['live', '🟢 오늘 운행'], ['plan', '운행 시간표'], ['routes', '🗺 노선 관리']];
   p.innerHTML = `<div class="row" style="margin-bottom:12px">${V.map(([k, t]) => `<button class="pill ${BUS.view === k ? 'on' : ''}" data-bv="${k}">${t}</button>`).join('')}
       <div class="grow"></div><button class="btn" id="bDrive" style="background:#16a34a">📱 운행 화면 (기사님·선생님 폰)</button><button class="btn ghost" id="bCfg">⚙️ 설정</button></div>
     <div id="busBody"></div>`;
   p.querySelectorAll('[data-bv]').forEach(b => b.onclick = () => { BUS.view = b.dataset.bv; BUS.edit = null; BUS.map = null; render(); });
   $('#bDrive').onclick = () => driveOpen(BUS.sel); $('#bCfg').onclick = busCfgModal;
-  if (BUS.edit) busEditor($('#busBody')); else if (BUS.view === 'routes') busRoutes($('#busBody')); else busLive($('#busBody'));
+  if (BUS.edit) busEditor($('#busBody')); else if (BUS.view === 'routes') busRoutes($('#busBody')); else if (BUS.view === 'plan') busPlanView($('#busBody')); else busLive($('#busBody'));
 }
 function busLive(el){
   el.innerHTML = `<div class="blive"><div class="blist" id="bList"></div><div class="bmid"><div id="bTl"></div></div><div class="bmapw"><div id="bMap" class="bmap"></div><div class="muted" id="bMapInfo" style="margin-top:6px"></div></div></div>`;
@@ -2386,12 +2428,12 @@ function busLive(el){
 }
 async function busLiveDraw(){
   const list = $('#bList'); if (!list) return;
-  const rs = busToday(); if (!BUS.sel || !BUS.routes.some(r => r.id === BUS.sel)){ const now = minOf(hmNow()); const live = rs.find(r => BUS.runs[r.id] && BUS.runs[r.id].status === 'live'); BUS.sel = (live || rs.find(r => minOf(busStart0(r)) >= now - 30) || rs[0] || {}).id || ''; }
+  const rs = busToday(); if (!BUS.sel || !rs.some(r => r.id === BUS.sel)){ const now = minOf(hmNow()); const live = rs.find(r => BUS.runs[r.id] && BUS.runs[r.id].status === 'live'); BUS.sel = (live || rs.find(r => minOf(busStart0(r)) >= now - 30) || rs[0] || {}).id || ''; }
   list.innerHTML = `<div class="muted" style="margin-bottom:6px">${today().slice(5).replace('-', '/')} (${DAYS_KO[new Date().getDay()]}) 운행 ${rs.length}개${busVac() ? ' · <b style="color:#c2410c">방학 시간표</b>' : ''}</div>` + (busOrd(rs).map((r, i, A) => { const run = BUS.runs[r.id], k = busKind(r);
     const stt = !run ? ['운행 전', 't-gray'] : run.status === 'live' ? ['운행 중', 't-ok'] : ['운행 끝', 't-in'];
-    return busHdr(r, i, A) + `<button class="broute ${BUS.sel === r.id ? 'on' : ''}" data-r="${r.id}"><div><b>${esc(busStart0(r) || '--:--')}</b> ${esc(r.name || '노선')}</div><div class="muted"><span class="tag ${k[1]}">${k[0]}</span> ${busDir(r)} · 정류장 ${(r.stops || []).length} · <span class="tag ${stt[1]}">${stt[0]}</span></div></button>`; }).join('') || '<p class="muted">오늘 운행할 노선이 없어요.<br>[🗺 노선 관리]에서 만들어 주세요.</p>');
+    return busHdr(r, i, A) + `<button class="broute ${BUS.sel === r.id ? 'on' : ''}" data-r="${r.id}"><div><b>${esc(busStart0(r) || '--:--')}</b> ${esc(r.name || '노선')}</div><div class="muted"><span class="tag ${k[1]}">${k[0]}</span> ${busDir(r)} · 정류장 ${(r.stops || []).length} · <span class="tag ${stt[1]}">${stt[0]}</span></div></button>`; }).join('') || '<p class="muted">오늘 운행할 노선이 없어요.<br>[운행 시간표]에서 회차에 노선을 넣어 주세요.</p>');
   list.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { BUS.sel = b.dataset.r; BUS.fitted = ''; busLiveDraw(); });
-  const r = BUS.routes.find(x => x.id === BUS.sel), tl = $('#bTl');
+  const r = rs.find(x => x.id === BUS.sel), tl = $('#bTl');
   if (!r){ tl.innerHTML = ''; return; }
   const run = BUS.runs[r.id], kids = new Set((r.stops || []).flatMap(s => [...busKids(r, s.on), ...busKids(r, s.off)]));
   tl.innerHTML = `<div class="row" style="margin-bottom:8px"><h2 style="margin:0">${esc(r.name || '노선')}</h2><span class="tag ${busKind(r)[1]}">${busKind(r)[0]}</span><span class="muted">${busDir(r)} · ${esc(r.car || '')}</span></div>
@@ -2402,7 +2444,7 @@ async function busLiveDraw(){
     const m = modal(`<h2>👨‍👩‍👧 부모님 차량 위치 링크</h2><p class="muted" style="margin-top:0">이 링크를 열면 부모님 폰에서 차 위치·정류장 도착 시간이 보여요 (아이 이름은 안 보여요). 문자 보내기에서 {링크}를 쓰면 아이별 정류장이 들어간 링크가 가요.</p>
       <input type="text" value="${esc(url)}" readonly style="width:100%" onclick="this.select()"><div class="row" style="margin-top:10px"><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">열어 보기</a><div class="grow"></div><button class="btn" id="blC">복사</button><button class="btn ghost" id="blX">닫기</button></div>`);
     m.querySelector('#blC').onclick = () => { navigator.clipboard.writeText(url).then(() => toast('복사했어요')); }; m.querySelector('#blX').onclick = closeModal; };
-  $('#bSms').onclick = () => busSms(r); $('#bX').onclick = () => busExcel([r]); $('#bEd').onclick = () => busEditOpen(r);
+  $('#bSms').onclick = () => busSms(r); $('#bX').onclick = () => busExcel([r]); $('#bEd').onclick = () => busEditOpen(busBase(r));
   // 지도
   const mapEl = $('#bMap'); if (!mapEl) return;
   if (!BUS.map || BUS.map.el !== mapEl){ const M = await mapMake(mapEl); if (!M || !mapEl.isConnected) return; BUS.map = M; M.el = mapEl; M.host = 'live'; BUS.fitted = ''; }
@@ -2412,12 +2454,46 @@ async function busLiveDraw(){
   if (BUS.fitted !== r.id){ BUS.fitted = r.id; M.fit([...(r.stops || []), run && run.live]); }
   $('#bMapInfo').textContent = M.kind === 'naver' ? '네이버 지도' : '임시 지도(오픈스트리트맵) — ⚙️ 설정에 네이버 지도 키를 넣으면 네이버 지도로 바뀌어요';
 }
+/* ── 운행 시간표: 요일 탭 + 회차 카드 ── */
+function busPlanView(el){
+  if (!BUS.pk || !BUS_KEYS.includes(BUS.pk)) BUS.pk = BUS_KEYS.includes(busKeyNow()) ? busKeyNow() : '1';
+  const k = BUS.pk, plan = busPlanAll(), P = plan[k], vac = k === 'vac';
+  const rName = id => { const r = BUS.routes.find(x => x.id === id); return r ? r.name : ''; };
+  const kidsN = r => new Set((r.stops || []).flatMap(s => [...(s.on || []), ...(s.off || [])]).filter(id => { const x = S.students.find(y => y.id === id); return x && x.status === 'ACTIVE'; })).size;
+  el.innerHTML = `<div class="row" style="margin-bottom:10px">${BUS_KEYS.map(x => `<button class="pill ${k === x ? 'on' : ''}" data-pk="${x}">${busKeyName(x)}${x === busKeyNow() ? ' (오늘)' : ''} <span class="muted">${plan[x].filter(e => e.routes.length).length}</span></button>`).join('')}
+      <div class="grow"></div><button class="btn ghost" id="bpCopy">이 시간표를 다른 요일로 복사</button></div>
+    <p class="muted" style="margin:0 0 10px">${vac ? '방학 기간에는 요일과 상관없이 이 시간표로 돌아요 (방학 기간은 설정에서 정해요).' : `${busKeyName(k)}요일 차량 시간표예요.`} 회차마다 도는 노선을 넣고 빼요. 회차 시간을 바꾸면 그 회차 노선의 정류장 시간도 같이 밀려요. 고치면 바로 저장돼요.</p>
+    <div id="bpList">${P.map((e, i) => `<div class="bpc"><div class="bpch ${!e.t ? 'none' : vac ? 'vac' : ''}"><b>${e.t ? hm12(e.t) + ' 회차' : '회차 안 정함'}</b>${e.t ? `<span class="muted">${hm12(e.t)}~${hm12(hmAdd(e.t, 10))} 출발 · 노선 ${e.routes.length}개</span>` : ''}<div class="grow"></div>
+        <span class="muted">시간</span><input type="time" value="${esc(e.t || '')}" data-pt="${i}"><button class="btn small" data-pdel="${i}">회차 지우기</button></div>
+      ${e.routes.map(id => { const r = BUS.routes.find(x => x.id === id); if (!r) return ''; const ins = busInst(r, e.t, vac ? null : +k), kd = busKind(r);
+        return `<div class="bpr"><span class="tag ${kd[1]}">${kd[0]}</span><b>${esc(r.name || '노선')}</b><span class="muted">${busDir(r)} · ${esc(busStart0(ins, vac ? null : +k) || '--:--')} 출발 · 정류장 ${(r.stops || []).length} · 아이 ${kidsN(r)}명${r.car ? ' · ' + esc(r.car) : ''}</span><div class="grow"></div>
+          <button class="btn small ghost" data-ped="${id}">노선 고치기</button><button class="btn small ghost" data-pout="${i}|${id}">이 회차에서 빼기</button></div>`; }).join('') || '<div class="bpem">이 회차에 도는 노선이 없어요</div>'}
+      <div class="bpadd"><select data-padd="${i}"><option value="">+ 노선 넣기</option>${busOrd(BUS.routes).filter(r => !e.routes.includes(r.id)).map(r => `<option value="${r.id}">${esc(r.name || '노선')} (${busDir(r)})</option>`).join('')}<option value="__new">새 노선 만들기…</option></select></div></div>`).join('') || '<p class="muted">회차가 없어요. 아래에서 회차를 추가하세요.</p>'}</div>
+    <div class="row" style="margin-top:6px"><span class="muted">새 회차 시간</span><input type="time" id="bpNewT"><button class="btn" id="bpNew">+ 회차 추가</button></div>`;
+  const save = async () => { await busPlanSave(plan); render(); };
+  el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { BUS.pk = b.dataset.pk; render(); });
+  el.querySelectorAll('[data-pt]').forEach(inp => inp.onchange = () => { const e = P[+inp.dataset.pt]; if (!inp.value) return; e.t = inp.value; save(); toast(`${hm12(inp.value)} 회차로 바꿨어요`); });
+  el.querySelectorAll('[data-pdel]').forEach(b => b.onclick = () => { const i = +b.dataset.pdel, e = P[i]; if (e.routes.length && !confirm(`${e.t ? hm12(e.t) + ' 회차' : '이 회차'}를 지울까요? (노선 ${e.routes.length}개는 노선 관리에 그대로 남아요)`)) return; P.splice(i, 1); save(); });
+  el.querySelectorAll('[data-pout]').forEach(b => b.onclick = () => { const [i, id] = b.dataset.pout.split('|'); P[+i].routes = P[+i].routes.filter(x => x !== id); save(); toast(`「${rName(id)}」을(를) 이 회차에서 뺐어요`); });
+  el.querySelectorAll('[data-ped]').forEach(b => b.onclick = () => busEditOpen(BUS.routes.find(r => r.id === b.dataset.ped)));
+  el.querySelectorAll('[data-padd]').forEach(sel => sel.onchange = () => { const i = +sel.dataset.padd, v = sel.value; if (!v) return;
+    if (v === '__new'){ BUS.planAdd = { k, t: P[i].t || '' }; busEditOpen(null); return; }
+    P[i].routes.push(v); save(); toast(`「${rName(v)}」을(를) 넣었어요`); });
+  $('#bpNew').onclick = () => { const t = $('#bpNewT').value; if (!t) return toast('시간을 먼저 넣어 주세요'); if (P.some(e => e.t === t)) return toast('이미 있는 회차예요'); P.push({ t, routes: [] }); save(); toast(`${hm12(t)} 회차를 넣었어요`); };
+  $('#bpCopy').onclick = () => { const pick = new Set();
+    const m = modal(`<h2>${busKeyName(k)} 시간표 복사</h2><p class="muted" style="margin-top:0">고른 요일의 시간표가 ${busKeyName(k)} 시간표로 바뀌어요.</p>
+      <div class="row">${BUS_KEYS.filter(x => x !== k).map(x => `<button class="pill" data-cp="${x}">${busKeyName(x)}</button>`).join('')}</div>
+      <div class="row" style="margin-top:14px"><div class="grow"></div><button class="btn ghost" id="cpC">취소</button><button class="btn" id="cpO">복사</button></div>`);
+    m.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { const x = b.dataset.cp; pick.has(x) ? pick.delete(x) : pick.add(x); b.classList.toggle('on', pick.has(x)); });
+    m.querySelector('#cpC').onclick = closeModal;
+    m.querySelector('#cpO').onclick = async () => { if (!pick.size) return toast('요일을 골라 주세요'); pick.forEach(x => plan[x] = P.map(e => ({ t: e.t, routes: [...e.routes] }))); closeModal(); await save(); toast(`${[...pick].map(busKeyName).join(' · ')} 시간표를 바꿨어요`); }; };
+}
 function busRoutes(el){
   const rs = BUS.routes;
   el.innerHTML = `<div class="row" style="margin-bottom:10px"><b>노선 ${rs.length}개</b><span class="muted">시간 순 · 누르면 고칠 수 있어요</span><div class="grow"></div>
       <button class="btn ghost" id="bXall">📥 전체 노선 엑셀</button><button class="btn" id="bNew">+ 새 노선</button></div>
-    <div class="scroll"><table><tr><th>출발</th><th>노선 이름</th><th>종류</th><th>등·하원</th><th>요일</th><th>차량·담당</th><th>정류장</th><th>아이</th></tr>
-    ${busOrd(rs).map(r => { const k = busKind(r); const kids = new Set((r.stops || []).flatMap(s => [...(s.on || []), ...(s.off || [])]).filter(id => { const x = S.students.find(y => y.id === id); return x && x.status === 'ACTIVE'; })); return `<tr class="click" data-r="${r.id}"><td><b>${esc(busStart0(r) || '-')}</b>${r.slot ? `<div class="muted">${hm12(r.slot)} 회차</div>` : ''}${busMode(r) !== 'term' ? `<span class="tag t-wait">${busMode(r) === 'vac' ? '방학' : '학기·방학'}</span>` : ''}</td><td><b>${esc(r.name || '')}</b></td><td><span class="tag ${k[1]}">${k[0]}</span></td><td>${busDir(r)}</td><td>${(r.days && r.days.length ? r.days : [1, 2, 3, 4, 5]).map(d => DAYS_KO[d]).join('')}</td><td>${esc(r.car || '')}</td><td>${(r.stops || []).map(s => esc(s.name || '?')).join(' → ')}</td><td>${kids.size}명</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">아직 노선이 없어요. [+ 새 노선]을 눌러 출발지 → 경유지 → 도착지 순서로 만들어 보세요.</td></tr>'}</table></div>`;
+    <div class="scroll"><table><tr><th>출발</th><th>노선 이름</th><th>종류</th><th>등·하원</th><th>도는 시간</th><th>차량·담당</th><th>정류장</th><th>아이</th></tr>
+    ${busOrd(rs).map(r => { const k = busKind(r); const kids = new Set((r.stops || []).flatMap(s => [...(s.on || []), ...(s.off || [])]).filter(id => { const x = S.students.find(y => y.id === id); return x && x.status === 'ACTIVE'; })); return `<tr class="click" data-r="${r.id}"><td><b>${esc(busStart0(r) || '-')}</b>${r.slot ? `<div class="muted">${hm12(r.slot)} 회차</div>` : ''}${busMode(r) !== 'term' ? `<span class="tag t-wait">${busMode(r) === 'vac' ? '방학' : '학기·방학'}</span>` : ''}</td><td><b>${esc(r.name || '')}</b></td><td><span class="tag ${k[1]}">${k[0]}</span></td><td>${busDir(r)}</td><td>${busWhere(r.id).map(([k, ts]) => `${busKeyName(k)} ${ts.map(t => t ? hm12(t) : '-').join('·')}`).join('<br>') || '<span class="muted">시간표에 없음</span>'}</td><td>${esc(r.car || '')}</td><td>${(r.stops || []).map(s => esc(s.name || '?')).join(' → ')}</td><td>${kids.size}명</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">아직 노선이 없어요. [+ 새 노선]을 눌러 출발지 → 경유지 → 도착지 순서로 만들어 보세요.</td></tr>'}</table></div>`;
   $('#bNew').onclick = () => busEditOpen(null); $('#bXall').onclick = () => busExcel(rs);
   el.querySelectorAll('[data-r]').forEach(tr => tr.onclick = () => busEditOpen(BUS.routes.find(r => r.id === tr.dataset.r)));
 }
@@ -2427,6 +2503,8 @@ function busEditOpen(r){
   const h = busHome();
   BUS.edit = r ? JSON.parse(JSON.stringify(r)) : { id: '', name: '', type: 'car', dir: 'in', car: '1호차', days: [1, 2, 3, 4, 5], radius: '', stops: [
     { id: busId(), name: '출발', time: '', lat: null, lng: null, on: [], off: [] }, { id: busId(), name: '도장', time: '', lat: h.lat, lng: h.lng, on: [], off: [] }] };
+  if (BUS.planAdd && !r) BUS.edit.slot = BUS.planAdd.t || '';
+  if (r){ const pd = busPlanDays(r.id); if (pd.length) BUS.edit.days = pd; }
   BUS.placing = -1; BUS.map = null; BUS.view = 'routes'; render();
 }
 function busEditor(el){
@@ -2438,13 +2516,10 @@ function busEditor(el){
         <select id="beType"><option value="car" ${E.type !== 'walk' ? 'selected' : ''}>🚐 차량</option><option value="walk" ${E.type === 'walk' ? 'selected' : ''}>🚶 도보 픽업</option></select>
         <select id="beDir"><option value="in" ${E.dir !== 'out' ? 'selected' : ''}>등원 (태우러 가기)</option><option value="out" ${E.dir === 'out' ? 'selected' : ''}>하원 (데려다주기)</option></select></div>
       <div class="row" style="margin-top:8px"><input type="text" id="beCar" value="${esc(E.car || '')}" placeholder="차량·담당 (예: 1호차 김기사님)" style="width:220px">
-        <span class="muted">요일</span>${[1, 2, 3, 4, 5, 6].map(d => `<button class="pill ${(E.days || []).includes(d) ? 'on' : ''}" data-day="${d}">${DAYS_KO[d]}</button>`).join('')}
         <span class="muted">도착 인정 거리</span><input type="number" id="beRad" value="${esc(E.radius || '')}" placeholder="${busRadius({})}" style="width:80px"><span class="muted">m</span></div>
-      <div class="row" style="margin-top:8px"><span class="muted">운행 시기</span><select id="beMode">${[['term', '학기 중'], ['vac', '방학'], ['both', '학기 · 방학 둘 다']].map(([k, t]) => `<option value="${k}" ${busMode(E) === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <span class="muted">회차</span><select id="beSlot"><option value="">안 정함</option>${(() => { const ks = [...(busMode(E) !== 'vac' ? (E.days && E.days.length ? E.days : [1, 2, 3, 4, 5]) : []), ...(busMode(E) !== 'term' ? ['vac'] : [])];
-          const all = [...new Set([...ks.flatMap(k => busSlots(k)), ...(E.slot ? [E.slot] : [])])].sort((a, b) => minOf(a) - minOf(b));
-          return all.map(t => `<option value="${t}" ${E.slot === t ? 'selected' : ''}>${hm12(t)} 회차 (${hm12(t)}~${hm12(hmAdd(t, 10))} 출발)</option>`).join(''); })()}</select>
-        <span class="muted">정류장 시간을 비우면 회차 시간에 출발해요 · 회차마다 노선이 다르면 「복사」로 만들어요</span></div>
+      <div class="row" style="margin-top:8px"><span class="muted">도는 시간</span>${E.id && busWhere(E.id).length ? busWhere(E.id).map(([k, ts]) => `<span class="tag ${k === 'vac' ? 't-wait' : 't-in'}">${busKeyName(k)} ${ts.map(t => t ? hm12(t) : '-').join(' · ')}</span>`).join('') : BUS.planAdd && !E.id ? `<span class="tag t-in">${busKeyName(BUS.planAdd.k)} ${BUS.planAdd.t ? hm12(BUS.planAdd.t) : ''} 회차에 넣어요</span>` : '<span class="muted">아직 없음</span>'}
+        <button class="btn small ghost" id="bePlan">운행 시간표에서 고치기</button>
+        <span class="muted">${E.slot ? `정류장 시간은 ${hm12(E.slot)} 회차 기준이에요 · 다른 회차에서는 그 시간만큼 밀려요` : '정류장 시간을 비우면 회차 시간에 출발해요'}</span></div>
     </div>
     <div class="row" style="margin-bottom:8px"><b>시간</b>${[['', '기본'], ...(E.days && E.days.length ? E.days : [1, 2, 3, 4, 5]).map(d => [String(d), DAYS_KO[d] + '요일'])].map(([k, t]) => `<button class="pill ${String(BUS.edDay || '') === k ? 'on' : ''}" data-eday="${k}">${t}${k && E.stops.some(x => x.times && x.times[k]) ? ' •' : ''}</button>`).join('')}
       <span class="muted">${BUS.edDay ? `${DAYS_KO[+BUS.edDay]}요일만 다른 시간을 넣어요 (비우면 기본 시간)` : '요일마다 시간이 다르면 요일을 눌러 그 요일 시간만 바꾸세요'}</span></div>
@@ -2460,19 +2535,18 @@ function busEditor(el){
           <span class="blab off" style="margin-left:8px">내려요</span>${(s.off || []).map(id => edKidChip(E, id)).join('') || '<span class="muted">없음</span>'}<button class="btn small ghost" data-kids="${i}|off">+ 고르기</button></div>
       </div></div>`).join('')}</div>
     <div class="row" style="margin-top:8px"><button class="btn ghost" id="beAdd">+ 경유지 추가</button><button class="btn ghost" id="beHome">+ 도장 추가</button><div class="grow"></div>
-      ${E.id ? '<button class="btn ghost" id="beCopy">📄 복사 (다른 요일용)</button><button class="btn ghost" id="beRev">↩ 거꾸로 복사 (하원 노선 만들기)</button><button class="btn red" id="beDel">노선 지우기</button>' : ''}<button class="btn" id="beSave">저장</button></div>
+      ${E.id ? '<button class="btn ghost" id="beCopy">📄 복사 (아이가 다른 회차용)</button><button class="btn ghost" id="beRev">↩ 거꾸로 복사 (하원 노선 만들기)</button><button class="btn red" id="beDel">노선 지우기</button>' : ''}<button class="btn" id="beSave">저장</button></div>
   </div><div class="bedr"><div id="bMap" class="bmap" style="height:72vh"></div><div class="row" style="margin-top:6px"><input type="text" id="beQ" placeholder="장소 찾기 (예: 안성 백성초등학교)" class="grow"><button class="btn small ghost" id="beFind">찾기</button></div><div class="muted" id="beFound"></div></div></div>`;
-  const sync = () => { E.mode = $('#beMode').value; E.slot = $('#beSlot').value; E.name = $('#beName').value; E.type = $('#beType').value; E.dir = $('#beDir').value; E.car = $('#beCar').value; E.radius = $('#beRad').value;
+  const sync = () => { E.name = $('#beName').value; E.type = $('#beType').value; E.dir = $('#beDir').value; E.car = $('#beCar').value; E.radius = $('#beRad').value;
     el.querySelectorAll('.bes').forEach(row => { const s = E.stops[+row.dataset.i], v = row.querySelector('.bt').value; s.name = row.querySelector('.bn').value;
       if (BUS.edDay){ s.times = s.times || {}; if (v && v !== s.time) s.times[BUS.edDay] = v; else delete s.times[BUS.edDay]; } else s.time = v; }); };
   const redraw = () => { sync(); busEditor(el); };
-  $('#beMode').onchange = redraw;
+  $('#bePlan').onclick = () => { if (!confirm('저장하지 않은 내용은 사라져요. 운행 시간표로 갈까요?')) return; BUS.edit = null; BUS.map = null; BUS.planAdd = null; BUS.view = 'plan'; render(); };
   $('#beBack').onclick = () => { if (confirm('저장하지 않은 내용은 사라져요. 목록으로 갈까요?')){ BUS.edit = null; BUS.map = null; render(); } };
-  el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { const d = +b.dataset.day; E.days = E.days || []; E.days.includes(d) ? E.days.splice(E.days.indexOf(d), 1) : E.days.push(d); E.days.sort(); redraw(); });
   el.querySelectorAll('[data-eday]').forEach(b => b.onclick = () => { sync(); BUS.edDay = b.dataset.eday; busEditor(el); });
   el.querySelectorAll('[data-kd]').forEach(b => b.onclick = () => { sync(); busKidDays(E, b.dataset.kd, () => busEditor(el)); });
   if ($('#beCopy')) $('#beCopy').onclick = () => { sync(); BUS.edit = { ...JSON.parse(JSON.stringify(E)), id: '', pubKey: '', name: E.name + ' (복사)', stops: E.stops.map(s => ({ ...JSON.parse(JSON.stringify(s)), id: busId() })) };
-    const map = {}; E.stops.forEach((s, i) => map[s.id] = BUS.edit.stops[i].id); BUS.map = null; busEditor(el); toast('복사했어요 — 요일·시간을 바꾸고 저장하세요'); };
+    const map = {}; E.stops.forEach((s, i) => map[s.id] = BUS.edit.stops[i].id); BUS.map = null; busEditor(el); toast('복사했어요 — 아이·시간을 바꾸고 저장한 뒤 [운행 시간표]에서 회차에 넣어 주세요'); };
   el.querySelectorAll('[data-place]').forEach(b => b.onclick = () => { const i = +b.dataset.place; BUS.placing = BUS.placing === i ? -1 : i; redraw(); });
   el.querySelectorAll('[data-here]').forEach(b => b.onclick = () => { const i = +b.dataset.here; if (!navigator.geolocation) return toast('위치를 못 써요');
     toast('지금 위치 찾는 중…'); navigator.geolocation.getCurrentPosition(p => { sync(); E.stops[i].lat = p.coords.latitude; E.stops[i].lng = p.coords.longitude; busEditor(el); toast(`정확도 약 ${Math.round(p.coords.accuracy)}m`); }, e => toast('위치를 못 찾았어요: ' + e.message), { enableHighAccuracy: true, timeout: 15000 }); });
@@ -2486,10 +2560,14 @@ function busEditor(el){
     const used = new Set(E.stops.flatMap(s => [...(s.on || []), ...(s.off || [])])), kidDays = {}; Object.entries(E.kidDays || {}).forEach(([k, v]) => { if (used.has(k) && v && v.length) kidDays[k] = v; });
     const data = { name: E.name.trim(), type: E.type, dir: E.dir, car: E.car.trim(), days: E.days || [], mode: busMode(E), slot: E.slot || '', radius: E.radius ? +E.radius : null, kidDays, stops: E.stops.map(s => ({ id: s.id, name: (s.name || '').trim(), time: s.time || '', times: s.times || {}, lat: s.lat ?? null, lng: s.lng ?? null, on: s.on || [], off: s.off || [] })), updatedAt: Date.now() };
     data.pubKey = E.pubKey || pubNewKey();
+    const isNew = !E.id;
     if (E.id) await setDoc(doc(db, 'routes', E.id), data); else { const d = await addDoc(collection(db, 'routes'), data); E.id = d.id; }
     pubSend(data.pubKey, 'route', pubRoute(data));
-    toast('노선을 저장했어요'); BUS.sel = E.id; BUS.edit = null; BUS.map = null; render(); };
-  if ($('#beDel')) $('#beDel').onclick = async () => { if (!confirm(`「${E.name}」 노선을 지울까요?`)) return; await deleteDoc(doc(db, 'routes', E.id)); BUS.edit = null; BUS.map = null; render(); };
+    const pa = BUS.planAdd; BUS.planAdd = null;
+    if (isNew && pa){ const plan = busPlanAll(); const e = (plan[pa.k] || []).find(x => (x.t || '') === (pa.t || '')); if (e) e.routes.push(E.id); else (plan[pa.k] = plan[pa.k] || []).push({ t: pa.t || '', routes: [E.id] }); await busPlanSave(plan);
+      toast(`노선을 저장하고 ${busKeyName(pa.k)} ${pa.t ? hm12(pa.t) + ' ' : ''}회차에 넣었어요`); BUS.edit = null; BUS.map = null; BUS.view = 'plan'; render(); return; }
+    toast(isNew ? '노선을 저장했어요 — [운행 시간표]에서 회차에 넣어 주세요' : '노선을 저장했어요'); BUS.sel = E.id; BUS.edit = null; BUS.map = null; render(); };
+  if ($('#beDel')) $('#beDel').onclick = async () => { if (!confirm(`「${E.name}」 노선을 지울까요?`)) return; await deleteDoc(doc(db, 'routes', E.id)); if (busHasPlan()){ const plan = busPlanAll(); BUS_KEYS.forEach(k => plan[k].forEach(e => e.routes = e.routes.filter(x => x !== E.id))); await busPlanSave(plan); } BUS.edit = null; BUS.map = null; render(); };
   if ($('#beRev')) $('#beRev').onclick = () => { sync(); BUS.edit = { ...JSON.parse(JSON.stringify(E)), id: '', pubKey: '', name: E.name.replace('등원', '하원') + (E.name.includes('등원') ? '' : ' (거꾸로)'), dir: E.dir === 'in' ? 'out' : 'in',
     stops: E.stops.slice().reverse().map(s => ({ ...JSON.parse(JSON.stringify(s)), id: busId(), time: '', on: s.off || [], off: s.on || [] })) }; BUS.map = null; busEditor(el); toast('거꾸로 복사했어요 — 시간을 넣고 저장하세요'); };
   $('#beFind').onclick = async () => { const q = $('#beQ').value.trim(); if (!q) return; $('#beFound').textContent = '찾는 중…';
@@ -2536,11 +2614,16 @@ function busCfgModal(){
   const r = modal(`<h2>⚙️ 차량 · 도보 설정</h2>
     <div class="card" style="margin-bottom:10px"><b>도장 위치</b> <span class="muted">(새 노선의 도착지 기본값)</span>
       <div class="row" style="margin-top:6px"><input type="number" id="bcLat" value="${h.lat}" step="0.00001" style="width:140px"><input type="number" id="bcLng" value="${h.lng}" step="0.00001" style="width:140px"><button class="btn small ghost" id="bcHere">🎯 지금 내 위치 (도장에서 누르세요)</button></div></div>
-    <div class="card" style="margin-bottom:10px"><b>운행 회차 시간표</b> <span class="muted">(차량 출발 시간 · 띄어쓰기로 구분 · 예: 2:20 3:20 4:20)</span>
-      ${[1, 2, 3, 4, 5, 6, 'vac'].map(k => `<div class="row" style="margin-top:6px"><b style="width:44px">${k === 'vac' ? '방학' : DAYS_KO[k]}</b><input type="text" data-slot="${k}" value="${esc(busSlots(k).map(hm12).join(' '))}" class="grow" placeholder="${k === 6 ? '토요일 운행 없으면 비워 두세요' : ''}"></div>`).join('')}
+    <div class="card" style="margin-bottom:10px"><b>방학</b> <span class="muted">(회차 · 노선은 [운행 시간표] 화면에서 요일마다 고쳐요)</span>
       <div class="row" style="margin-top:10px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bcVac" ${(c.vac && c.vac.on) ? 'checked' : ''}> <b>지금 방학</b> (방학 시간표로 운행)</label>
         <span class="muted">또는 기간</span><input type="date" id="bcVf" value="${esc((c.vac && c.vac.from) || '')}"><span class="muted">~</span><input type="date" id="bcVt" value="${esc((c.vac && c.vac.to) || '')}"></div>
       <p class="muted" style="margin:6px 0 0">방학 기간을 넣어 두면 그 기간엔 자동으로 방학 시간표 · 방학 노선으로 바뀌어요.</p></div>
+    <div class="card" style="margin-bottom:10px"><b>운행 폰 위치 보호</b> <span class="muted">(선생님 개인 폰으로 운행할 때)</span>
+      <label style="display:flex;gap:6px;align-items:flex-start;margin-top:8px"><input type="radio" name="bcPm" value="stop" ${c.pubMode !== 'exact' ? 'checked' : ''}><span><b>부모님께는 정류장 단위로만</b> (추천)<br><span class="muted">부모님 링크에 폰 좌표를 올리지 않아요. 「3번째 정류장 지남 · 다음 정류장까지 약 5분」만 보이고, 지도엔 차가 지나온 정류장 핀 위에만 보여요.</span></span></label>
+      <label style="display:flex;gap:6px;align-items:flex-start;margin-top:6px"><input type="radio" name="bcPm" value="exact" ${c.pubMode === 'exact' ? 'checked' : ''}><span><b>부모님께 차 위치 그대로</b><br><span class="muted">지도에서 차가 움직이는 게 보여요 (도장 차량 전용 폰일 때 추천).</span></span></label>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="bcAe" ${c.autoEnd !== false ? 'checked' : ''}> 마지막 정류장에 도착하면 운행 자동으로 끝 (GPS 꺼짐)</label>
+      <div class="row" style="margin-top:6px"><span>운행 시작하고</span><input type="number" id="bcAm" value="${+c.autoMin || 90}" min="20" max="240" style="width:80px"><span>분이 지나면 자동으로 끝 (깜빡 안 꺼도 위치가 더 안 나가요)</span></div>
+      <p class="muted" style="margin:6px 0 0">운행이 끝나면 부모님 링크의 위치 기록도 지워져요. 관장님 [오늘 운행] 화면에서는 운행 중에만 차 위치가 보여요.</p></div>
     <div class="card" style="margin-bottom:10px"><b>도착 인정 거리</b><div class="row" style="margin-top:6px"><input type="number" id="bcRad" value="${c.radius || 80}" style="width:100px"> m 안에 들어오면 도착으로 찍어요 <span class="muted">(보통 50~100m)</span></div></div>
     <div class="card" style="margin-bottom:10px"><b>네이버 지도 키 (Client ID)</b>
       <div class="row" style="margin-top:6px"><input type="text" id="bcNav" value="${esc(c.naverId || '')}" placeholder="비워 두면 임시 지도(오픈스트리트맵)" class="grow"></div>
@@ -2562,7 +2645,7 @@ function busCfgModal(){
   r.querySelector('#bcHere').onclick = () => navigator.geolocation && navigator.geolocation.getCurrentPosition(p => { r.querySelector('#bcLat').value = p.coords.latitude.toFixed(6); r.querySelector('#bcLng').value = p.coords.longitude.toFixed(6); }, e => toast('위치를 못 찾았어요'), { enableHighAccuracy: true, timeout: 15000 });
   r.querySelector('#bcC').onclick = closeModal;
   r.querySelector('#bcS').onclick = async () => { await setDoc(doc(db, 'config', 'bus'), { home: { lat: +r.querySelector('#bcLat').value, lng: +r.querySelector('#bcLng').value }, radius: +r.querySelector('#bcRad').value || 80, naverId: r.querySelector('#bcNav').value.trim(),
-      slots: Object.fromEntries([...r.querySelectorAll('[data-slot]')].map(i => [i.dataset.slot, [...new Set(i.value.split(/[\s,]+/).map(t => { const m = t.match(/^(\d{1,2})[:.]?(\d{2})$/); if (!m) return ''; let h = +m[1]; if (h >= 1 && h <= 8) h += 12; return `${pad(h)}:${m[2]}`; }).filter(Boolean))].sort((a, b) => minOf(a) - minOf(b))])),
+      pubMode: (r.querySelector('[name=bcPm]:checked') || {}).value || 'stop', autoEnd: r.querySelector('#bcAe').checked, autoMin: Math.max(20, Math.min(240, +r.querySelector('#bcAm').value || 90)),
       vac: { on: r.querySelector('#bcVac').checked, from: r.querySelector('#bcVf').value || '', to: r.querySelector('#bcVt').value || '' } }, { merge: true });
     window.__naverFail = false; BUS.map = null; closeModal(); toast('저장했어요'); render(); };
 }
@@ -2603,17 +2686,18 @@ function driveOpen(routeId){
   let o = $('#driveOv'); if (!o){ o = document.createElement('div'); o.id = 'driveOv'; document.body.appendChild(o); }
   driveDraw();
 }
-function driveClose(){ const D = BUS.drive; if (D && D.watch != null) navigator.geolocation.clearWatch(D.watch); if (D && D.lock) D.lock.release().catch(() => {}); BUS.drive = null; const o = $('#driveOv'); if (o) o.remove(); }
+function driveClose(){ const D = BUS.drive; if (D && D.tmr) clearInterval(D.tmr); if (D && D.watch != null) navigator.geolocation.clearWatch(D.watch); if (D && D.lock) D.lock.release().catch(() => {}); BUS.drive = null; const o = $('#driveOv'); if (o) o.remove(); }
 function driveDraw(){
   const D = BUS.drive, o = $('#driveOv'); if (!D || !o) return;
   const keepTop = o.scrollTop;
-  const rs = busToday(), r = BUS.routes.find(x => x.id === D.routeId), run = r && BUS.runs[r.id], live = run && run.status === 'live';
+  const rs = busToday(), r = D.routeId ? busFind(D.routeId) : null, run = r && BUS.runs[r.id], live = run && run.status === 'live';
   const mine = live && D.watch != null;
   o.innerHTML = `<div class="dvh"><b>${r ? esc(r.name) : '운행할 노선 고르기'}</b><div class="grow"></div><button class="dvx" id="dvX">✕</button></div>
     <div class="dvb">${!r ? `${isOff(today()) ? '<div class="dvstat" style="background:#fef3c7">오늘은 도장 쉬는 날이에요 (주말·공휴일·휴원일)</div>' : ''}<p class="muted">오늘(${DAYS_KO[new Date().getDay()]}요일) 노선이에요${busVac() ? ' · <b style="color:#c2410c">방학 시간표</b>' : ''}</p>${busOrd(rs).map((x, i, A) => { const ru = BUS.runs[x.id]; return busHdr(x, i, A) + `<button class="dvr" data-r="${x.id}"><b>${esc(busStart0(x) || '--:--')}</b> ${esc(x.name)}<span class="muted"> ${busKind(x)[0]} · ${busDir(x)}${ru ? ru.status === 'live' ? ' · 운행 중' : ' · 운행 끝' : ''}</span></button>`; }).join('') || '<p>오늘 노선이 없어요</p>'}`
     : `<div class="dvstat">${mine ? `<span class="dvdot"></span> GPS 보내는 중 · 정확도 ${D.acc ? Math.round(D.acc) + 'm' : '-'}${D.err ? ` · <span style="color:#dc2626">${esc(D.err)}</span>` : ''}` : live ? '다른 폰에서 운행 중이에요' : run ? `운행 끝 (${run.endedAt ? hmOf(run.endedAt) : ''})` : '아직 출발 전이에요'}</div>
       ${!mine ? `<button class="dvgo" id="dvStart">${live ? '▶ 이 폰으로 이어서 운행' : '▶ 운행 시작'}</button>` : ''}
       <p class="muted" style="margin:8px 0">운행 중에는 이 화면을 켜 두세요. 화면이 꺼지면 위치가 멈출 수 있어요.</p>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">위치 보호: ${BUS.cfg.pubMode === 'exact' ? '부모님께 차 위치가 보여요' : '부모님께는 정류장 단위로만 보여요 (폰 좌표는 안 나가요)'} · ${BUS.cfg.autoEnd !== false ? '마지막 정류장에서 자동으로 끝 · ' : ''}${+BUS.cfg.autoMin || 90}분 지나면 자동으로 끝 · 운행 끝나면 GPS를 안 써요</p>
       ${busTimelineHtml(r, run, true)}
       ${mine ? '<button class="dvend" id="dvEnd">■ 운행 끝</button>' : ''}
       <button class="btn ghost" id="dvBack" style="margin-top:10px;width:100%">다른 노선 고르기</button>`}</div>`;
@@ -2630,17 +2714,21 @@ const runRef = r => doc(db, 'runs', `${today()}_${r.id}`);
 async function driveStart(r){
   const D = BUS.drive; if (!navigator.geolocation) return toast('이 기기는 위치를 못 써요');
   const run = BUS.runs[r.id];
-  await setDoc(runRef(r), { day: today(), routeId: r.id, name: r.name, status: 'live', ...(run && run.startedAt ? {} : { startedAt: Date.now() }), endedAt: deleteField() }, { merge: true });
+  await setDoc(runRef(r), { day: today(), routeId: r.id, name: r.name, slot: r.slot || '', status: 'live', ...(run && run.startedAt ? {} : { startedAt: Date.now() }), endedAt: deleteField() }, { merge: true });
   try { const k = await pubEnsure(r); const arr = {}; (r.stops || []).forEach((s, i) => { if (run && run.arrivals && run.arrivals[s.id]) arr[i] = run.arrivals[s.id]; });
     await pubSend(k, 'route', pubRoute(r)); await pubSend(k, 'run', { day: today(), status: 'live', startedAt: (run && run.startedAt) || Date.now(), arrivals: arr }); } catch(e){}
   try { if (navigator.wakeLock) D.lock = await navigator.wakeLock.request('screen'); } catch(e){}
+  // 자동으로 끝: 시작하고 정한 시간이 지나면 (깜빡 안 꺼도 위치가 더 안 나가요)
+  D.t0 = Date.now(); if (D.tmr) clearInterval(D.tmr);
+  D.tmr = setInterval(() => { if (BUS.drive !== D || D.watch == null) return; if (Date.now() - D.t0 > (+BUS.cfg.autoMin || 90) * 60000) driveStop(true, `${+BUS.cfg.autoMin || 90}분이 지나 운행을 자동으로 끝냈어요`); }, 30000);
   D.watch = navigator.geolocation.watchPosition(p => drivePos(r, p), e => { D.err = e.code === 1 ? '위치 권한을 허용해 주세요' : '위치 신호 약함'; driveDraw(); }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
   driveDraw(); toast('운행 시작! 화면을 켜 두세요');
 }
-async function driveStop(end){
-  const D = BUS.drive; if (!D) return; const r = BUS.routes.find(x => x.id === D.routeId);
+async function driveStop(end, msg){
+  const D = BUS.drive; if (!D) return; const r = D.routeId ? busFind(D.routeId) : null;
+  if (D.tmr){ clearInterval(D.tmr); D.tmr = null; }
   if (D.watch != null) navigator.geolocation.clearWatch(D.watch); D.watch = null; if (D.lock){ D.lock.release().catch(() => {}); D.lock = null; }
-  if (end && r){ await setDoc(runRef(r), { status: 'done', endedAt: Date.now() }, { merge: true }); pubSend(r.pubKey, 'run', { status: 'done', endedAt: Date.now() }, 'PATCH'); toast('운행 끝! 수고하셨어요'); }
+  if (end && r){ await setDoc(runRef(r), { status: 'done', endedAt: Date.now(), live: deleteField() }, { merge: true }); await pubSend(r.pubKey, 'run', { status: 'done', endedAt: Date.now() }, 'PATCH'); pubSend(r.pubKey, 'run/live', null); pubSend(r.pubKey, 'run/near', null); toast(msg || '운행 끝! 수고하셨어요'); }
   driveDraw();
 }
 async function driveArrive(r, stopId, manual){
@@ -2648,6 +2736,8 @@ async function driveArrive(r, stopId, manual){
   const now = Date.now(); await setDoc(runRef(r), { arrivals: { [stopId]: now } }, { merge: true });
   const idx = (r.stops || []).findIndex(x => x.id === stopId); if (idx >= 0) pubSend(r.pubKey, 'run/arrivals', { [idx]: now }, 'PATCH');
   const s = (r.stops || []).find(x => x.id === stopId); if (manual || BUS.drive) toast(`${s ? s.name : '정류장'} 도착 ✓`);
+  // 마지막 정류장이면 자동으로 운행 끝 (GPS 끔)
+  const D = BUS.drive; if (D && D.watch != null && D.routeId === r.id && idx === (r.stops || []).length - 1 && BUS.cfg.autoEnd !== false) setTimeout(() => { if (BUS.drive === D && D.watch != null) driveStop(true, '마지막 정류장 도착 — 운행을 자동으로 끝냈어요'); }, 2500);
 }
 function drivePos(r, p){
   const D = BUS.drive; if (!D) return;
@@ -2663,7 +2753,9 @@ function drivePos(r, p){
   if (now - D.sentAt >= 10000 && (moved >= 15 || now - D.sentAt >= 30000)){
     D.sentAt = now; D.sentPos = pos;
     setDoc(runRef(r), { live: { ...pos, acc: Math.round(D.acc || 0), at: now }, track: arrayUnion({ t: now, lat: +pos.lat.toFixed(6), lng: +pos.lng.toFixed(6) }) }, { merge: true }).catch(e => { D.err = '전송 실패'; });
-    pubSend(r.pubKey, 'run/live', { lat: +pos.lat.toFixed(5), lng: +pos.lng.toFixed(5), at: now });
+    if (BUS.cfg.pubMode === 'exact') pubSend(r.pubKey, 'run/live', { lat: +pos.lat.toFixed(5), lng: +pos.lng.toFixed(5), at: now });
+    else { const ni = lastI + 1, ns = st[ni]; const dn = ns && ns.lat != null ? geoDist(pos, ns) : null;   // 정류장 단위: 다음 정류장 번호 · 남은 거리(100m 단위)만
+      pubSend(r.pubKey, 'run/near', { i: ni, d: dn != null && isFinite(dn) ? Math.max(100, Math.round(dn / 100) * 100) : null, at: now }); }
   }
   driveDraw();
 }

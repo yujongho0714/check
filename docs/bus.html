@@ -107,10 +107,11 @@ async function load(){
   document.title = `${R.name} · 차량 위치`;
   const arr = (run && run.arrivals) || {}; let last = -1; st.forEach((s, i) => { if (arr[i]) last = i; });
   const live = run && run.status === 'live', done = run && run.status === 'done';
-  const pos = live && run.live, fresh = pos && Date.now() - pos.at < 120000;
+  const pos = live && run.live, near = live && !pos && run.near ? run.near : null;   // near: 정류장 단위 (운행 폰 좌표는 안 와요)
+  const fresh = (pos || near) && Date.now() - (pos || near).at < 120000;
   const next = live && last + 1 < st.length ? last + 1 : -1;
   const speed = walk ? 70 : 350; // m/분
-  const etaTo = idx => { if (!pos || idx < 0 || idx <= last) return null; let m = dist(pos, st[last + 1]); for (let i = last + 1; i < idx; i++) m += dist(st[i], st[i + 1]); return isFinite(m) ? { m, min: Math.max(1, Math.round(m / speed)) } : null; };
+  const etaTo = idx => { if (idx < 0 || idx <= last) return null; let m; if (pos) m = dist(pos, st[last + 1]); else if (near && near.i === last + 1 && near.d != null) m = near.d; else return null; for (let i = last + 1; i < idx; i++) m += dist(st[i], st[i + 1]); return isFinite(m) ? { m, min: Math.max(1, Math.round(m / speed)) } : null; };
   // 맨 위 큰 안내
   let big = '', cls = '', line = '';
   const mine = MY >= 0 && st[MY] ? st[MY] : null;
@@ -131,9 +132,10 @@ async function load(){
   document.getElementById('hero').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><span class="lab">${R.dir === 'out' ? '하원' : '등원'} ${walk ? '도보' : '차량'} · ${esc(R.car || '')}</span>${badge}</div>
     <div class="big ${cls}">${big}</div><div class="line">${line}</div>`;
   document.getElementById('tl').innerHTML = tl;
+  const carPos = pos || (near && last >= 0 && st[last] && st[last].lat != null ? { lat: st[last].lat, lng: st[last].lng } : null);
   await mapInit(R);
-  if (M){ M.draw(st.map((s, i) => ({ ...s, html: pinHtml(i === MY ? '★' : i + 1, arr[i] ? '#16a34a' : i === MY ? '#1d4ed8' : i === next ? '#f59e0b' : '#64748b') })), pos ? { ...pos, html: pinHtml(icon, '#16a34a', true) } : null);
-    const fitKey = (pos ? 'p' : '') + (run ? run.status : '');
+  if (M){ M.draw(st.map((s, i) => ({ ...s, html: pinHtml(i === MY ? '★' : i + 1, arr[i] ? '#16a34a' : i === MY ? '#1d4ed8' : i === next ? '#f59e0b' : '#64748b') })), carPos ? { ...carPos, html: pinHtml(icon, '#16a34a', true) } : null);
+    const fitKey = (carPos ? 'p' : '') + (run ? run.status : '');
     if (!fitted || fitted !== fitKey){ fitted = fitKey; M.fit(pos && mine && !arr[MY] ? [pos, mine] : pos ? [pos, ...st] : st); } }
 }
 // 지도는 한 번만 만들고, 5초마다 자료만 새로 읽기
