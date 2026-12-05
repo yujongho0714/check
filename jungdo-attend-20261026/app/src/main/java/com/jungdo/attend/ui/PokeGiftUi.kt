@@ -189,7 +189,7 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
         val items = bag.map { it.second }
         val me = if (s.dress.isNotEmpty() || s.dressEquip.isNotEmpty()) com.jungdo.attend.data.MeCode.code(s.dress, s.dressEquip, n) else null
         val dj = PokeGift.dojoParam(s.level, s.streak, s.belt, n)
-        val link = (if (items.isNotEmpty()) PokeGift.bulkLink(items, n) + (me?.let { "&me=$it" } ?: "") else "https://${PokeGift.GAME_URL}/?" + (me?.let { "me=$it&" } ?: "")) + (if (items.isNotEmpty()) "&" else "") + dj
+        val link = (if (items.isNotEmpty()) PokeGift.bulkLink(items, n) + (me?.let { "&me=$it" } ?: "") else "https://${PokeGift.GAME_URL}/?" + (me?.let { "me=$it&" } ?: "")) + (if (items.isNotEmpty()) "&" else "") + dj + "&at=" + PokeGift.attToken(s.id)
         LaunchedEffect(n) { if (items.isNotEmpty()) PokeGift.markQr(s.id, n) }
         BulkQrDialog(link, bag.size, me != null) { qrNum = null }
     }

@@ -93,6 +93,23 @@ object PokeGift {
         var v = 0L; for (i in 0 until 5) v = v * 256 + (h[i].toInt() and 255)
         return "dj=$dj.${b32(v, 8)}&bn=" + java.net.URLEncoder.encode(belt, "UTF-8")
     }
+    /** 출결 → 게임 보상 연결표: 원생마다 정해진 11글자 (원생 문서 id 로 만들어서 밖에서는 알 수 없어요). QR 링크의 at= 로 게임에 한 번 전해져요 */
+    fun attToken(studentId: String): String {
+        val h = MessageDigest.getInstance("SHA-256").digest("jd2-poke-att-v1|$studentId".toByteArray(Charsets.UTF_8))
+        var v = 0L; for (i in 0 until 7) v = v * 256 + (h[i].toInt() and 255)
+        return b32(v, 11)
+    }
+    /** 등원 · 하원을 누를 때마다 게임이 읽는 공개 칸(pokeRank/att-연결표)에 "날짜 + I/O" 만 남겨요. 이름 · 전화번호는 안 들어가요 */
+    fun attMark(studentId: String, type: String, streak: Int) {
+        runCatching {
+            val key = Repo.today().replace("-", "") + (if (type == "IN") "I" else "O")
+            val f = HashMap<String, Any>()
+            f["e"] = FieldValue.arrayUnion(key)
+            f["st"] = streak
+            f["t"] = System.currentTimeMillis()
+            Repo.db.collection("pokeRank").document("att-" + attToken(studentId)).set(f, com.google.firebase.firestore.SetOptions.merge())
+        }
+    }
     /** 선물 코드 만들기 (본인 번호로 도장) */
     fun code(it: Item, num: String): String {
         val kind = if (it.kind == "M") 1L else 0L
