@@ -12,7 +12,7 @@ import java.security.MessageDigest
  *  - MOVES 순서는 게임의 GMOVES 와 같아야 함 (절대 바꾸지 말고 뒤에만 추가)
  */
 object PokeGift {
-    const val SEC = "jungdo2-poke-gift-v1"
+    const val SEC = "jd2-poke-gift-v2"
     private const val B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     const val PRICE_P = 10
     const val PRICE_M = 5
@@ -81,7 +81,7 @@ object PokeGift {
     }
     fun bulkLink(items: List<Item>, num: String): String {
         val p = items.joinToString("") { payload(it) }
-        val h = MessageDigest.getInstance("SHA-256").digest("jungdo2-poke-bulk-v1|${norm(num)}|$p".toByteArray(Charsets.UTF_8))
+        val h = MessageDigest.getInstance("SHA-256").digest("jd2-poke-bulk-v2|${norm(num)}|$p".toByteArray(Charsets.UTF_8))
         var v = 0L; for (i in 0 until 5) v = v * 256 + (h[i].toInt() and 255)
         return "https://$GAME_URL/?gb=$p.${b32(v, 8)}"
     }
@@ -89,7 +89,7 @@ object PokeGift {
     fun dojoParam(level: Int, streak: Int, belt: String, num: String): String {
         val bc = if (belt.isBlank()) "0" else (Math.abs(belt.hashCode()) % 46656).toString(36).uppercase()
         val dj = "L${level}S${streak}B$bc"
-        val h = MessageDigest.getInstance("SHA-256").digest("jungdo2-poke-bulk-v1|${norm(num)}|DJ$dj".toByteArray(Charsets.UTF_8))
+        val h = MessageDigest.getInstance("SHA-256").digest("jd2-poke-bulk-v2|${norm(num)}|DJ$dj".toByteArray(Charsets.UTF_8))
         var v = 0L; for (i in 0 until 5) v = v * 256 + (h[i].toInt() and 255)
         return "dj=$dj.${b32(v, 8)}&bn=" + java.net.URLEncoder.encode(belt, "UTF-8")
     }

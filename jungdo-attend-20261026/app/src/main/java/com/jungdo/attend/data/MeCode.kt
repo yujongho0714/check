@@ -9,7 +9,7 @@ import java.security.MessageDigest
  *  - 게임(src/6e_me.js)과 똑같은 방식이어야 해요. 부위 순서도 같아야 함.
  */
 object MeCode {
-    private const val SEC = "jungdo2-me-v1"
+    private const val SEC = "jd2-me-v2"
     private val CATS = listOf("armor", "cape", "coat", "hair", "helmet", "shield", "shoes", "weapon")
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 
