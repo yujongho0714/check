@@ -17,18 +17,30 @@ object PokeGift {
     const val PRICE_P = 10
     const val PRICE_M = 5
     const val GAME_URL = "yujongho0714.github.io/attack/poke"
-    val RAR = listOf("일반", "희귀", "영웅", "전설", "신화")
-    val RARC = longArrayOf(0xFF8A9AA0, 0xFF4AA8FF, 0xFFC070FF, 0xFFFFB020, 0xFFFF3B6B)
-    /** 확률 (1000분율): 일반 69.8% · 희귀 22% · 영웅 7% · 전설 1% · 신화(메가진화) 0.2% */
-    private val W = intArrayOf(698, 220, 70, 10, 2)
-    private val LV = intArrayOf(5, 8, 12, 15, 20)
+    val RAR = listOf("일반", "희귀", "영웅", "전설", "신화", "환상", "유일")
+    val RARC = longArrayOf(0xFF8A9AA0, 0xFF4AA8FF, 0xFFC070FF, 0xFFFFB020, 0xFFFF3B6B, 0xFF14C8B8, 0xFFFF2AA0)
+    /** 확률 (10000분율, 게임 카드팩과 같음): 일반 68.5% · 희귀 22% · 영웅 7% · 전설 1.8% · 신화(메가진화) 0.5% · 환상(거다이맥스) 0.15% · 유일(원시회귀 · 무한다이맥스) 0.05% */
+    private val W = intArrayOf(6850, 2200, 700, 180, 50, 15, 5)
+    private val LV = intArrayOf(5, 8, 12, 15, 20, 25, 30)
 
     class Mon(val dex: Int, val name: String, val rar: Int)
     /** 신화 = 메가진화 포켓몬 (게임 src/6fz_mega.js 와 같은 순서) · 코드 번호는 1100 + 순서 */
     private const val MEGA_RAW = "6:X;65:;80:;94:;115:;142:;150:Y;208:;227:;229:;248:;254:;282:;302:;303:;308:;310:;319:;323:;334:;354:;358:;359:;362:;380:;381:;384:;428:;448:;475:;491:;530:;560:;604:;670:;691:;701:;718:;719:;780:;807:;978:"
     val MEGA: List<Pair<Int, String>> by lazy { MEGA_RAW.split(';').map { val a = it.split(':'); a[0].toInt() to a.getOrElse(1) { "" } } }
-    fun baseDex(idx: Int): Int = if (idx >= 1100) (MEGA.getOrNull(idx - 1100)?.first ?: idx) else idx
-    fun megaName(idx: Int): String? { val e = MEGA.getOrNull(idx - 1100) ?: return null; return "메가" + (MONS.firstOrNull { it.dex == e.first }?.name ?: "포켓몬") + e.second }
+    /** 환상 = 거다이맥스 (게임 rzforms.json 순서 그대로) · 코드 번호는 1200 + 순서 */
+    private const val GMAX_RAW = "3:이상해꽃;9:거북왕;12:버터플;25:피카츄;52:나옹;68:괴력몬;94:팬텀;99:킹크랩;131:라프라스;133:이브이;143:잠만보;569:더스트나;809:멜메탈;812:고릴타;815:에이스번;818:인텔리레온;823:아머까오;826:이올브;834:갈가부기;841:애프룡;842:단지래플;844:사다이사;849:스트린더 하이;849:스트린더 로우;851:다태우지네;858:브리무음;861:오롱털;879:대왕끼리동;884:두랄루돈;892:우라오스 일격;892:우라오스 연격;6:리자몽;869:마휘핑"
+    val GMAX: List<Pair<Int, String>> by lazy { GMAX_RAW.split(';').map { val a = it.split(':'); a[0].toInt() to a[1] } }
+    /** 유일 = 원시회귀 · 무한다이맥스 · 코드 번호는 1250 + 순서 */
+    val UNQ: List<Pair<Int, String>> = listOf(382 to "원시가이오가", 383 to "원시그란돈", 483 to "원시디아루가", 890 to "무한다이맥스 무한다이노")
+    fun baseDex(idx: Int): Int = when {
+        idx in 1250..1299 -> UNQ.getOrNull(idx - 1250)?.first ?: idx
+        idx in 1200..1249 -> GMAX.getOrNull(idx - 1200)?.first ?: idx
+        idx >= 1100 -> MEGA.getOrNull(idx - 1100)?.first ?: idx
+        else -> idx }
+    fun megaName(idx: Int): String? {
+        if (idx in 1250..1299) return UNQ.getOrNull(idx - 1250)?.second
+        if (idx in 1200..1249) return GMAX.getOrNull(idx - 1200)?.let { "거다이맥스 " + it.second }
+        val e = MEGA.getOrNull(idx - 1100) ?: return null; return "메가" + (MONS.firstOrNull { it.dex == e.first }?.name ?: "포켓몬") + e.second }
     class Mv(val id: String, val name: String, val rar: Int)
     val MONS: List<Mon> by lazy { M_RAW.split(';').mapNotNull { p -> val a = p.split(':'); if (a.size < 3) null else Mon(a[0].toInt(), a[1], a[2].toInt()) } }
     val MOVES: List<Mv> by lazy { V_RAW.split(';').mapNotNull { p -> val a = p.split(':'); if (a.size < 3) null else Mv(a[0], a[1], a[2].toInt()) } }
@@ -48,6 +60,8 @@ object PokeGift {
         val id = "p" + System.currentTimeMillis().toString(36) + (Math.random() * 1000).toInt()
         val serial = (Math.random() * 262144).toInt()
         return if (kind == "P") {
+            if (r0 == 6) { val j = UNQ.indices.random(); return Item(id, "P", 1250 + j, LV[6], if (Math.random() < 0.02) 1 else 0, 6, serial) }
+            if (r0 == 5 && GMAX.isNotEmpty()) { val j = GMAX.indices.random(); return Item(id, "P", 1200 + j, LV[5], if (Math.random() < 0.02) 1 else 0, 5, serial) }
             if (r0 == 4 && MEGA.isNotEmpty()) { val j = MEGA.indices.random(); return Item(id, "P", 1100 + j, LV[4], if (Math.random() < 0.02) 1 else 0, 4, serial) }
             var r = r0.coerceAtMost(3); var pool = MONS.filter { it.rar == r }; while (pool.isEmpty() && r > 0) { r--; pool = MONS.filter { it.rar == r } }
             val m = pool.random(); Item(id, "P", m.dex, LV[r], if (Math.random() < 0.02) 1 else 0, r, serial)

@@ -123,7 +123,7 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
             GameButton("📀 기술 10회\n${PokeGift.PRICE_M * 10}골드", onClick = { pull10("M") },
                 enabled = !busy && s.gold >= PokeGift.PRICE_M * 10, modifier = Modifier.weight(1f).height(64.dp), color = theme.secondary, fontSize = 17.sp, sound = null)
         }
-        Text("확률: 일반 69.8% · 희귀 22% · 영웅 7% · 전설 1% · 신화(메가진화) 0.2%", color = gameMuted(), fontSize = 12.sp, textAlign = TextAlign.Center)
+        Text("확률: 일반 68.5% · 희귀 22% · 영웅 7% · 전설 1.8% · 신화(메가진화) 0.5% · 환상(거다이맥스) 0.15% · 유일(원시회귀) 0.05%", color = gameMuted(), fontSize = 12.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         GameButton("📱 QR로 한 번에 받기 (새 포켓몬·기술 ${newBag.size}개 + 내 캐릭터·장비 + 도장 미션)", onClick = { qrAsk = true },
             modifier = Modifier.fillMaxWidth().height(56.dp), color = theme.secondary, fontSize = 18.sp, sound = null)

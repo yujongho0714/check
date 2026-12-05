@@ -16,7 +16,7 @@ const FCA={};function faceOf(d4){return FCA[d4]||(FCA[d4]=(async()=>{try{const k
 const faceUrl=async d4=>(await faceOf(d4))||HB+'pk/portrait/'+d4+'/Normal.png';
 const fkey=()=>'mr-follow:'+(ST&&ST.name||'');
 function lsGet(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
-const RAR=['일반','희귀','영웅','전설'],RC=['#9aa','#4aa8ff','#c070ff','#ffb020'];
+const RAR=['일반','희귀','영웅','전설','신화','환상','유일'],RC=['#9aa','#4aa8ff','#c070ff','#ffb020','#ff3b6b','#14c8b8','#ff2aa0'];
 
 async function mk(it){const d=String(it.dex).padStart(4,'0');let b=HB+'pk/sprite/'+d+'/',meta=null;const rk=await rzKey(d);if(rk){const rb=HB+'rz/'+rk+'/';meta=await j(rb+rk+'.pmd.json');if(meta)b=rb}if(!meta){b=HB+'pk/sprite/'+d+'/';meta=await j(b+'pmd.json')}if(!meta)return null;
   const T={};await Promise.all(Object.keys(meta.anims).map(async st=>{const t=await tex(b+meta.anims[st].f+'-Anim.png');if(t)T[st]=t}));if(!T.idle)return null;
