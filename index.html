@@ -793,7 +793,7 @@ function rRoster(p){
     <div class="row"><div id="rbar" class="grow"></div>
       <div class="row" style="align-self:flex-start">${[['ACTIVE','재원'],['LEAVE','휴관'],['LEFT','퇴관'],['STAFF','관장 · 사범'],['ALL','전체']].map(([k, l]) => `<button class="pill ${RS.status === k ? 'on' : ''}" data-st="${k}">${l}</button>`).join('')}</div></div>
     <div class="row" style="margin-top:10px"><span class="muted grow" id="rcount"></span>
-      <button class="btn ghost" id="rsync">🥋 통합관리 띠와 비교·맞추기</button><button class="btn ghost" id="rx">엑셀로 받기</button><button class="btn" id="radd">+ 원생 추가</button></div>
+      <button class="btn ghost" id="rjump">🪢 줄넘기 심사 합격 처리</button><button class="btn ghost" id="rsync">🥋 통합관리 띠와 비교·맞추기</button><button class="btn ghost" id="rx">엑셀로 받기</button><button class="btn" id="radd">+ 원생 추가</button></div>
     <div class="scroll" style="margin-top:8px"><table>
       <thead><tr><th>이름</th><th>나이</th><th>학년</th><th>출결번호</th><th>띠 <span class="muted">(바로 고치면 📌고정)</span></th><th>줄넘기</th><th>보호자 번호</th><th>상태</th><th>메모</th></tr></thead>
       <tbody id="rbody"></tbody></table></div>`;
@@ -822,6 +822,7 @@ function rRoster(p){
   p.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { RS.status = b.dataset.st; rRoster(p); });
   $('#radd').onclick = () => editStudent(null);
   $('#rsync').onclick = beltSyncModal;
+  $('#rjump').onclick = jumpPassModal;
   $('#rx').onclick = () => exportXlsx([['이름','나이','학년','출결번호','띠','줄넘기','보호자 번호','상태','메모'], ...list.map(s => [s.name, ageKey(s) || '', gradeOf(s), s.attendNo, normBelt(s.belt), s.jumpGrade, s.phones.map((x, i) => `${plab(s, i)} ${prettyPhone(normPhone(x))}`).join(' / '), s.status === 'ACTIVE' ? '재원' : s.status === 'LEAVE' ? '휴관' : '퇴관', s.memo])], `roster_${today()}.xlsx`, '원생 명단');
 }
 /** 띠 고르기 목록: 색띠 + 1~4품 각 급 */
@@ -1023,6 +1024,131 @@ async function sendGold(list){
   const b = writeBatch(db);
   list.forEach(s => b.update(doc(db, 'students', s.id), { gifts: arrayUnion('g' + Date.now().toString(36) + Math.floor(Math.random() * 1000) + '|GOLD|any|' + n) }));
   await b.commit(); toast(`💰 ${list.length}명에게 골드 ${n}씩 보냈어요`);
+}
+/* ---------- 줄넘기 심사: 명단으로 한 번에 합격 처리 (PC · 영상촬영 앱과 같은 규칙) ----------
+   적은 급 = 심사 보기 전 지금 급 → 합격하면 한 급 올림 · 1급은 '주니어 심사 합격' 체크해야 주니어3급 · 무급은 아무것도 안 씀
+   저장 직전 원생 정보를 다시 읽어서 그사이 누가 바꿨으면 건너뜀 · 줄넘기 급 칸만 바꿈(merge) · 이 PC에 기록 남겨 되돌리기 가능 */
+const JP_1207 = `8급 박윤
+9급 김서율
+7급 유다현
+6급 박건 조예준
+5급 허윤 이동율
+1급 김나연 김정현 신서우
+정연아 김한보리 김도아 김오름 김시우 무급
+6급 김해솔
+7급 박하윤
+6급 이유빈
+6급 이도훈
+9급 김서진
+3급 배찬우
+8급 조예린
+5급 김주훈
+4급 김유찬
+6급 서재윤
+1급 김지운
+2급 최다온
+송소은 이태양 오하진 곽소이 3급
+박서준 김시우 2급
+홍시우 유준혁 1급`;
+const JPR = ['9급','8급','7급','6급','5급','4급','3급','2급','1급','주니어3급','주니어2급','주니어1급'];
+function jpNorm(t){ t = String(t || '').replace(/\s+/g, ''); if (!t) return ''; if (/^무급/.test(t)) return '무급';
+  let m = t.match(/^주니어(\d)급?/); if (m) return '주니어' + m[1] + '급'; m = t.match(/^(\d)급$/); if (m && +m[1] >= 1 && +m[1] <= 9) return m[1] + '급'; return ''; }
+function jpNext(g, jr){
+  if (g === '무급') return { to: '무급', keep: 1, note: '무급 · 바뀌는 것 없음' };
+  if (g === '1급' || /주니어/.test(g)){ if (!jr) return { to: g, keep: 1, note: g + ' 그대로 (주니어 심사 체크하면 올라감)' }; if (g === '주니어1급') return { to: g, keep: 1, note: '주니어1급 (가장 높은 급)' }; }
+  const i = JPR.indexOf(g); return i < 0 ? { to: g, keep: 1, note: '급을 모르겠어요' } : { to: JPR[i + 1] }; }
+function jpParse(txt){ const out = [];
+  String(txt || '').split(/\n/).forEach(line => { const t = line.replace(/[,，·.\/()]/g, ' ').split(/\s+/).filter(Boolean); let g = ''; const ns = [];
+    for (let i = 0; i < t.length; i++){ let w = t[i]; if (w === '주니어' && t[i + 1]) w = '주니어' + t[++i];
+      const n = jpNorm(w); if (n){ if (!g) g = n; continue; }
+      if (/급|합격|없음|해도|심사|명단/.test(w)) continue; if (/^[가-힣]{2,5}$/.test(w)) ns.push(w); }
+    if (g) ns.forEach(n => out.push({ n, g })); });
+  return out; }
+const jpCanSave = (r, c) => !!c && !(jpNext(r.g, r.jr).keep && (jpNorm(c.jumpGrade) === r.g || r.g === '무급'));
+let JPL = [], jpBusy = false;
+function jumpPassModal(){
+  const r = modal(`<h3 style="margin-top:0">🪢 줄넘기 심사 합격 처리</h3>
+    <p class="muted" style="margin:4px 0 8px">심사 본 <b>지금 급</b>과 이름을 한 줄씩 적어요. 예: <b>8급 박윤</b> · <b>송소은 이태양 3급</b>. 합격하면 한 급씩 올라가요. <b>1급</b>은 주니어 심사 체크해야 주니어3급, <b>무급</b>은 그대로예요. 저장하면 원생 명단 줄넘기 칸 · 키오스크 · 문자 폰에 바로 나와요.</p>
+    <textarea id="jpText" style="width:100%;min-height:170px;font:inherit;font-size:14px;padding:8px;box-sizing:border-box" placeholder="8급 박윤&#10;송소은 이태양 3급"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn" id="jpChk">명단 확인하기</button><span class="grow"></span><button class="btn ghost" id="jpClose">닫기</button></div>
+    <div id="jpPrev"></div><div id="jpLog"></div>`);
+  const ta = r.querySelector('#jpText'); ta.value = lsGet('jdpc_jp_text') || (today() <= '2026-12-08' ? JP_1207 : '');
+  ta.oninput = () => lsSet('jdpc_jp_text', ta.value);
+  r.querySelector('#jpClose').onclick = closeModal;
+  r.querySelector('#jpChk').onclick = () => { lsSet('jdpc_jp_text', ta.value); jpBuild(ta.value); };
+  r.querySelector('#jpPrev').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'jpGo') jpApply(); };
+  r.querySelector('#jpPrev').onchange = e => { const el = e.target, i = +el.dataset.i; if (!(i >= 0) || !JPL[i]) return;
+    if (el.dataset.k === 'on') JPL[i].on = el.checked; if (el.dataset.k === 'jr') JPL[i].jr = el.checked; if (el.dataset.k === 'sid') JPL[i].sid = el.value; jpDraw(); };
+  r.querySelector('#jpLog').onclick = e => { const b = e.target.closest('[data-undo]'); if (b) jpUndo(+b.dataset.undo); };
+  jpDrawLog();
+}
+function jpBuild(txt){
+  const L = jpParse(txt); const box = $('#jpPrev'); if (!box) return;
+  if (!L.length){ box.innerHTML = '<p class="muted">급(예: 8급)과 이름을 적어 주세요</p>'; return; }
+  const pool = S.students.filter(s => s.status !== 'LEFT' && !isStaff(s)), used = {}, seen = {};
+  JPL = L.map(o => { const k = o.n + '|' + o.g; if (seen[k]) return null; seen[k] = 1;
+    const c = pool.filter(s => String(s.name || '').trim() === o.n); return { n: o.n, g: o.g, jr: false, on: true, cands: c.map(s => s.id), sid: c.length === 1 ? c[0].id : '' }; }).filter(Boolean);
+  JPL.forEach(r => { if (r.sid) used[r.sid] = 1; });
+  const byId = id => S.students.find(s => s.id === id);
+  JPL.forEach(r => { if (r.sid || r.cands.length < 2) return; const same = r.cands.filter(id => !used[id] && jpNorm(byId(id).jumpGrade) === r.g); if (same.length === 1){ r.sid = same[0]; used[r.sid] = 1; } });
+  JPL.forEach(r => { if (r.sid || r.cands.length < 2) return; const free = r.cands.filter(id => !used[id]); if (free.length === 1){ r.sid = free[0]; used[r.sid] = 1; } });
+  jpDraw();
+}
+function jpDraw(){
+  const box = $('#jpPrev'); if (!box) return; const byId = id => S.students.find(s => s.id === id); let n = 0;
+  const lab = s => `${gradeOf(s)} · 줄넘기 ${s.jumpGrade || '급 없음'}${s.status === 'LEAVE' ? ' · 휴관' : ''}`;
+  const rows = JPL.map((r, i) => { const c = byId(r.sid); const nx = jpNext(r.g, r.jr); let info = '';
+    if (!r.cands.length) info = '<span style="color:#b91c1c">원생 명단에 없는 이름이에요 (이름 확인)</span>';
+    else if (!c) info = `<select data-i="${i}" data-k="sid" style="padding:4px 6px"><option value="">같은 이름 ${r.cands.length}명 · 누구인지 골라 주세요</option>${r.cands.map(id => `<option value="${id}">${esc(lab(byId(id)))}</option>`).join('')}</select>`;
+    else info = `${r.cands.length > 1 ? '<b>' + esc(gradeOf(c)) + '</b> · ' : ''}지금 명단: ${esc(c.jumpGrade || '급 없음')}${jpNorm(c.jumpGrade) !== r.g && r.g !== '무급' ? ` <b style="color:#b45309">(적은 급 ${r.g} 기준으로 처리)</b>` : ''}`;
+    const can = jpCanSave(r, c); if (can && r.on) n++;
+    return `<tr><td><input type="checkbox" data-i="${i}" data-k="on" ${r.on && can ? 'checked' : ''} ${can ? '' : 'disabled'}></td><td><b>${esc(r.n)}</b></td>
+      <td>${r.g} → <b>${nx.keep ? esc(nx.note) : nx.to}</b>${(r.g === '1급' || /주니어/.test(r.g)) ? `<br><label style="font-size:12.5px"><input type="checkbox" data-i="${i}" data-k="jr" ${r.jr ? 'checked' : ''}> 주니어 심사 합격</label>` : ''}</td><td class="muted">${info}</td></tr>`; }).join('');
+  const amb = JPL.filter(r => r.cands.length > 1 && !r.sid).length, miss = JPL.filter(r => !r.cands.length).length;
+  box.innerHTML = `<p style="margin:10px 0 4px"><b>확인 ${JPL.length}명</b> <span class="muted">· 체크된 아이만 저장돼요${amb ? ` · <b style="color:#b45309">같은 이름 ${amb}명 골라 주세요</b>` : ''}${miss ? ` · <b style="color:#b91c1c">명단에 없는 이름 ${miss}명</b>` : ''}</span></p>
+    <div class="scroll" style="max-height:46vh"><table><thead><tr><th></th><th>이름</th><th>급</th><th>명단</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><span class="grow muted" id="jpProg"></span><button class="btn" id="jpGo" ${n ? '' : 'disabled'}>합격 처리 · 저장 (${n}명)</button></div>`;
+}
+async function jpApply(){
+  if (jpBusy) return; const byId = id => S.students.find(s => s.id === id);
+  const todo = JPL.filter(r => r.on && jpCanSave(r, byId(r.sid))); if (!todo.length) return;
+  if (!confirm(`줄넘기 ${todo.length}명을 저장할까요?\n(잘못 넣었으면 아래 '되돌리기'로 원래 급으로 돌릴 수 있어요)`)) return;
+  jpBusy = true; const mk = thisMonth(), at = Date.now(), log = { at, items: [] }; const skip = []; let ok = 0;
+  try {
+    for (const r of todo){
+      const pr = $('#jpProg'); if (pr) pr.textContent = `저장 중 ${Math.round((ok + skip.length) / todo.length * 100)}%`;
+      const c = byId(r.sid), nx = jpNext(r.g, r.jr), ref = doc(db, 'students', r.sid);
+      try {
+        const d = await getDoc(ref); if (!d.exists()){ skip.push(r.n + ' (원생 정보 없음)'); continue; }
+        const v = d.data(), now = String(v.jumpGrade || '').trim(), seenG = String(c.jumpGrade || '').trim();
+        if (now !== seenG){ skip.push(`${r.n} (방금 다른 곳에서 ${seenG || '없음'} → ${now || '없음'}으로 바뀜, 다시 확인해 주세요)`); continue; }
+        if (!nx.keep && ((v.vidPass || {}).jump === mk)){ skip.push(`${r.n} (이번 달 이미 줄넘기 승급함 · 지금 ${now || '없음'})`); continue; }
+        const to = nx.keep ? r.g : nx.to;
+        await setDoc(ref, nx.keep ? { jumpGrade: to, jumpAt: at } : { jumpGrade: to, jumpAt: at, vidPass: { jump: mk }, lastPass: { kind: '줄넘기 심사(명단)', at, from: r.g, to } }, { merge: true });
+        log.items.push({ sid: r.sid, n: r.n, prev: now, to }); ok++; r.on = false;
+      } catch(e){ skip.push(r.n + ' (' + (e.code || e.message) + ')'); }
+    }
+  } finally {
+    jpBusy = false;
+    if (log.items.length){ let H = []; try { H = JSON.parse(lsGet('jdpc_jp_log') || '[]'); } catch(e){} H.unshift(log); lsSet('jdpc_jp_log', JSON.stringify(H.slice(0, 20))); }
+    toast(`줄넘기 ${ok}명 저장${skip.length ? ' · 못 한 아이 ' + skip.length + '명' : ''}`);
+    if (skip.length) alert('저장 못 한 아이\n' + skip.join('\n'));
+    setTimeout(() => { jpDraw(); jpDrawLog(); }, 400);
+  }
+}
+function jpDrawLog(){ const el = $('#jpLog'); if (!el) return; let H = []; try { H = JSON.parse(lsGet('jdpc_jp_log') || '[]'); } catch(e){}
+  el.innerHTML = H.length ? `<details style="margin-top:10px"><summary>저장한 기록 · 되돌리기 (${H.length})</summary>${H.map((h, i) => { const d = new Date(h.at);
+    return `<div style="border-top:1px solid #e5e7eb;padding:6px 0"><b>${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} · ${h.items.length}명${h.undone ? ' · 되돌림' : ''}</b><div class="muted">${h.items.map(x => esc(x.n) + ' ' + (esc(x.prev) || '없음') + '→' + esc(x.to)).join(', ')}</div>${h.undone ? '' : `<button class="btn ghost" data-undo="${i}">이 저장 되돌리기</button>`}</div>`; }).join('')}</details>` : ''; }
+async function jpUndo(i){
+  let H = []; try { H = JSON.parse(lsGet('jdpc_jp_log') || '[]'); } catch(e){} const h = H[i]; if (!h || h.undone) return;
+  if (!confirm(`${h.items.length}명의 줄넘기 급을 저장 전으로 되돌릴까요?\n(그 뒤에 다른 곳에서 또 바꾼 아이는 건드리지 않아요)`)) return;
+  let ok = 0; const skip = [];
+  for (const x of h.items){ try { const ref = doc(db, 'students', x.sid); const d = await getDoc(ref); if (!d.exists()) continue; const v = d.data();
+      if (String(v.jumpGrade || '').trim() !== x.to){ skip.push(x.n); continue; }
+      const up = { jumpGrade: x.prev, jumpAt: Date.now() }; const lp = v.lastPass || {};
+      if (lp.kind === '줄넘기 심사(명단)' && lp.at === h.at){ up.lastPass = deleteField(); up.vidPass = { jump: deleteField() }; }
+      await setDoc(ref, up, { merge: true }); ok++; } catch(e){ skip.push(x.n); } }
+  h.undone = true; lsSet('jdpc_jp_log', JSON.stringify(H)); toast(`${ok}명 되돌렸어요`); if (skip.length) alert('안 건드린 아이(그 뒤에 바뀌었거나 오류): ' + skip.join(', ')); jpDrawLog(); jpDraw();
 }
 function modal(html){ const r = $('#modalRoot'); r.innerHTML = `<div class="modal"><div class="box">${html}</div></div>`; r.querySelector('.modal').onclick = e => { if (e.target.classList.contains('modal')) closeModal(); }; return r; }
 const closeModal = () => { $('#modalRoot').innerHTML = ''; };
