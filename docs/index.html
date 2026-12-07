@@ -292,6 +292,12 @@ const gradeRank = g => { const i = GRADE_ORDER.indexOf(g); return i < 0 ? 99 : i
 /* ═════════════ 띠 (앱과 같은 글자·색) ═════════════ */
 const COLORS = ['흰띠','흰노띠','노랑띠','노초띠','초록띠','초파띠','파랑띠','보라띠','밤띠','밤빨띠','빨강띠','빨검띠'];
 const KUKKIWON = ['1품 1급','2품 1급','3품 1급','빨검띠'];
+/* 12/7 다음 심사 대상: 국기원(3·6·9·12월) — 1품 1급·2품 1급·3품 1급·빨검띠 / 줄넘기 주니어(매달) — 1급·주니어 급 (영상촬영 앱·영상함과 같은 규칙) */
+const nextKukkiM = () => { const m = new Date().getMonth() + 1; return [3, 6, 9, 12].find(x => x > m) || 3; };
+const nextMonthM = () => new Date().getMonth() + 2 > 12 ? 1 : new Date().getMonth() + 2;
+const isKukkiT = s => KUKKIWON.includes(normBelt(s.belt)) || /[123]\s*품\s*1\s*급|빨검|빨간\s*검정/.test(String(s.belt || ''));
+const isJuniorT = s => /^1급$|주니어/.test(String(s.jumpGrade || '').trim());
+const targetTags = s => (isKukkiT(s) ? ` <span class="tag t-wait">${nextKukkiM()}월 국기원 대상</span>` : '') + (isJuniorT(s) ? ` <span class="tag t-in">${nextMonthM()}월 주니어 심사 대상</span>` : '');
 const JUMP = ['9급','8급','7급','6급','5급','4급','3급','2급','1급','주니어3급','주니어2급','주니어1급'];   // 1급 다음은 주니어 심사 (영상 심사로는 안 올라가요)
 const BELT_C = {'흰띠':['#f2f2f2','#f2f2f2'],'흰노띠':['#f2f2f2','#ffd400'],'노랑띠':['#ffd400','#ffd400'],'노초띠':['#ffd400','#2e9e44'],'초록띠':['#2e9e44','#2e9e44'],'초파띠':['#2e9e44','#1565c0'],'파랑띠':['#1565c0','#1565c0'],'보라띠':['#6a1b9a','#6a1b9a'],'밤띠':['#5d3a1a','#5d3a1a'],'밤빨띠':['#5d3a1a','#c62828'],'빨강띠':['#c62828','#c62828'],'빨검띠':['#c62828','#141414']};
 function normBelt(raw){ const s = String(raw||'').trim().replace(/\s+/g, ' '); if (!s) return ''; if (COLORS.includes(s)) return s;
@@ -780,7 +786,7 @@ function rRoster(p){
       <td>${ageKey(s) ? ageKey(s) + '세' : ''}</td><td>${esc(gradeOf(s))}</td>
       <td>${esc(s.attendNo)}${s.attendNo && dupNo[s.attendNo] > 1 ? ' <span class="tag t-bad">겹침</span>' : ''}</td>
       <td data-nobubble><select data-belt-of="${s.id}" style="padding:4px 6px;font-size:13px"><option value="">-</option>${beltOptions(s.belt)}</select>${s.beltManual ? ' <span title="직접 고정한 띠 (통합관리 연동이 안 바꿈)">📌</span>' : ''}</td>
-      <td>${esc(s.jumpGrade)}</td>
+      <td>${esc(s.jumpGrade)}${targetTags(s)}</td>
       <td>${s.phones.map((x, i) => `${esc(plab(s, i))} ${esc(prettyPhone(normPhone(x)))}`).join('<br>')}</td>
       <td>${isStaff(s) ? '<span class="tag t-wait">' + esc(String(s.grade || '관장').trim()) + '</span>' : s.status === 'ACTIVE' ? '재원' : s.status === 'LEAVE' ? '<span class="tag t-wait">휴관</span>' : '<span class="tag t-gray">퇴관</span>'}</td>
       <td class="muted">${esc(s.memo)}</td></tr>`).join('');
@@ -1196,6 +1202,8 @@ const phoneRow = (l, n) => `<div class="row prow" style="margin-bottom:6px"><inp
 const BS = { sel: new Set(), kuk: new Set(), F: newF(), group: '', allPhones: false, text: '', title: '' };
 function rBulk(p){
   const kids = active().sort(byName);
+  // 국기원 문자 탭을 열면 다음 국기원 대상자를 바로 불러와요 (다른 걸 이미 골랐으면 그대로)
+  if (!BS.auto && kids.length) { BS.auto = true; if (!BS.sel.size) { BS.sel = new Set(kids.filter(isKukkiT).map(s => s.id)); BS.tg = 'kuk'; if (!BS.title) BS.title = `${nextKukkiM()}월 국기원 심사 안내`; } }
   const shownNow = () => sortF(applyF(kids, BS.F), BS.F.sort);
   const chosen = kids.filter(s => BS.sel.has(s.id));
   const items = buildItems(BS.text, chosen, BS.allPhones);
@@ -1205,6 +1213,10 @@ function rBulk(p){
       <h2>받는 아이 고르기 <span class="muted">선택 ${chosen.length}명</span></h2>
       <div class="card" style="margin-bottom:10px">
         <b>🥋 국기원 문자</b> <span class="muted">띠를 누르면 그 띠 아이들이 모두 선택돼요 (여러 개 가능)</span>
+        <div class="row" style="margin-top:8px">
+          <button class="pill ${BS.tg === 'kuk' ? 'on' : ''}" data-tg="kuk"><b>${nextKukkiM()}월 국기원 대상</b> ${kids.filter(isKukkiT).length}명</button>
+          <button class="pill ${BS.tg === 'jr' ? 'on' : ''}" data-tg="jr"><b>${nextMonthM()}월 줄넘기 주니어 심사 대상</b> ${kids.filter(isJuniorT).length}명</button>
+        </div>
         <div class="row" style="margin-top:8px">${KUKKIWON.map(b => `<button class="pill ${BS.kuk.has(b) ? 'on' : ''}" data-kuk="${b}">${b} ${kids.filter(s => normBelt(s.belt) === b).length}명</button>`).join('')}</div>
       </div>
       <div class="row" style="margin-bottom:8px">
@@ -1234,7 +1246,10 @@ function rBulk(p){
           ${n > 1 ? `<button class="btn small ghost" data-gr="${j.id}">👥 단체방 열기</button>` : ''}${fail ? `<button class="btn small" data-jr="${j.id}">실패만 다시</button>` : ''}</div></div>`; }).join('') || '<p class="muted">아직 없어요</p>'}
     </div></div>`;
   const reb = () => rBulk(p);
-  p.querySelectorAll('[data-kuk]').forEach(b => b.onclick = () => { const k = b.dataset.kuk; BS.kuk.has(k) ? BS.kuk.delete(k) : BS.kuk.add(k); BS.group = ''; BS.sel = new Set(kids.filter(s => BS.kuk.has(normBelt(s.belt))).map(s => s.id)); if (!BS.title || BS.title.startsWith('국기원')) BS.title = BS.kuk.size ? `국기원 문자(${[...BS.kuk].join('·')})` : ''; reb(); });
+  p.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => { const t = b.dataset.tg; BS.kuk.clear(); BS.group = '';
+    if (BS.tg === t) { BS.tg = ''; BS.sel.clear(); } else { BS.tg = t; BS.sel = new Set(kids.filter(t === 'kuk' ? isKukkiT : isJuniorT).map(s => s.id)); BS.title = t === 'kuk' ? `${nextKukkiM()}월 국기원 심사 안내` : `${nextMonthM()}월 줄넘기 주니어 심사 안내`; }
+    reb(); });
+  p.querySelectorAll('[data-kuk]').forEach(b => b.onclick = () => { const k = b.dataset.kuk; BS.kuk.has(k) ? BS.kuk.delete(k) : BS.kuk.add(k); BS.group = ''; BS.tg = ''; BS.sel = new Set(kids.filter(s => BS.kuk.has(normBelt(s.belt))).map(s => s.id)); if (!BS.title || BS.title.startsWith('국기원')) BS.title = BS.kuk.size ? `국기원 문자(${[...BS.kuk].join('·')})` : ''; reb(); });
   $('#bbar').innerHTML = filterBarHtml(BS.F, kids);
   const drawKids = () => {
     $('#bkids').innerHTML = shownNow().map(s => `<button class="kid ${BS.sel.has(s.id) ? 'on' : ''}" data-k="${s.id}">${esc(s.name)} <span class="muted">${ageKey(s) ? ageKey(s) + '세 ' : ''}${esc(gradeOf(s))}</span> ${s.belt ? `<span class="muted">· ${esc(normBelt(s.belt))}</span>` : ''}</button>`).join('') || '<span class="muted">조건에 맞는 아이가 없어요</span>';

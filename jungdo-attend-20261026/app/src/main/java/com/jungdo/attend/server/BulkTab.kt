@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +84,7 @@ fun BulkTab(students: List<Student>) {
     var beltSel by remember { mutableStateOf<Set<String>>(emptySet()) }     // 띠 필터
     var jumpSel by remember { mutableStateOf<Set<String>>(emptySet()) }     // 줄넘기 급 필터
     var kukSel by remember { mutableStateOf<Set<String>>(emptySet()) }      // 국기원 문자 바로 고르기
+    var tgSel by remember { mutableStateOf("") }                            // 12/7 다음 심사 대상 (kuk 국기원 / jr 줄넘기 주니어)
     var byGiven by remember { mutableStateOf(false) }                      // 초성 기준: false=성(이름 첫 글자), true=성 뺀 이름
     var saveDlg by remember { mutableStateOf(false) }
     var dlgName by remember { mutableStateOf("") }
@@ -130,13 +132,30 @@ fun BulkTab(students: List<Student>) {
         }
         // 국기원 문자: 띠만 누르면 그 띠 아이들이 모두 선택 (여러 개 눌러도 돼요)
         Text("🥋 국기원 문자", fontWeight = FontWeight.Bold)
+        // 12/7 다음 심사 대상: 국기원(3·6·9·12월) 1품 1급·2품 1급·3품 1급·빨검띠 / 줄넘기 주니어(매달) 1급·주니어 급
+        val kukM = run { val m = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1; listOf(3, 6, 9, 12).firstOrNull { it > m } ?: 3 }
+        val jrM = run { val m = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1; if (m == 12) 1 else m + 1 }
+        val isKuk: (Student) -> Boolean = { st -> Belts.norm(st.belt) in Belts.KUKKIWON || Regex("[123]\\s*품\\s*1\\s*급|빨검|빨간\\s*검정").containsMatchIn(st.belt) }
+        val isJr: (Student) -> Boolean = { st -> Regex("^1급$|주니어").containsMatchIn(st.jumpGrade.trim()) }
+        var autoDone by remember { mutableStateOf(false) }
+        LaunchedEffect(active.size) { if (!autoDone && active.isNotEmpty()) { autoDone = true; if (selected.isEmpty()) { tgSel = "kuk"; selected = active.filter(isKuk).map { it.id }.toSet() } } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("${kukM}월 국기원 대상 ${active.count(isKuk)}명", tgSel == "kuk", 15.sp) {
+                kukSel = emptySet(); groupId = null
+                if (tgSel == "kuk") { tgSel = ""; selected = emptySet() } else { tgSel = "kuk"; selected = active.filter(isKuk).map { it.id }.toSet() }
+            }
+            Pill("${jrM}월 줄넘기 주니어 심사 대상 ${active.count(isJr)}명", tgSel == "jr", 15.sp) {
+                kukSel = emptySet(); groupId = null
+                if (tgSel == "jr") { tgSel = ""; selected = emptySet() } else { tgSel = "jr"; selected = active.filter(isJr).map { it.id }.toSet() }
+            }
+        }
         Text("띠를 누르면 그 띠 아이들이 모두 선택돼요. 여러 개 눌러도 되고, 다시 누르면 빠져요.", color = Muted, fontSize = 12.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Belts.KUKKIWON.forEach { b ->
                 val n = active.count { Belts.norm(it.belt) == b }
                 Pill("$b ${n}명", b in kukSel, 15.sp) {
                     val next = if (b in kukSel) kukSel - b else kukSel + b
-                    kukSel = next; groupId = null
+                    kukSel = next; groupId = null; tgSel = ""
                     selected = active.filter { Belts.norm(it.belt) in next }.map { it.id }.toSet()
                 }
             }
