@@ -203,6 +203,32 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 </style>
 </head>
 <body>
+<!-- 12/7 하얀 화면 지킴이: 인터넷이 안 되거나 느려서 연결 부품(파이어베이스)을 못 받으면 앱이 시작을 못 해서 하얀 화면만 나왔어요.
+     이제 그럴 때 안내를 보여 주고, 인터넷이 돌아오면 알아서 다시 열어요. -->
+<div id="netGuard" style="display:none;position:fixed;inset:0;z-index:99999;background:#f3f4f6;align-items:center;justify-content:center;padding:20px;font-family:'Noto Sans KR',system-ui,sans-serif">
+  <div style="max-width:420px;width:100%;background:#fff;border:1px solid #d1d5db;border-radius:14px;padding:26px 22px;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.08)">
+    <div style="font-size:20px;font-weight:900;color:#111827">정도 출결을 열지 못했어요</div>
+    <div id="netGuardMsg" style="margin:10px 0 18px;font-size:14.5px;line-height:1.6;color:#4b5563">인터넷 연결을 확인해 주세요.<br>연결되면 알아서 다시 열어요.</div>
+    <button type="button" onclick="location.reload()" style="font:inherit;font-size:15px;font-weight:700;color:#fff;background:#2563eb;border:0;border-radius:10px;padding:12px 26px;cursor:pointer">다시 열기</button>
+  </div>
+</div>
+<script>
+(function(){
+  var shown=false;
+  function show(why){ if(window.__jdBoot||shown) return; shown=true;
+    var g=document.getElementById('netGuard'), m=document.getElementById('netGuardMsg');
+    if(m) m.innerHTML=(navigator.onLine===false?'지금 인터넷이 끊겨 있어요.':'인터넷이 느리거나 끊겨서 연결 부품을 받지 못했어요.')+'<br>연결되면 알아서 다시 열어요.';
+    if(g) g.style.display='flex';
+    // 인터넷이 돌아오면 바로, 아니면 15초마다 연결을 확인해서 다시 열어요
+    window.addEventListener('online', function(){ location.reload(); });
+    setInterval(function(){ if(navigator.onLine===false) return;
+      fetch('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js',{mode:'no-cors',cache:'no-store'}).then(function(){ location.reload(); }).catch(function(){}); }, 15000);
+  }
+  window.__jdNetFail=show;
+  // 부품을 받다 실패하면 바로, 아무 소식이 없어도 12초 뒤에는 안내해요
+  window.addEventListener('load', function(){ setTimeout(function(){ show('late'); }, 12000); });
+})();
+</script>
 
 <!-- ───────── 로그인 ───────── -->
 <div id="login" class="hidden">
@@ -256,11 +282,12 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 
 <div id="modalRoot"></div>
 
-<script type="module">
+<script type="module" onerror="window.__jdNetFail&&window.__jdNetFail('err')">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
+window.__jdBoot = 1;   // 연결 부품을 다 받았어요 (하얀 화면 지킴이 끔)
 /* ═════════════ 기본 도우미 ═════════════ */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
