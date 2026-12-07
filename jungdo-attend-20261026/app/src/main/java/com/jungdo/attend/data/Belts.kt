@@ -19,7 +19,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object Belts {
     val COLORS = listOf("흰띠", "흰노띠", "노랑띠", "노초띠", "초록띠", "초파띠", "파랑띠", "보라띠", "밤띠", "밤빨띠", "빨강띠", "빨검띠")
-    val JUMP = (9 downTo 1).map { "${it}급" }
+    val JUMP = (9 downTo 1).map { "${it}급" } + listOf("주니어3급", "주니어2급", "주니어1급")   // 1급 다음은 주니어 심사 (PC 출결과 같게)
     /** 국기원 문자 바로 고르기 */
     val KUKKIWON = listOf("1품 1급", "2품 1급", "3품 1급", "빨검띠")
 
