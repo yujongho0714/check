@@ -34,9 +34,15 @@ fun BeltTag(belt: String, fontSize: TextUnit = 13.sp, color: Color = Color(0xFF3
                 Modifier.width(barWidth.dp).clip(RoundedCornerShape(3.dp))
                     .border(1.dp, Color(0x33000000), RoundedCornerShape(3.dp)),
             ) {
-                Box(Modifier.fillMaxWidth().height(3.dp).background(Color(c.first)))
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Color(c.second)))
-                Box(Modifier.fillMaxWidth().height(3.dp).background(Color(c.first)))
+                if (Belts.halves(belt)) {
+                    // 1품·2품 품띠: 위 검정 · 아래 빨강 반반
+                    Box(Modifier.fillMaxWidth().height(5.dp).background(Color(c.first)))
+                    Box(Modifier.fillMaxWidth().height(5.dp).background(Color(c.second)))
+                } else {
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(Color(c.first)))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(c.second)))
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(Color(c.first)))
+                }
             }
         }
         Text(Belts.norm(belt), fontSize = fontSize, color = color, fontWeight = FontWeight.Bold)

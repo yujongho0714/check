@@ -60,6 +60,12 @@ object Belts {
         }
     }
 
+    /** 12/7 1품·2품 품띠는 줄무늬가 아니라 위 검정 · 아래 빨강 반반 (3품부터는 검정띠) */
+    fun halves(belt: String): Boolean {
+        val p = Regex("^(\\d+)품").find(norm(belt))?.groupValues?.get(1)?.toIntOrNull() ?: return false
+        return p in 1..2
+    }
+
     /** 띠 순서 (낮은 띠 → 높은 띠). 모르면 맨 뒤 */
     fun rank(belt: String): Int {
         val b = norm(belt)
