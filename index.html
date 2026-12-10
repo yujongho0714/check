@@ -2819,51 +2819,98 @@ function busRoutes(el){
 }
 
 /* ── 노선 만들기 · 고치기 ── */
-function busEditOpen(r){
-  const h = busHome();
+/* 12/10 코스 만들기: 기간(학기 중 · 방학) → 요일 → 부(회차)를 고르고, 그 부의 코스(장소 순서 · 시간 · 타는 아이)를 만들어요.
+   코스 하나는 예전 '노선' 하나와 같아요(저장 방식은 그대로). 「모든 요일에 추가하기」는 같은 코스를 월~금 같은 시간 부에 넣는 것이라, 한 곳에서 고치면 다 같이 바뀌어요. */
+const BUS_PLACES0 = ['도장', '시티프라디움', '서희스타힐스', '하우스디', '신동아(센트럴파밀리에)', '신원아파트', '흥화아파트', '인지어린이집', '안법유치원'];
+const busPlaces = () => { const a = Array.isArray(BUS.cfg.places) && BUS.cfg.places.length ? BUS.cfg.places : BUS_PLACES0; return [...new Set([...a, ...BUS_PLACES0.filter(x => !a.includes(x))])]; };
+// 장소 이름으로 위치 찾기: 도장은 설정 위치, 나머지는 전에 만든 코스에서 같은 이름 정류장의 위치를 가져와요
+function busPlaceLL(name, E){ if (!name) return null; if (name === '도장') return busHome();
+  for (const r of [E, ...BUS.routes]) for (const x of ((r && r.stops) || [])) if ((x.name || '').trim() === name && x.lat != null) return { lat: x.lat, lng: x.lng };
+  return null; }
+function busCtxFor(r){
+  if (r){ const w = busWhere(r.id), now = busKeyNow(), x = w.find(a => a[0] === now) || w.find(a => a[0] !== 'vac') || w[0]; if (x) return { k: x[0], t: x[1][0] || '' }; }
+  const now = busKeyNow(), k = BUS.ek && BUS_KEYS.includes(BUS.ek) ? BUS.ek : (now === 'vac' || ['1', '2', '3', '4', '5'].includes(now) ? now : '1'), e = busPlan(k).find(x => x.t);
+  return { k, t: (BUS.ek === k && BUS.et) || (e ? e.t : '') };
+}
+function busEditOpen(r, ctx){
+  const h = busHome(), c = ctx || (BUS.planAdd && !r ? BUS.planAdd : busCtxFor(r));
+  BUS.ek = c.k; BUS.et = c.t || ''; if (c.k !== 'vac') BUS.ekTerm = c.k;
   BUS.edit = r ? JSON.parse(JSON.stringify(r)) : { id: '', name: '', type: 'car', dir: 'in', car: '1호차', days: [1, 2, 3, 4, 5], radius: '', stops: [
-    { id: busId(), name: '출발', time: '', lat: null, lng: null, on: [], off: [] }, { id: busId(), name: '도장', time: '', lat: h.lat, lng: h.lng, on: [], off: [] }] };
-  if (BUS.planAdd && !r) BUS.edit.slot = BUS.planAdd.t || '';
+    { id: busId(), name: '도장', time: c.t || '', lat: h.lat, lng: h.lng, on: [], off: [] }, { id: busId(), name: '도장', time: '', lat: h.lat, lng: h.lng, on: [], off: [] }] };
+  if (!r){ BUS.planAdd = { k: c.k, t: c.t || '' }; BUS.edit.slot = c.t || ''; } else BUS.planAdd = null;
   if (r){ const pd = busPlanDays(r.id); if (pd.length) BUS.edit.days = pd; }
+  BUS.edit0 = JSON.stringify(BUS.edit);
   BUS.placing = -1; BUS.map = null; BUS.view = 'routes'; render();
 }
 function busEditor(el){
   const E = BUS.edit;
+  const K = BUS.ek && BUS_KEYS.includes(BUS.ek) ? BUS.ek : '1', vacK = K === 'vac', T = BUS.et || '';
+  const SL = busPlan(K).filter(e => e.t), ENT = SL.find(e => e.t === T), IDS = ENT ? ENT.routes.filter(id => BUS.routes.some(r => r.id === id)) : [];
+  const PL = busPlaces(), autoName = `${T ? (SL.findIndex(e => e.t === T) + 1) + '부 ' : ''}${E.dir === 'out' ? '하원' : '등원'} ${E.car || ''}`.trim();
+  BUS.edDay = !vacK && E.stops.some(x => x.times && x.times[K]) ? K : '';
   el.innerHTML = `<div class="bed"><div class="bedl">
-    <div class="row" style="margin-bottom:10px"><button class="btn small ghost" id="beBack">← 목록</button><h2 style="margin:0">${E.id ? '노선 고치기' : '새 노선'}</h2></div>
+    <div class="row" style="margin-bottom:10px"><button class="btn small ghost" id="beBack">← 목록</button><h2 style="margin:0">코스 만들기</h2><span class="muted">${E.id ? '저장된 코스를 고치는 중' : '새 코스 (저장하면 이 부에 들어가요)'}</span></div>
     <div class="card" style="margin-bottom:10px">
-      <div class="row"><input type="text" id="beName" value="${esc(E.name)}" placeholder="노선 이름 (예: 2부 등원 1호차)" class="grow">
-        <select id="beType"><option value="car" ${E.type !== 'walk' ? 'selected' : ''}>🚐 차량</option><option value="walk" ${E.type === 'walk' ? 'selected' : ''}>🚶 도보 픽업</option></select>
-        <select id="beDir"><option value="in" ${E.dir !== 'out' ? 'selected' : ''}>등원 (태우러 가기)</option><option value="out" ${E.dir === 'out' ? 'selected' : ''}>하원 (데려다주기)</option></select></div>
-      <div class="row" style="margin-top:8px"><input type="text" id="beCar" value="${esc(E.car || '')}" placeholder="차량·담당 (예: 1호차 김기사님)" style="width:220px">
-        <span class="muted">도착 인정 거리</span><input type="number" id="beRad" value="${esc(E.radius || '')}" placeholder="${busRadius({})}" style="width:80px"><span class="muted">m</span></div>
-      <div class="row" style="margin-top:8px"><span class="muted">도는 시간</span>${E.id && busWhere(E.id).length ? busWhere(E.id).map(([k, ts]) => `<span class="tag ${k === 'vac' ? 't-wait' : 't-in'}">${busKeyName(k)} ${ts.map(t => t ? hm12(t) : '-').join(' · ')}</span>`).join('') : BUS.planAdd && !E.id ? `<span class="tag t-in">${busKeyName(BUS.planAdd.k)} ${BUS.planAdd.t ? hm12(BUS.planAdd.t) : ''} 회차에 넣어요</span>` : '<span class="muted">아직 없음</span>'}
-        <button class="btn small ghost" id="bePlan">운행 시간표에서 고치기</button>
-        <span class="muted">${E.slot ? `정류장 시간은 ${hm12(E.slot)} 회차 기준이에요 · 다른 회차에서는 그 시간만큼 밀려요` : '정류장 시간을 비우면 회차 시간에 출발해요'}</span></div>
+      <div class="row"><b style="width:44px">기간</b><button class="pill ${!vacK ? 'on' : ''}" data-eper="term">학기 중</button><button class="pill ${vacK ? 'on' : ''}" data-eper="vac">방학</button>
+        <span class="muted">${vacK ? '방학 기간에는 요일과 상관없이 이 코스로 돌아요' : ''}</span></div>
+      ${vacK ? '' : `<div class="row" style="margin-top:10px"><b style="width:44px">요일</b>${['1', '2', '3', '4', '5'].map(d => `<button class="pill ${K === d ? 'on' : ''}" data-ekey="${d}">${DAYS_KO[+d]}요일${d === String(busDow()) ? ' (오늘)' : ''}</button>`).join('')}</div>`}
+      <div class="row" style="margin-top:10px"><b style="width:44px">부</b>${SL.map((e, n) => `<button class="pill ${e.t === T ? 'on' : ''}" data-eslot="${esc(e.t)}">${n + 1}부 ${hm12(e.t)}~${e.routes.length ? ` <span class="muted">${e.routes.length}</span>` : ''}</button>`).join('') || '<span class="muted">아직 부가 없어요 — 오른쪽에서 시간을 넣고 추가하세요</span>'}
+        <input type="time" id="beNewT" style="margin-left:6px"><button class="btn small ghost" id="beNewS">+ 부 추가</button>
+        ${T ? `<div class="grow"></div><span class="muted">이 부 출발 시간</span><input type="time" id="beSlotT" value="${esc(T)}">` : ''}</div>
+      ${T ? `<div class="row" style="margin-top:10px"><b style="width:44px">코스</b>${IDS.map(id => `<button class="pill ${E.id === id ? 'on' : ''}" data-ecrs="${id}">${esc((BUS.routes.find(r => r.id === id) || {}).name || '코스')}</button>`).join('')}${E.id && IDS.includes(E.id) ? '' : `<button class="pill on">${E.id ? esc(E.name || '코스') + ' (이 부에 아직 없음)' : '새 코스'}</button>`}${E.id ? '<button class="btn small ghost" data-ecrs="">+ 이 부에 코스 하나 더</button>' : ''}
+        <span class="muted">한 부에 차가 여러 대면 코스를 여러 개 만들어요</span></div>` : ''}
     </div>
-    <div class="row" style="margin-bottom:8px"><b>시간</b>${[['', '기본'], ...(E.days && E.days.length ? E.days : [1, 2, 3, 4, 5]).map(d => [String(d), DAYS_KO[d] + '요일'])].map(([k, t]) => `<button class="pill ${String(BUS.edDay || '') === k ? 'on' : ''}" data-eday="${k}">${t}${k && E.stops.some(x => x.times && x.times[k]) ? ' •' : ''}</button>`).join('')}
-      <span class="muted">${BUS.edDay ? `${DAYS_KO[+BUS.edDay]}요일만 다른 시간을 넣어요 (비우면 기본 시간)` : '요일마다 시간이 다르면 요일을 눌러 그 요일 시간만 바꾸세요'}</span></div>
-    <div class="muted" style="margin-bottom:6px">출발지 → 경유지 → 마지막 도착지 순서예요. 📍를 누른 뒤 오른쪽 지도를 누르면 그 정류장 위치가 정해져요 (지도 핀은 끌어서 옮길 수 있어요).</div>
+    <div class="card" style="margin-bottom:10px">
+      <div class="row"><input type="text" id="beName" value="${esc(E.name)}" placeholder="코스 이름 (비우면 '${esc(autoName)}')" class="grow">
+        <select id="beType"><option value="car" ${E.type !== 'walk' ? 'selected' : ''}>🚐 차량</option><option value="walk" ${E.type === 'walk' ? 'selected' : ''}>🚶 도보 픽업</option></select>
+        <select id="beDir"><option value="in" ${E.dir !== 'out' ? 'selected' : ''}>등원 (태우러 가기)</option><option value="out" ${E.dir === 'out' ? 'selected' : ''}>하원 (데려다주기)</option></select>
+        <input type="text" id="beCar" value="${esc(E.car || '')}" placeholder="차량·담당 (예: 1호차)" style="width:150px">
+        <span class="muted">도착 인정</span><input type="number" id="beRad" value="${esc(E.radius || '')}" placeholder="${busRadius({})}" style="width:64px"><span class="muted">m</span></div>
+      <div class="row" style="margin-top:8px"><span class="muted">이 코스가 도는 곳</span>${E.id && busWhere(E.id).length ? busWhere(E.id).map(([k, ts]) => `<span class="tag ${k === 'vac' ? 't-wait' : 't-in'}">${busKeyName(k)} ${ts.map(t => t ? hm12(t) : '-').join(' · ')}</span>`).join('') : `<span class="muted">${E.id ? '아직 없음' : '저장하면 ' + busKeyName(K) + (T ? ' ' + hm12(T) : '') + ' 에 들어가요'}</span>`}
+        ${E.slot && T && E.slot !== T ? `<span class="tag t-wait">아래 시간은 ${hm12(E.slot)} 부 기준이에요 · 이 부에서는 ${minOf(T) - minOf(E.slot) > 0 ? '+' : ''}${minOf(T) - minOf(E.slot)}분 밀려서 돌아요</span>` : ''}
+        ${BUS.edDay ? `<span class="tag t-wait">${DAYS_KO[+BUS.edDay]}요일만 다르게 넣어 둔 시간이 있어서, 지금은 ${DAYS_KO[+BUS.edDay]}요일 시간을 고쳐요</span>` : ''}</div>
+    </div>
+    <div class="row" style="margin-bottom:6px"><b>${vacK ? '방학' : DAYS_KO[+K] + '요일'}${T ? ` · ${SL.findIndex(e => e.t === T) + 1}부` : ''} 코스</b><span class="muted">시간은 직접 넣고, 장소는 목록에서 골라요 · 시간은 언제든 고칠 수 있어요 · 위치가 없는 장소는 📍를 누른 뒤 지도를 눌러요</span></div>
     <div id="beStops">${E.stops.map((s, i) => `<div class="bes ${BUS.placing === i ? 'placing' : ''}" data-i="${i}">
       <div class="besn">${i === 0 ? '출발' : i === E.stops.length - 1 ? '도착' : i}</div>
       <div class="grow">
-        <div class="row"><input type="time" class="bt" value="${esc(BUS.edDay ? ((s.times && s.times[BUS.edDay]) || '') : (s.time || ''))}" ${BUS.edDay ? `placeholder="${esc(s.time || '')}" title="기본 ${esc(s.time || '없음')}"` : ''}>${BUS.edDay && s.time ? `<span class="muted" style="font-size:11.5px">기본 ${esc(s.time)}</span>` : ''}<input type="text" class="bn grow" value="${esc(s.name || '')}" placeholder="정류장 이름 (예: 백성초 정문)">
+        <div class="row"><input type="time" class="bt" value="${esc(BUS.edDay ? ((s.times && s.times[BUS.edDay]) || '') : (s.time || ''))}" ${BUS.edDay ? `placeholder="${esc(s.time || '')}" title="기본 ${esc(s.time || '없음')}"` : ''}>${BUS.edDay && s.time ? `<span class="muted" style="font-size:11.5px">기본 ${esc(s.time)}</span>` : ''}<select class="bn" data-pl="${i}" style="min-width:200px">${!s.name ? '<option value="">장소 고르기</option>' : ''}${[...new Set([...PL, ...(s.name && !PL.includes(s.name) ? [s.name] : [])])].map(n => `<option value="${esc(n)}" ${n === s.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">+ 새 장소 추가…</option></select><div class="grow"></div>
           <button class="btn small ${s.lat != null ? 'ghost' : ''}" data-place="${i}" title="지도에서 위치 고르기">${BUS.placing === i ? '지도를 누르세요' : s.lat != null ? '📍 위치 바꾸기' : '📍 위치 정하기'}</button>
           <button class="btn small ghost" data-here="${i}" title="지금 이 폰·PC 위치로">🎯 여기</button>
           <button class="btn small ghost" data-up="${i}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn small ghost" data-dn="${i}" ${i === E.stops.length - 1 ? 'disabled' : ''}>↓</button><button class="btn small ghost" data-del="${i}">✕</button></div>
         <div class="row" style="margin-top:6px"><span class="blab on">타요</span>${(s.on || []).map(id => edKidChip(E, id)).join('') || '<span class="muted">없음</span>'}<button class="btn small ghost" data-kids="${i}|on">+ 고르기</button>
           <span class="blab off" style="margin-left:8px">내려요</span>${(s.off || []).map(id => edKidChip(E, id)).join('') || '<span class="muted">없음</span>'}<button class="btn small ghost" data-kids="${i}|off">+ 고르기</button></div>
       </div></div>`).join('')}</div>
-    <div class="row" style="margin-top:8px"><button class="btn ghost" id="beAdd">+ 경유지 추가</button><button class="btn ghost" id="beHome">+ 도장 추가</button><div class="grow"></div>
-      ${E.id ? '<button class="btn ghost" id="beCopy">📄 복사 (아이가 다른 회차용)</button><button class="btn ghost" id="beRev">↩ 거꾸로 복사 (하원 노선 만들기)</button><button class="btn red" id="beDel">노선 지우기</button>' : ''}<button class="btn" id="beSave">저장</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost" id="beAdd">+ 장소 추가</button><div class="grow"></div><button class="btn ghost" id="beAll">모든 요일에 추가하기</button><button class="btn ghost" id="beVac">방학에도 만들기</button>
+      ${E.id ? '<button class="btn ghost" id="beCopy">복사</button><button class="btn ghost" id="beRev">거꾸로 복사 (하원 코스)</button><button class="btn red" id="beDel">코스 지우기</button>' : ''}<button class="btn" id="beSave">저장</button></div>
   </div><div class="bedr"><div id="bMap" class="bmap" style="height:72vh"></div><div class="row" style="margin-top:6px"><input type="text" id="beQ" placeholder="장소 찾기 (예: 안성 백성초등학교)" class="grow"><button class="btn small ghost" id="beFind">찾기</button></div><div class="muted" id="beFound"></div></div></div>`;
   const sync = () => { E.name = $('#beName').value; E.type = $('#beType').value; E.dir = $('#beDir').value; E.car = $('#beCar').value; E.radius = $('#beRad').value;
-    el.querySelectorAll('.bes').forEach(row => { const s = E.stops[+row.dataset.i], v = row.querySelector('.bt').value; s.name = row.querySelector('.bn').value;
+    el.querySelectorAll('.bes').forEach(row => { const s = E.stops[+row.dataset.i], v = row.querySelector('.bt').value, nv = row.querySelector('.bn').value; if (nv !== '__new') s.name = nv;
       if (BUS.edDay){ s.times = s.times || {}; if (v && v !== s.time) s.times[BUS.edDay] = v; else delete s.times[BUS.edDay]; } else s.time = v; }); };
   const redraw = () => { sync(); busEditor(el); };
-  $('#bePlan').onclick = () => { if (!confirm('저장하지 않은 내용은 사라져요. 운행 시간표로 갈까요?')) return; BUS.edit = null; BUS.map = null; BUS.planAdd = null; BUS.view = 'plan'; render(); };
-  $('#beBack').onclick = () => { if (confirm('저장하지 않은 내용은 사라져요. 목록으로 갈까요?')){ BUS.edit = null; BUS.map = null; render(); } };
-  el.querySelectorAll('[data-eday]').forEach(b => b.onclick = () => { sync(); BUS.edDay = b.dataset.eday; busEditor(el); });
+  const dirty = () => { sync(); return JSON.stringify(E) !== BUS.edit0; };
+  // 기간 · 요일 · 부 · 코스를 옮겨 다니기 (그 부에 코스가 있으면 그 코스를, 없으면 새 코스를 열어요)
+  const go = (k, t, rid) => { if (dirty() && !confirm('저장하지 않은 내용은 사라져요. 옮길까요?')) return;
+    const ent = busPlan(k).find(e => (e.t || '') === (t || '')), ids = ent ? ent.routes.filter(id => BUS.routes.some(r => r.id === id)) : [];
+    const id = rid !== undefined ? rid : (E.id && ids.includes(E.id) ? E.id : ids[0] || '');
+    BUS.planAdd = null; busEditOpen(id ? BUS.routes.find(r => r.id === id) : null, { k, t: t || '' }); };
+  const slotFor = k => { const L = busPlan(k).filter(e => e.t); return (L.find(e => E.id && e.routes.includes(E.id)) || L.find(e => e.t === T) || L[0] || { t: '' }).t; };
+  $('#beBack').onclick = () => { if (!dirty() || confirm('저장하지 않은 내용은 사라져요. 목록으로 갈까요?')){ BUS.edit = null; BUS.map = null; BUS.planAdd = null; render(); } };
+  el.querySelectorAll('[data-eper]').forEach(b => b.onclick = () => { const k = b.dataset.eper === 'vac' ? 'vac' : (BUS.ekTerm || (['1', '2', '3', '4', '5'].includes(String(busDow())) ? String(busDow()) : '1')); if (k !== K) go(k, slotFor(k)); });
+  el.querySelectorAll('[data-ekey]').forEach(b => b.onclick = () => { if (b.dataset.ekey !== K) go(b.dataset.ekey, slotFor(b.dataset.ekey)); });
+  el.querySelectorAll('[data-eslot]').forEach(b => b.onclick = () => { if (b.dataset.eslot !== T) go(K, b.dataset.eslot); });
+  el.querySelectorAll('[data-ecrs]').forEach(b => b.onclick = () => { if (b.dataset.ecrs !== E.id || !b.dataset.ecrs) go(K, T, b.dataset.ecrs); });
+  $('#beNewS').onclick = async () => { const t = $('#beNewT').value; if (!t) return toast('추가할 부의 출발 시간을 먼저 넣어 주세요'); const plan = busPlanAll();
+    if (!plan[K].some(e => e.t === t)){ plan[K].push({ t, routes: [] }); await busPlanSave(plan); toast(`${busKeyName(K)} ${hm12(t)} 부를 만들었어요`); } go(K, t); };
+  if ($('#beSlotT')) $('#beSlotT').onchange = async () => { const t = $('#beSlotT').value; if (!t || t === T) return; const plan = busPlanAll(), e = plan[K].find(x => x.t === T); if (!e) return;
+    if (plan[K].some(x => x.t === t)){ $('#beSlotT').value = T; return toast('그 시간에는 이미 다른 부가 있어요'); }
+    sync(); e.t = t; if (BUS.planAdd) BUS.planAdd.t = t; if (!E.id) E.slot = t; await busPlanSave(plan); BUS.et = t; toast(`${busKeyName(K)} 이 부의 출발을 ${hm12(t)}(으)로 바꿨어요 · 이 부 코스의 시간도 그만큼 밀려요`); busEditor(el); };
+  el.querySelectorAll('[data-pl]').forEach(sel => sel.onchange = async () => { const i = +sel.dataset.pl, st = E.stops[i], old = st.name || ''; let v = sel.value;
+    if (v === '__new'){ v = (prompt('새 장소 이름을 넣어 주세요 (예: 백성초 정문)') || '').trim(); if (!v){ sel.value = old; return; }
+      if (!busPlaces().includes(v)){ const places = [...busPlaces(), v]; BUS.cfg = { ...BUS.cfg, places }; try { await setDoc(doc(db, 'config', 'bus'), { places }, { merge: true }); } catch(e){ toast('장소 목록을 못 저장했어요: ' + (e.code || e.message)); } } }
+    sync(); const changed = old !== v; st.name = v; const ll = busPlaceLL(v, null);
+    if (ll && (changed || st.lat == null)){ st.lat = ll.lat; st.lng = ll.lng; } else if (!ll && changed){ st.lat = null; st.lng = null; BUS.placing = i; toast(`「${v}」 위치가 아직 없어요 — 오른쪽 지도를 눌러 정해 주세요 (한 번 정하면 다음부터는 자동이에요)`); }
+    busEditor(el); });
   el.querySelectorAll('[data-kd]').forEach(b => b.onclick = () => { sync(); busKidDays(E, b.dataset.kd, () => busEditor(el)); });
   if ($('#beCopy')) $('#beCopy').onclick = () => { sync(); BUS.edit = { ...JSON.parse(JSON.stringify(E)), id: '', pubKey: '', name: E.name + ' (복사)', stops: E.stops.map(s => ({ ...JSON.parse(JSON.stringify(s)), id: busId() })) };
     const map = {}; E.stops.forEach((s, i) => map[s.id] = BUS.edit.stops[i].id); BUS.map = null; busEditor(el); toast('복사했어요 — 아이·시간을 바꾸고 저장한 뒤 [운행 시간표]에서 회차에 넣어 주세요'); };
@@ -2875,18 +2922,27 @@ function busEditor(el){
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { sync(); if (E.stops.length <= 2) return toast('정류장은 최소 2개(출발·도착)예요'); E.stops.splice(+b.dataset.del, 1); BUS.placing = -1; busEditor(el); });
   el.querySelectorAll('[data-kids]').forEach(b => b.onclick = () => { sync(); const [i, k] = b.dataset.kids.split('|'); busKidPicker(E.stops[+i], k, () => busEditor(el)); });
   $('#beAdd').onclick = () => { sync(); E.stops.splice(E.stops.length - 1, 0, { id: busId(), name: '', time: '', lat: null, lng: null, on: [], off: [] }); BUS.placing = E.stops.length - 2; busEditor(el); };
-  $('#beHome').onclick = () => { sync(); const h = busHome(); E.stops.push({ id: busId(), name: '도장', time: '', lat: h.lat, lng: h.lng, on: [], off: [] }); busEditor(el); };
-  $('#beSave').onclick = async () => { sync(); if (!E.name.trim()) return toast('노선 이름을 넣어 주세요');
+  const saveCourse = async () => { sync(); if (!E.name.trim()) E.name = autoName || '코스';
+    if (E.stops.some(x => !(x.name || '').trim())){ toast('장소를 고르지 않은 줄이 있어요'); return false; }
     const used = new Set(E.stops.flatMap(s => [...(s.on || []), ...(s.off || [])])), kidDays = {}; Object.entries(E.kidDays || {}).forEach(([k, v]) => { if (used.has(k) && v && v.length) kidDays[k] = v; });
-    const data = { name: E.name.trim(), type: E.type, dir: E.dir, car: E.car.trim(), days: E.days || [], mode: busMode(E), slot: E.slot || '', radius: E.radius ? +E.radius : null, kidDays, stops: E.stops.map(s => ({ id: s.id, name: (s.name || '').trim(), time: s.time || '', times: s.times || {}, lat: s.lat ?? null, lng: s.lng ?? null, on: s.on || [], off: s.off || [] })), updatedAt: Date.now() };
+    const data = { name: E.name.trim(), type: E.type, dir: E.dir, car: (E.car || '').trim(), days: E.days || [], mode: busMode(E), slot: E.slot || '', radius: E.radius ? +E.radius : null, kidDays, stops: E.stops.map(s => ({ id: s.id, name: (s.name || '').trim(), time: s.time || '', times: s.times || {}, lat: s.lat ?? null, lng: s.lng ?? null, on: s.on || [], off: s.off || [] })), updatedAt: Date.now() };
     data.pubKey = E.pubKey || pubNewKey();
     const isNew = !E.id;
-    if (E.id) await setDoc(doc(db, 'routes', E.id), data); else { const d = await addDoc(collection(db, 'routes'), data); E.id = d.id; }
+    try { if (E.id) await setDoc(doc(db, 'routes', E.id), data); else { const d = await addDoc(collection(db, 'routes'), data); E.id = d.id; } }
+    catch(e){ toast('코스를 못 저장했어요: ' + (e.code || e.message)); return false; }
+    E.pubKey = data.pubKey; E.kidDays = kidDays;
+    const ix = BUS.routes.findIndex(r => r.id === E.id); if (ix >= 0) BUS.routes[ix] = { ...BUS.routes[ix], ...data, id: E.id }; else BUS.routes.push({ ...data, id: E.id });
     pubSend(data.pubKey, 'route', pubRoute(data));
     const pa = BUS.planAdd; BUS.planAdd = null;
-    if (isNew && pa){ const plan = busPlanAll(); const e = (plan[pa.k] || []).find(x => (x.t || '') === (pa.t || '')); if (e) e.routes.push(E.id); else (plan[pa.k] = plan[pa.k] || []).push({ t: pa.t || '', routes: [E.id] }); await busPlanSave(plan);
-      toast(`노선을 저장하고 ${busKeyName(pa.k)} ${pa.t ? hm12(pa.t) + ' ' : ''}회차에 넣었어요`); BUS.edit = null; BUS.map = null; BUS.view = 'plan'; render(); return; }
-    toast(isNew ? '노선을 저장했어요 — [운행 시간표]에서 회차에 넣어 주세요' : '노선을 저장했어요'); BUS.sel = E.id; BUS.edit = null; BUS.map = null; render(); };
+    if (isNew && pa){ const plan = busPlanAll(); const e = (plan[pa.k] || []).find(x => (x.t || '') === (pa.t || '')); if (e) e.routes.push(E.id); else (plan[pa.k] = plan[pa.k] || []).push({ t: pa.t || '', routes: [E.id] }); await busPlanSave(plan); }
+    BUS.sel = E.id; BUS.edit0 = JSON.stringify(E); return true; };
+  $('#beSave').onclick = async () => { const isNew = !E.id; if (!(await saveCourse())) return; toast(isNew ? `코스를 저장하고 ${busKeyName(K)}${T ? ' ' + hm12(T) : ''} 부에 넣었어요` : '코스를 저장했어요 (이 코스가 도는 모든 요일에 같이 바뀌어요)'); busEditor(el); };
+  // 같은 코스를 여러 요일 · 방학의 같은 시간 부에 넣기 (코스는 하나라서, 고치면 다 같이 바뀌어요)
+  const putIn = async (keys, label) => { if (!T) return toast('먼저 부를 골라 주세요'); if (!(await saveCourse())) return; const plan = busPlanAll(); let n = 0;
+    keys.forEach(k => { let e = plan[k].find(x => (x.t || '') === T); if (!e) plan[k].push(e = { t: T, routes: [] }); if (!e.routes.includes(E.id)){ e.routes.push(E.id); n++; } });
+    await busPlanSave(plan); toast(n ? `${label} ${hm12(T)} 부에 이 코스를 넣었어요` : `${label}에는 이미 들어 있어요`); busEditor(el); };
+  $('#beAll').onclick = () => putIn(['1', '2', '3', '4', '5'], '월~금');
+  $('#beVac').onclick = () => putIn(['vac'], '방학');
   if ($('#beDel')) $('#beDel').onclick = async () => { if (!confirm(`「${E.name}」 노선을 지울까요?`)) return; await deleteDoc(doc(db, 'routes', E.id)); if (busHasPlan()){ const plan = busPlanAll(); BUS_KEYS.forEach(k => plan[k].forEach(e => e.routes = e.routes.filter(x => x !== E.id))); await busPlanSave(plan); } BUS.edit = null; BUS.map = null; render(); };
   if ($('#beRev')) $('#beRev').onclick = () => { sync(); BUS.edit = { ...JSON.parse(JSON.stringify(E)), id: '', pubKey: '', name: E.name.replace('등원', '하원') + (E.name.includes('등원') ? '' : ' (거꾸로)'), dir: E.dir === 'in' ? 'out' : 'in',
     stops: E.stops.slice().reverse().map(s => ({ ...JSON.parse(JSON.stringify(s)), id: busId(), time: '', on: s.off || [], off: s.on || [] })) }; BUS.map = null; busEditor(el); toast('거꾸로 복사했어요 — 시간을 넣고 저장하세요'); };
