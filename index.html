@@ -2825,8 +2825,12 @@ const BUS_PLACES0 = ['도장', '시티프라디움', '서희스타힐스', '하�
 const busPlaces = () => { const a = Array.isArray(BUS.cfg.places) && BUS.cfg.places.length ? BUS.cfg.places : BUS_PLACES0; return [...new Set([...a, ...BUS_PLACES0.filter(x => !a.includes(x))])]; };
 // 장소 이름으로 위치 찾기: 도장은 설정 위치, 나머지는 전에 만든 코스에서 같은 이름 정류장의 위치를 가져와요
 function busPlaceLL(name, E){ if (!name) return null; if (name === '도장') return busHome();
-  for (const r of [E, ...BUS.routes]) for (const x of ((r && r.stops) || [])) if ((x.name || '').trim() === name && x.lat != null) return { lat: x.lat, lng: x.lng };
-  return null; }
+  const all = [E, ...BUS.routes].flatMap(r => (r && r.stops) || []).filter(x => x.lat != null && (x.name || '').trim());
+  const ex = all.find(x => x.name.trim() === name); if (ex) return { lat: ex.lat, lng: ex.lng };
+  // 이름이 조금 달라도(예: '시티프라디움 정문', '신동아') 전에 찍어 둔 위치를 찾아 써요
+  const nz = v => String(v || '').replace(/\s+/g, ''), keys = name.split(/[()（）]/).map(nz).filter(k => k.length >= 2);
+  const near = all.find(x => { const n = nz(x.name); return n !== '도장' && keys.some(k => n.includes(k) || (n.length >= 2 && k.includes(n))); });
+  return near ? { lat: near.lat, lng: near.lng } : null; }
 function busCtxFor(r){
   if (r){ const w = busWhere(r.id), now = busKeyNow(), x = w.find(a => a[0] === now) || w.find(a => a[0] !== 'vac') || w[0]; if (x) return { k: x[0], t: x[1][0] || '' }; }
   const now = busKeyNow(), k = BUS.ek && BUS_KEYS.includes(BUS.ek) ? BUS.ek : (now === 'vac' || ['1', '2', '3', '4', '5'].includes(now) ? now : '1'), e = busPlan(k).find(x => x.t);
@@ -2835,8 +2839,10 @@ function busCtxFor(r){
 function busEditOpen(r, ctx){
   const h = busHome(), c = ctx || (BUS.planAdd && !r ? BUS.planAdd : busCtxFor(r));
   BUS.ek = c.k; BUS.et = c.t || ''; if (c.k !== 'vac') BUS.ekTerm = c.k;
+  // 새 코스는 빈 칸이 아니라 실제로 매번 도는 코스(도장 → 장소 목록 순서대로 → 도장)로 미리 채워서 열어요. 위치는 전에 찍어 둔 것을 그대로 가져와요
+  const mk = (name, time) => { const ll = busPlaceLL(name, null) || {}; return { id: busId(), name, time: time || '', lat: ll.lat ?? null, lng: ll.lng ?? null, on: [], off: [] }; };
   BUS.edit = r ? JSON.parse(JSON.stringify(r)) : { id: '', name: '', type: 'car', dir: 'in', car: '1호차', days: [1, 2, 3, 4, 5], radius: '', stops: [
-    { id: busId(), name: '도장', time: c.t || '', lat: h.lat, lng: h.lng, on: [], off: [] }, { id: busId(), name: '도장', time: '', lat: h.lat, lng: h.lng, on: [], off: [] }] };
+    mk('도장', c.t), ...busPlaces().filter(n => n !== '도장').map(n => mk(n, '')), mk('도장', '')] };
   if (!r){ BUS.planAdd = { k: c.k, t: c.t || '' }; BUS.edit.slot = c.t || ''; } else BUS.planAdd = null;
   if (r){ const pd = busPlanDays(r.id); if (pd.length) BUS.edit.days = pd; }
   BUS.edit0 = JSON.stringify(BUS.edit);
