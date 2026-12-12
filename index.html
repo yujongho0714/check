@@ -274,6 +274,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
     <button data-t="unpaid">미납자 관리</button>
     <button data-t="edu">📺 인성교육</button>
     <button data-t="life">🌱 라이프 스킬</button>
+    <button data-t="care">성장 · 일지</button>
     <button data-t="msg">문자 문구 · 오늘 안내</button>
     <button data-t="char">🧸 캐릭터 넣기</button>
   </nav>
@@ -407,7 +408,7 @@ function onAuth(user){
     driveOpen(''); return;
   }
   unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); staffFix(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life']); }, err));
-  unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['today']); }, err));
+  unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['today']); careRedraw(); }, err));
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', Date.now() - 90 * 864e5), orderBy('at', 'desc'), limit(2500)), snap => { S.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['absent', 'chat']); updChatBadge(); }, () => {}));
@@ -460,7 +461,7 @@ function tabFromHash(){ const t = (location.hash || '').slice(1); const b = t &&
 addEventListener('hashchange', () => { if (tabFromHash() && !$('#app').classList.contains('hidden')) render(); });
 function rerender(tabs){ if (!tabs.includes(S.tab)) return; if (S.tab === 'chat') { drawChat(); return; } if (S.tab === 'fee' || S.tab === 'unpaid') { tuRefresh(); return; } if (!S.busyInput) render(); }
 function updChatBadge(){ const n = S.inbox.filter(x => x.dir !== 'out' && !x.handled).length; const b = document.querySelector('#tabs [data-t=chat]'); if (b) b.innerHTML = '💬 문자' + (n ? ` <span class="cbadge">${n}</span>` : ''); }
-function render(){ const p = $('#panel'); ({ today: rToday, chat: rChat, roster: rRoster, bulk: rBulk, month: rMonth, absent: rAbsent, msg: rMsg, call: rCall, char: rChar, fee: rFee, unpaid: rUnpaid, edu: rEdu, stats: rStats, bus: rBus, life: rLife })[S.tab](p); }
+function render(){ const p = $('#panel'); ({ today: rToday, chat: rChat, roster: rRoster, bulk: rBulk, month: rMonth, absent: rAbsent, msg: rMsg, call: rCall, char: rChar, fee: rFee, unpaid: rUnpaid, edu: rEdu, stats: rStats, bus: rBus, life: rLife, care: rCare })[S.tab](p); }
 // 글 쓰는 중에는 실시간 갱신으로 화면을 다시 그리지 않음
 document.addEventListener('focusin', e => { if (e.target.matches('#panel input[type=text], #panel textarea')) S.busyInput = true; });
 document.addEventListener('focusout', () => { S.busyInput = false; });
@@ -3152,6 +3153,235 @@ function lfSub(){ if (LF.sub === LF.month) return; LF.sub = LF.month; if (LF.uns
   LF.unsub = onSnapshot(doc(db, 'life', LF.month), d => { LF.docs[LF.month] = d.exists() ? d.data() : {}; if (S.tab !== 'life') return; const a = document.activeElement; if (a && a.closest && a.closest('#lfMis')) return; render(); }, e => toast('라이프 스킬을 못 읽었어요: ' + (e.code || e.message))); }
 const lfWeeks = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0).getDate() > 28 ? 5 : 4; };
 const lfWeekNow = () => Math.min(5, Math.ceil(new Date().getDate() / 7));
+/* ═════════════ 12/12 성장 · 일지 (오늘 할 일 · 성장 기록 · 관찰일지 · 콘텐츠 요청) ═════════════
+   · growth/{원생 id}  : 생일, 키 · 몸무게 기록, 지도자 평가
+   · notes/{자동}      : 관찰일지 (원생 · 날짜마다 한 건) — raw 메모, text 다듬은 글, polish 'want' 다듬기 요청
+   · contentReq/{자동} : 콘텐츠 요청 (생일 축하 영상 · 캐리커처 …) — status want → doing → done, url 결과 */
+const CARE = { view: 'home', sid: '', q: '', day: '', growth: {}, notes: [], reqs: [], ev: [], ab: [], subbed: false, evAt: 0, onlyWant: false };
+const CARE_EVAL = ['기본기', '발차기', '체력', '태도', '예절'];
+const CARE_KINDS = [
+  ['birthday', '생일 축하 영상', 'A short, warm birthday greeting video for a child who trains taekwondo. Bright dojang background, confetti, the child\'s name "{name}" on screen in Korean, cheerful but not noisy, 10 seconds, vertical 9:16.'],
+  ['caricature', '캐리커처', 'Turn the attached photo of a child into a cute, clean caricature illustration wearing a white taekwondo uniform with a {belt} belt. Keep the face recognizable, soft colors, plain light background, high detail, no text.'],
+  ['profile', '인생샷 (프로필 사진)', 'Using the attached training photo, make a polished profile picture of the child in a taekwondo uniform: studio lighting, sharp focus on the face, softly blurred dojang background, natural skin tone, keep the child exactly recognizable, no text.'],
+  ['reels', '포토 릴스', 'Make a 15-second vertical (9:16) highlight video from the attached training photos, in order. Gentle zoom on each photo, clean cuts on the beat, short Korean caption per photo (I will give them), dojang name at the end.'],
+  ['song', '도장 로고송', 'Write and produce a 20-second upbeat children\'s jingle in Korean for a taekwondo dojang named "용인대 정도 태권도 2관". Easy to sing along, bright, positive, ends with the dojang name.'],
+  ['design', '디자인 시안 (도복 · 티셔츠 · 배너)', 'Design mockup for a taekwondo dojang named "용인대 정도 태권도 2관": {memo}. Clean, modern, navy and white, show it as a realistic product photo, front view.'],
+];
+const careKind = k => (CARE_KINDS.find(x => x[0] === k) || ['', k, ''])[1];
+const careG = id => CARE.growth[id] || { body: [], evals: [], birth: '' };
+const careTyping = () => { const a = document.activeElement; return !!a && /TEXTAREA|INPUT|SELECT/.test(a.tagName) && !!a.closest('#panel'); };
+const careRedraw = () => { if (S.tab === 'care' && !careTyping()) render(); };
+function careSub(){
+  if (CARE.subbed) return; CARE.subbed = true;
+  const from = dayOf(Date.now() - 90 * 864e5);
+  unsubs.push(onSnapshot(collection(db, 'growth'), snap => { const m = {}; snap.docs.forEach(d => { m[d.id] = { body: [], evals: [], birth: '', ...d.data() }; }); CARE.growth = m; careRedraw(); }, e => toast('성장 기록을 못 읽었어요: ' + (e.code || e.message))));
+  unsubs.push(onSnapshot(query(collection(db, 'notes'), where('day', '>=', from)), snap => { CARE.notes = snap.docs.map(d => ({ id: d.id, ...d.data() })); careRedraw(); }, e => toast('관찰일지를 못 읽었어요: ' + (e.code || e.message))));
+  unsubs.push(onSnapshot(collection(db, 'contentReq'), snap => { CARE.reqs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.at || 0) - (a.at || 0)); careRedraw(); }, e => toast('콘텐츠 요청을 못 읽었어요: ' + (e.code || e.message))));
+  unsubs.push(() => { CARE.subbed = false; });
+}
+// 최근 3주 등원 기록 · 사유 결석 (연속 결석을 보려고 · 10분마다 다시 읽음)
+async function careLoadEv(){
+  if (Date.now() - CARE.evAt < 600000) return; CARE.evAt = Date.now();
+  const from = dayOf(Date.now() - 21 * 864e5);
+  try { const [e, a] = await Promise.all([getDocs(query(collection(db, 'events'), where('day', '>=', from))), getDocs(query(collection(db, 'absences'), where('day', '>=', from)))]);
+    CARE.ev = e.docs.map(d => d.data()); CARE.ab = a.docs.map(d => d.data()); careRedraw(); } catch(e){ CARE.evAt = 0; }
+}
+// 평일만 센 날짜 차이 (어제 = 1)
+function careGap(day){ if (!day) return 99; let n = 0; const d = new Date(day + 'T12:00:00'), t = new Date(today() + 'T12:00:00'); while (d < t){ d.setDate(d.getDate() + 1); const w = d.getDay(); if (w >= 1 && w <= 5 && d <= t) n++; } return n; }
+const careBirthIn = (b, days) => { const m = String(b || '').match(/(\d{1,2})-(\d{1,2})$/); if (!m) return -1; const t = new Date(today() + 'T12:00:00'); let d = new Date(t.getFullYear(), +m[1] - 1, +m[2], 12); if (d < t && dayOf(d.getTime()) !== today()) d = new Date(t.getFullYear() + 1, +m[1] - 1, +m[2], 12); const n = Math.round((d - t) / 864e5); return n <= days ? n : -1; };
+async function careSms(kids, tpl, title){
+  const { list, noPhone } = buildItems(tpl, kids, false);
+  if (!list.length) return toast('보낼 번호가 없어요'); if (!confirm(`${list.length}통을 보낼까요?${noPhone.length ? `\n(번호 없음 ${noPhone.length}명)` : ''}`)) return false;
+  const now = Date.now(); await addDoc(collection(db, 'bulk'), { title, createdMs: now, lastMs: now, status: 'PENDING', items: list, results: {} });
+  toast(`${list.length}통 보내기 시작 (문자 폰)`); return true;
+}
+function rCare(p){
+  careSub(); careLoadEv();
+  const V = [['home', '오늘 할 일'], ['grow', '성장 기록'], ['note', '관찰일지'], ['make', '콘텐츠 요청']];
+  const wantN = CARE.notes.filter(n => n.polish === 'want').length, reqN = CARE.reqs.filter(r => r.status !== 'done').length;
+  p.innerHTML = `<div class="row" style="margin-bottom:12px">${V.map(([k, t]) => `<button class="pill ${CARE.view === k ? 'on' : ''}" data-cv="${k}">${t}${k === 'note' && wantN ? ` <span class="muted">다듬기 ${wantN}</span>` : ''}${k === 'make' && reqN ? ` <span class="muted">대기 ${reqN}</span>` : ''}</button>`).join('')}</div><div id="careBody"></div>`;
+  p.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { CARE.view = b.dataset.cv; render(); });
+  ({ home: careHome, grow: careGrow, note: careNote, make: careMake })[CARE.view]($('#careBody'));
+}
+/* ── 오늘 할 일 ── */
+function careHome(el){
+  const kids = active(), ev = S.todayEv, ins = new Set(ev.filter(e => e.type === 'IN').map(e => e.studentId)), outs = new Set(ev.filter(e => e.type === 'OUT').map(e => e.studentId));
+  const abToday = new Set(CARE.ab.filter(a => a.day === today()).map(a => a.studentId));
+  const notYet = kids.filter(s => !ins.has(s.id)).sort(byName), noReason = notYet.filter(s => !abToday.has(s.id));
+  const here = kids.filter(s => ins.has(s.id) && !outs.has(s.id)).length, rate = kids.length ? Math.round(kids.filter(s => ins.has(s.id)).length / kids.length * 100) : 0;
+  const last = {}; CARE.ev.forEach(e => { if (e.type === 'IN' && (!last[e.studentId] || e.day > last[e.studentId])) last[e.studentId] = e.day; });
+  const abDays = {}; CARE.ab.forEach(a => { (abDays[a.studentId] = abDays[a.studentId] || []).push(a.day); });
+  const long = CARE.ev.length ? kids.map(s => ({ s, gap: ins.has(s.id) ? 0 : careGap(last[s.id]), last: last[s.id] || '' })).filter(x => x.gap >= 3).sort((a, b) => b.gap - a.gap) : [];
+  const notedToday = new Set(CARE.notes.filter(n => n.day === today() && (n.raw || n.text)).map(n => n.sid));
+  const noNote = kids.filter(s => ins.has(s.id) && !notedToday.has(s.id));
+  const births = kids.map(s => ({ s, n: careBirthIn(careG(s.id).birth, 7) })).filter(x => x.n >= 0).sort((a, b) => a.n - b.n);
+  const month = thisMonth(), noEval = kids.filter(s => !careG(s.id).evals.some(e => (e.d || '').slice(0, 7) === month));
+  const unsent = CARE.notes.filter(n => (n.text || n.raw) && !n.sentAt && n.day >= dayOf(Date.now() - 7 * 864e5)).length;
+  const item = (title, sub, n, act, label) => `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${title}</b><div class="muted">${sub}</div></div><b style="font-size:18px;min-width:44px;text-align:right">${n}</b>${act ? `<button class="btn small ghost" data-ca="${act}">${label}</button>` : ''}</div>`;
+  el.innerHTML = `
+    <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div class="card"><div class="muted">재원</div><div class="stat">${kids.length}명</div></div>
+      <div class="card"><div class="muted">오늘 등원</div><div class="stat" style="color:var(--in)">${kids.filter(s => ins.has(s.id)).length}명</div></div>
+      <div class="card"><div class="muted">지금 수련 중</div><div class="stat" style="color:var(--ok)">${here}명</div></div>
+      <div class="card"><div class="muted">아직 안 옴</div><div class="stat" style="color:var(--out)">${notYet.length}명</div></div>
+    </div>
+    <div class="card" style="margin-top:12px"><div class="row"><b>오늘 출석률 ${rate}%</b><div class="grow" style="height:10px;background:#eef1f5;border-radius:99px;overflow:hidden"><div style="height:100%;width:${rate}%;background:var(--blue)"></div></div></div></div>
+    <div class="grid2" style="margin-top:12px">
+      <div class="card"><h2>오늘 확인할 일</h2>
+        ${item('연락 없이 안 온 원생', '사유 결석으로 등록된 원생은 뺐어요', noReason.length, noReason.length ? 'miss' : '', '안부 문자')}
+        ${item('오늘 온 원생 중 일지 없음', '관찰일지에서 한 줄씩 적어요', noNote.length, 'note', '일지 쓰기')}
+        ${item('아직 안 보낸 일지', '최근 7일', unsent, unsent ? 'note' : '', '보러 가기')}
+        ${item(`${+month.slice(5)}월 지도자 평가 없음`, '성장 기록에서 원생마다 5개 항목', noEval.length, 'grow', '평가하기')}
+        ${item('다듬기 요청 · 콘텐츠 요청 대기', 'Claude가 PC에서 처리하는 것', `${wantN0()} · ${CARE.reqs.filter(r => r.status !== 'done').length}`, 'make', '요청 보기')}
+      </div>
+      <div class="card"><h2>사흘 넘게 안 온 원생 <span class="muted">${CARE.ev.length ? long.length + '명 · 평일 기준' : '읽는 중…'}</span></h2>
+        <div class="scroll" style="max-height:230px">${long.map(x => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><label class="row grow" style="gap:6px"><input type="checkbox" data-lg="${x.s.id}" ${(abDays[x.s.id] || []).some(d => d >= dayOf(Date.now() - 3 * 864e5)) ? '' : 'checked'}><b>${esc(x.s.name)}</b><span class="muted">${esc(gradeOf(x.s))}</span></label><span class="muted">${x.last ? `마지막 ${x.last.slice(5).replace('-', '/')}` : '3주 넘게 기록 없음'} · ${x.gap >= 15 ? '15일 넘음' : x.gap + '일째'}</span>${(abDays[x.s.id] || []).length ? '<span class="tag t-wait">사유 결석</span>' : ''}</div>`).join('') || '<p class="muted">없어요</p>'}</div>
+        ${long.length ? '<div class="row" style="margin-top:8px"><div class="grow"></div><button class="btn small ghost" id="careLong">체크한 원생에게 안부 문자</button></div>' : ''}
+        <h2 style="margin-top:16px">생일 <span class="muted">7일 안 · 생일은 성장 기록에 적어요</span></h2>
+        ${births.map(x => `<div class="row" style="padding:6px 0"><b>${esc(x.s.name)}</b><span class="muted">${esc(gradeOf(x.s))} · ${x.n === 0 ? '오늘' : x.n + '일 뒤'}</span><div class="grow"></div><button class="btn small ghost" data-bd="${x.s.id}">축하 영상 요청</button></div>`).join('') || '<p class="muted">가까운 생일이 없어요</p>'}
+      </div>
+    </div>`;
+  el.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => { const a = b.dataset.ca; if (a === 'miss') return careMissModal(noReason, '오늘 안 온 원생 안부 문자'); CARE.view = a; if (a === 'note') CARE.day = today(); render(); });
+  if ($('#careLong')) $('#careLong').onclick = () => { const ids = [...el.querySelectorAll('[data-lg]:checked')].map(c => c.dataset.lg); if (!ids.length) return toast('체크한 원생이 없어요'); careMissModal(kids.filter(s => ids.includes(s.id)), '며칠째 안 온 원생 안부 문자', true); };
+  el.querySelectorAll('[data-bd]').forEach(b => b.onclick = async () => { const s = S.students.find(x => x.id === b.dataset.bd); if (!s) return;
+    if (CARE.reqs.some(r => r.sid === s.id && r.kind === 'birthday' && r.at > Date.now() - 20 * 864e5)) return toast('이미 요청해 둔 생일 영상이 있어요');
+    await addDoc(collection(db, 'contentReq'), { sid: s.id, name: s.name, kind: 'birthday', memo: `생일 ${careG(s.id).birth}`, status: 'want', url: '', at: Date.now() }); toast(`${s.name} 생일 축하 영상을 요청했어요`); });
+}
+const wantN0 = () => CARE.notes.filter(n => n.polish === 'want').length;
+function careMissModal(kids, title, long){
+  const tpl0 = long ? `[${DOJANG_SHORT}] {호칭}, 안녕하세요. {이름} 어린이가 며칠째 도장에 못 와서 안부 여쭙니다. 아프거나 사정이 있으면 편하게 알려 주세요. 기다리고 있겠습니다.`
+    : `[${DOJANG_SHORT}] {호칭}, 안녕하세요. 오늘 {이름} 어린이가 아직 도장에 오지 않아 연락드립니다. 쉬는 날이면 답장으로 알려 주세요.`;
+  const r = modal(`<h2>${title}</h2><p class="muted" style="margin-top:0">체크한 원생의 보호자님께 보내요 (형제는 한 통으로). {호칭} {이름}을 넣을 수 있어요.</p>
+    <div class="kids" style="max-height:150px;margin-bottom:8px">${kids.map(s => `<label class="kid"><input type="checkbox" data-mk="${s.id}" checked> ${esc(s.name)} <span class="muted">${esc(gradeOf(s))}</span></label>`).join('')}</div>
+    <textarea id="cmT" style="min-height:120px">${esc(tpl0)}</textarea>
+    <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="cmC">취소</button><button class="btn" id="cmG">보내기</button></div>`);
+  r.querySelector('#cmC').onclick = closeModal;
+  r.querySelector('#cmG').onclick = async () => { const ids = [...r.querySelectorAll('[data-mk]:checked')].map(c => c.dataset.mk); const pick = kids.filter(s => ids.includes(s.id)); if (!pick.length) return toast('체크한 원생이 없어요');
+    if (await careSms(pick, r.querySelector('#cmT').value, `안부 문자 ${pick.length}명`)) closeModal(); };
+}
+/* ── 왼쪽 원생 목록 (성장 기록 · 관찰일지 같이 씀) ── */
+function careList(kids, mark){
+  return `<input type="text" id="careQ" placeholder="이름 · 초성" value="${esc(CARE.q)}" style="width:100%;margin-bottom:8px">
+    <div class="scroll" id="careKids" style="max-height:66vh">${kids.map(s => `<button class="broute ${CARE.sid === s.id ? 'on' : ''}" data-ck="${s.id}" style="width:100%;box-sizing:border-box;margin-bottom:6px"><div><b>${esc(s.name)}</b> <span class="muted">${esc(gradeOf(s))}</span></div><div class="muted">${mark(s)}</div></button>`).join('') || '<p class="muted">원생이 없어요</p>'}</div>`;
+}
+function careListBind(el){
+  const q = $('#careQ'); if (q) q.oninput = () => { CARE.q = q.value; clearTimeout(careListBind.t); careListBind.t = setTimeout(() => { const pos = q.selectionStart; render(); const n = $('#careQ'); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} } }, 350); };
+  el.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { CARE.sid = b.dataset.ck; render(); });
+}
+/* ── 성장 기록 ── */
+function careGrow(el){
+  const kids = active().filter(s => !CARE.q || nameMatch(s.name, CARE.q)).sort(byName);
+  if (!kids.some(s => s.id === CARE.sid)) CARE.sid = (kids[0] || {}).id || '';
+  const s = S.students.find(x => x.id === CARE.sid), g = s ? careG(s.id) : null, month = thisMonth();
+  const body = g ? [...(g.body || [])].sort((a, b) => b.d.localeCompare(a.d)) : [], evals = g ? [...(g.evals || [])].sort((a, b) => b.d.localeCompare(a.d)) : [], le = evals[0];
+  el.innerHTML = `<div style="display:grid;grid-template-columns:250px 1fr;gap:16px;align-items:start"><div>${careList(kids, k => { const x = careG(k.id); return `${normBelt(k.belt) || '띠 없음'}${(x.evals || []).some(e => (e.d || '').slice(0, 7) === month) ? ' · 이번 달 평가 함' : ''}`; })}</div>
+    <div>${!s ? '<p class="muted">왼쪽에서 원생을 골라 주세요</p>' : `
+      <div class="card"><div class="row"><h2 style="margin:0">${esc(s.name)}</h2><span class="muted">${esc(gradeOf(s))}</span>${beltHtml(s.belt)}<span class="muted">${s.jumpGrade ? '줄넘기 ' + esc(s.jumpGrade) : ''}</span><div class="grow"></div>
+        <span class="muted">생일</span><input type="date" id="cgBirth" value="${esc(g.birth || '')}"><button class="btn" id="cgRep">학부모 리포트 문자</button></div>
+        <div class="row" style="margin-top:12px;gap:24px"><div><div class="muted">최근 키</div><div class="stat">${body[0] && body[0].h ? body[0].h + '<span class="muted"> cm</span>' : '-'}</div></div><div><div class="muted">최근 몸무게</div><div class="stat">${body[0] && body[0].w ? body[0].w + '<span class="muted"> kg</span>' : '-'}</div></div>
+          <div><div class="muted">키 변화</div><div class="stat">${body.length > 1 && body[0].h && body[body.length - 1].h ? (body[0].h - body[body.length - 1].h >= 0 ? '+' : '') + (Math.round((body[0].h - body[body.length - 1].h) * 10) / 10) + '<span class="muted"> cm</span>' : '-'}</div></div></div></div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="card"><h2>키 · 몸무게</h2>
+          <div class="row"><input type="date" id="cgD" value="${today()}"><input type="number" id="cgH" placeholder="키 cm" step="0.1" style="width:90px"><input type="number" id="cgW" placeholder="몸무게 kg" step="0.1" style="width:110px"><button class="btn small" id="cgAdd">기록</button></div>
+          <table style="margin-top:8px"><tr><th>잰 날</th><th>키</th><th>몸무게</th><th></th></tr>${body.map(b => `<tr><td>${esc(b.d)}</td><td>${b.h ? b.h + ' cm' : '-'}</td><td>${b.w ? b.w + ' kg' : '-'}</td><td><button class="btn small ghost" data-bdel="${esc(b.d)}">지우기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">아직 기록이 없어요</td></tr>'}</table></div>
+        <div class="card"><h2>지도자 평가 <span class="muted">${le ? '최근 ' + esc(le.d) : '아직 없음'}</span></h2>
+          ${CARE_EVAL.map(k => { const v = le ? (le.s || {})[k] || 0 : 0; return `<div class="row" style="margin:6px 0"><span style="width:52px;font-weight:700">${k}</span><div class="grow" style="height:8px;background:#eef1f5;border-radius:99px;overflow:hidden"><div style="height:100%;width:${v * 20}%;background:var(--blue)"></div></div><b style="width:34px;text-align:right">${v || '-'}/5</b></div>`; }).join('')}
+          ${le && le.memo ? `<p class="muted" style="margin:6px 0">${esc(le.memo)}</p>` : ''}
+          <h3>새 평가</h3>
+          <div class="row"><input type="date" id="ceD" value="${today()}">${CARE_EVAL.map(k => `<label class="muted">${k} <select data-ce="${k}">${[5, 4, 3, 2, 1].map(n => `<option ${le && (le.s || {})[k] === n ? 'selected' : n === 4 && !le ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join('')}</div>
+          <div class="row" style="margin-top:8px"><input type="text" id="ceM" placeholder="한 줄 메모 (예: 옆차기 높이가 좋아졌어요)" class="grow"><button class="btn small" id="ceAdd">평가 저장</button></div>
+          ${evals.length > 1 ? `<details style="margin-top:10px"><summary class="muted">지난 평가 ${evals.length - 1}건</summary><table>${evals.slice(1).map(e => `<tr><td>${esc(e.d)}</td><td>${CARE_EVAL.map(k => `${k} ${(e.s || {})[k] || '-'}`).join(' · ')}</td><td class="muted">${esc(e.memo || '')}</td></tr>`).join('')}</table></details>` : ''}</div>
+      </div>`}</div></div>`;
+  careListBind(el); if (!s) return;
+  const ref = doc(db, 'growth', s.id), save = (patch, msg) => setDoc(ref, { name: s.name, ...patch, updatedAt: Date.now() }, { merge: true }).then(() => toast(msg)).catch(e => toast('못 저장했어요: ' + (e.code || e.message)));
+  $('#cgBirth').onchange = () => save({ birth: $('#cgBirth').value }, '생일을 저장했어요');
+  $('#cgAdd').onclick = () => { const d = $('#cgD').value, h = parseFloat($('#cgH').value) || 0, w = parseFloat($('#cgW').value) || 0; if (!d || (!h && !w)) return toast('날짜와 키 또는 몸무게를 넣어 주세요');
+    save({ body: [...(g.body || []).filter(b => b.d !== d), { d, h, w }] }, '기록했어요'); };
+  el.querySelectorAll('[data-bdel]').forEach(b => b.onclick = () => { if (confirm(`${b.dataset.bdel} 기록을 지울까요?`)) save({ body: (g.body || []).filter(x => x.d !== b.dataset.bdel) }, '지웠어요'); });
+  $('#ceAdd').onclick = () => { const d = $('#ceD').value; if (!d) return toast('날짜를 골라 주세요'); const sc = {}; el.querySelectorAll('[data-ce]').forEach(x => { sc[x.dataset.ce] = +x.value; });
+    save({ evals: [...(g.evals || []).filter(e => e.d !== d), { d, s: sc, memo: $('#ceM').value.trim() }] }, '평가를 저장했어요'); };
+  $('#cgRep').onclick = () => careReport(s, body, le);
+}
+function careReport(s, body, le){
+  const L = [`[${DOJANG_SHORT}] {호칭}, ${+thisMonth().slice(5)}월 {이름} 어린이 성장 기록을 전해 드립니다.`];
+  L.push(`· 띠: ${normBelt(s.belt) || '-'}${s.jumpGrade ? ` / 줄넘기: ${s.jumpGrade}` : ''}`);
+  if (body[0]) L.push(`· 키 ${body[0].h || '-'}cm, 몸무게 ${body[0].w || '-'}kg (${body[0].d.slice(5).replace('-', '/')} 측정)${body.length > 1 && body[0].h && body[1].h ? `, 지난번보다 키 ${(Math.round((body[0].h - body[1].h) * 10) / 10)}cm` : ''}`);
+  if (le) L.push(`· 지도자 평가(5점): ${CARE_EVAL.map(k => `${k} ${(le.s || {})[k] || '-'}`).join(', ')}${le.memo ? `\n· ${le.memo}` : ''}`);
+  const r = modal(`<h2>${esc(s.name)} 학부모 리포트 문자</h2><p class="muted" style="margin-top:0">고쳐서 보낼 수 있어요.</p><textarea id="crT" style="min-height:190px">${esc(L.join('\n'))}</textarea>
+    <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="crC">취소</button><button class="btn" id="crG">보내기</button></div>`);
+  r.querySelector('#crC').onclick = closeModal;
+  r.querySelector('#crG').onclick = async () => { if (await careSms([s], r.querySelector('#crT').value, `성장 리포트 · ${s.name}`)) closeModal(); };
+}
+/* ── 관찰일지 ── */
+function careNote(el){
+  if (!CARE.day) CARE.day = today();
+  const day = CARE.day, isToday = day === today(), ins = new Set(S.todayEv.filter(e => e.type === 'IN').map(e => e.studentId));
+  const noteOf = id => CARE.notes.find(n => n.sid === id && n.day === day);
+  let kids = active().filter(s => !CARE.q || nameMatch(s.name, CARE.q));
+  if (CARE.onlyWant) kids = kids.filter(s => CARE.notes.some(n => n.sid === s.id && n.polish === 'want'));
+  kids.sort((a, b) => (isToday ? (ins.has(b.id) ? 1 : 0) - (ins.has(a.id) ? 1 : 0) : 0) || byName(a, b));
+  if (!kids.some(s => s.id === CARE.sid)) CARE.sid = (kids[0] || {}).id || '';
+  const s = S.students.find(x => x.id === CARE.sid), n = s ? noteOf(s.id) : null;
+  const hist = s ? CARE.notes.filter(x => x.sid === s.id && x.day !== day && (x.text || x.raw)).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 8) : [];
+  const unsent = CARE.notes.filter(x => x.day === day && (x.text || x.raw) && !x.sentAt);
+  el.innerHTML = `<div class="row" style="margin-bottom:10px"><input type="date" id="cnDay" value="${day}"><label class="muted"><input type="checkbox" id="cnWant" ${CARE.onlyWant ? 'checked' : ''}> 다듬기 요청한 원생만</label><div class="grow"></div>
+      <span class="muted">${day.slice(5).replace('-', '/')} 일지 ${CARE.notes.filter(x => x.day === day && (x.text || x.raw)).length}건 · 안 보낸 것 ${unsent.length}건</span><button class="btn ghost" id="cnAll" ${unsent.length ? '' : 'disabled'}>안 보낸 일지 한꺼번에 보내기</button></div>
+    <div style="display:grid;grid-template-columns:250px 1fr;gap:16px;align-items:start"><div>${careList(kids, k => { const x = noteOf(k.id); return `${isToday ? (ins.has(k.id) ? '오늘 등원' : '아직 안 옴') + ' · ' : ''}${!x || !(x.raw || x.text) ? '일지 없음' : x.sentAt ? '보냄' : x.polish === 'want' ? '다듬기 요청' : '적음'}`; })}</div>
+    <div>${!s ? '<p class="muted">왼쪽에서 원생을 골라 주세요</p>' : `<div class="card">
+      <div class="row"><h2 style="margin:0">${esc(s.name)}</h2><span class="muted">${esc(gradeOf(s))} · ${day}</span>${n && n.sentAt ? '<span class="tag t-ok">보냄</span>' : ''}</div>
+      <h3>메모 <span class="muted">짧게 적어도 돼요 (예: 옆차기 높이 좋아짐, 줄넘기 2단 3개)</span></h3>
+      <textarea id="cnRaw" style="min-height:80px">${esc(n ? n.raw || '' : '')}</textarea>
+      <h3>학부모에게 보낼 글 <span class="muted">비워 두면 메모가 그대로 나가요 · 다듬기를 요청하면 Claude가 PC에서 채워 넣어요</span></h3>
+      <textarea id="cnText" style="min-height:110px">${esc(n ? n.text || '' : '')}</textarea>
+      <div class="row" style="margin-top:10px"><label><input type="checkbox" id="cnPol" ${n && n.polish === 'want' ? 'checked' : ''}> 다듬기 요청</label><button class="btn small ghost" id="cnCopy">제미나이에 넣을 글 복사</button><div class="grow"></div>
+        ${n ? '<button class="btn small ghost" id="cnDel">지우기</button>' : ''}<button class="btn ghost" id="cnSave">저장</button><button class="btn" id="cnSend">저장하고 학부모에게 보내기</button></div></div>
+      ${hist.length ? `<h3>지난 일지</h3>${hist.map(x => `<div class="card" style="margin-bottom:8px;padding:10px 12px"><div class="muted">${x.day}${x.sentAt ? ' · 보냄' : ''}</div><div style="white-space:pre-wrap">${esc(x.text || x.raw || '')}</div></div>`).join('')}` : ''}`}</div></div>`;
+  careListBind(el);
+  $('#cnDay').onchange = () => { CARE.day = $('#cnDay').value || today(); render(); };
+  $('#cnWant').onchange = () => { CARE.onlyWant = $('#cnWant').checked; render(); };
+  const msgOf = x => `[${DOJANG_SHORT}] {호칭}, ${+x.day.slice(5, 7)}월 ${+x.day.slice(8)}일 {이름} 어린이 수련 이야기입니다.\n${(x.text || x.raw || '').trim()}`;
+  $('#cnAll').onclick = async () => { if (!confirm(`${day} 일지 ${unsent.length}건을 각 보호자님께 보낼까요?`)) return; const items = [];
+    unsent.forEach(x => { const k = S.students.find(y => y.id === x.sid); if (k) items.push(...buildItems(msgOf(x), [k], false).list); });
+    if (!items.length) return toast('보낼 번호가 없어요'); const now = Date.now();
+    await addDoc(collection(db, 'bulk'), { title: `관찰일지 ${day.slice(5)} ${items.length}통`, createdMs: now, lastMs: now, status: 'PENDING', items, results: {} });
+    const b = writeBatch(db); unsent.forEach(x => b.set(doc(db, 'notes', x.id), { sentAt: now }, { merge: true })); await b.commit(); toast(`${items.length}통 보내기 시작 (문자 폰)`); };
+  if (!s) return;
+  const saveNote = async extra => { const raw = $('#cnRaw').value.trim(), text = $('#cnText').value.trim(); if (!raw && !text){ toast('메모를 적어 주세요'); return null; }
+    const data = { sid: s.id, name: s.name, day, raw, text, polish: $('#cnPol').checked ? 'want' : '', at: Date.now(), ...(extra || {}) };
+    try { if (n){ await setDoc(doc(db, 'notes', n.id), data, { merge: true }); return { ...n, ...data }; } const d = await addDoc(collection(db, 'notes'), data); return { id: d.id, ...data }; } catch(e){ toast('못 저장했어요: ' + (e.code || e.message)); return null; } };
+  $('#cnSave').onclick = async () => { if (await saveNote()) toast('저장했어요'); };
+  $('#cnSend').onclick = async () => { const x = await saveNote(); if (!x) return; if (await careSms([s], msgOf(x), `관찰일지 · ${s.name}`)) setDoc(doc(db, 'notes', x.id), { sentAt: Date.now(), polish: '' }, { merge: true }); };
+  if ($('#cnDel')) $('#cnDel').onclick = () => { if (confirm('이 일지를 지울까요?')) deleteDoc(doc(db, 'notes', n.id)).then(() => toast('지웠어요')); };
+  $('#cnCopy').onclick = () => { const raw = $('#cnRaw').value.trim(); if (!raw) return toast('메모를 먼저 적어 주세요');
+    const t = `아래는 태권도장 사범이 적은 짧은 수련 메모입니다. 학부모에게 문자로 보낼 3~4문장으로 다듬어 주세요. 없는 내용을 지어내지 말고, 과장 없이 따뜻하고 담백한 존댓말로, 이모지 없이 써 주세요.\n\n원생: ${s.name} (${gradeOf(s)}, ${normBelt(s.belt) || '띠 없음'})\n메모: ${raw}`;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('복사했어요 · 제미나이에 붙여 넣고, 나온 글을 「학부모에게 보낼 글」에 넣어 주세요')).catch(() => toast('복사를 못 했어요')); };
+}
+/* ── 콘텐츠 요청 ── */
+function careMake(el){
+  const kids = active().sort(byName), STT = { want: ['대기', 't-wait'], doing: ['만드는 중', 't-in'], done: ['완료', 't-ok'] };
+  el.innerHTML = `<div class="card"><h2>새 요청</h2><p class="muted" style="margin-top:0">여기에 쌓아 두면 Claude가 PC 크롬의 제미나이로 만들어서 결과를 붙여 둬요. 직접 만들 때는 「프롬프트 복사」를 쓰면 돼요.</p>
+      <div class="row"><select id="cmKid"><option value="">원생 (도장 전체 것이면 비워 둬요)</option>${kids.map(s => `<option value="${s.id}">${esc(s.name)} · ${esc(gradeOf(s))}</option>`).join('')}</select>
+        <select id="cmKind">${CARE_KINDS.map(k => `<option value="${k[0]}">${k[1]}</option>`).join('')}</select><input type="text" id="cmMemo" placeholder="바라는 점 (예: 품새 사진으로, 글씨는 빼고)" class="grow"><button class="btn" id="cmAdd">요청</button></div></div>
+    <h3>요청 목록 <span class="muted">${CARE.reqs.length}건</span></h3>
+    <div class="scroll" style="max-height:56vh"><table><tr><th>요청한 날</th><th>원생</th><th>종류</th><th>바라는 점</th><th>상태</th><th>결과 주소</th><th></th></tr>
+      ${CARE.reqs.map(r => { const st = STT[r.status] || STT.want; return `<tr><td>${dayOf(r.at || 0).slice(5).replace('-', '/')}</td><td><b>${esc(r.name || '도장')}</b></td><td>${esc(careKind(r.kind))}</td><td class="muted">${esc(r.memo || '')}</td><td><span class="tag ${st[1]}">${st[0]}</span></td>
+        <td><input type="text" data-ru="${r.id}" value="${esc(r.url || '')}" placeholder="만든 것의 주소" style="width:200px">${r.url ? ` <a href="${esc(r.url)}" target="_blank" rel="noopener">열기</a>` : ''}</td>
+        <td><button class="btn small ghost" data-rp="${r.id}">프롬프트 복사</button> ${r.status !== 'done' ? `<button class="btn small ghost" data-rd="${r.id}">완료</button>` : ''} ${r.url && r.sid ? `<button class="btn small" data-rs="${r.id}">학부모에게 보내기</button>` : ''} <button class="btn small ghost" data-rx="${r.id}">지우기</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">아직 요청이 없어요</td></tr>'}</table></div>`;
+  $('#cmAdd').onclick = async () => { const s = S.students.find(x => x.id === $('#cmKid').value), kind = $('#cmKind').value;
+    await addDoc(collection(db, 'contentReq'), { sid: s ? s.id : '', name: s ? s.name : '', kind, memo: $('#cmMemo').value.trim(), status: 'want', url: '', at: Date.now() }); toast('요청했어요'); };
+  const get = id => CARE.reqs.find(r => r.id === id);
+  el.querySelectorAll('[data-ru]').forEach(i => i.onchange = () => setDoc(doc(db, 'contentReq', i.dataset.ru), { url: i.value.trim(), ...(i.value.trim() ? { status: 'done', doneAt: Date.now() } : {}) }, { merge: true }).then(() => toast('저장했어요')));
+  el.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => setDoc(doc(db, 'contentReq', b.dataset.rd), { status: 'done', doneAt: Date.now() }, { merge: true }));
+  el.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => { if (confirm('이 요청을 지울까요?')) deleteDoc(doc(db, 'contentReq', b.dataset.rx)); });
+  el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => { const r = get(b.dataset.rp), k = CARE_KINDS.find(x => x[0] === r.kind), s = S.students.find(x => x.id === r.sid);
+    const t = (k ? k[2] : '').replace('{name}', r.name || '').replace('{belt}', s ? (normBelt(s.belt) || 'white') : 'white').replace('{memo}', r.memo || 'uniform, t-shirt and banner') + (r.memo && r.kind !== 'design' ? `\nExtra request: ${r.memo}` : '');
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('프롬프트를 복사했어요')).catch(() => toast('복사를 못 했어요')); });
+  el.querySelectorAll('[data-rs]').forEach(b => b.onclick = async () => { const r = get(b.dataset.rs), s = S.students.find(x => x.id === r.sid); if (!s) return toast('원생을 못 찾았어요');
+    const m = modal(`<h2>${esc(s.name)} · ${esc(careKind(r.kind))} 보내기</h2><textarea id="rsT" style="min-height:120px">${esc(`[${DOJANG_SHORT}] {호칭}, {이름} 어린이 ${careKind(r.kind)} 만들었습니다. 아래 주소에서 보실 수 있어요.\n${r.url}`)}</textarea>
+      <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="rsC">취소</button><button class="btn" id="rsG">보내기</button></div>`);
+    m.querySelector('#rsC').onclick = closeModal; m.querySelector('#rsG').onclick = async () => { if (await careSms([s], m.querySelector('#rsT').value, `${careKind(r.kind)} · ${s.name}`)){ setDoc(doc(db, 'contentReq', r.id), { sentAt: Date.now() }, { merge: true }); closeModal(); } }; });
+}
+
 function rLife(p){
   lfSub();
   const D = LF.docs[LF.month]; const m = LF.month;
