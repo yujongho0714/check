@@ -110,6 +110,26 @@ object PokeGift {
             Repo.db.collection("pokeRank").document("att-" + attToken(studentId)).set(f, com.google.firebase.firestore.SetOptions.merge())
         }
     }
+    /** 끝말 오락실 출석 보너스: 공개 칸(pokeRank/arc-출결번호)에 원생마다 계급 · 장착 보석 등급만 남겨요.
+     *  이름은 가운데를 가리고(홍*동), 전화번호 · 원생 문서 id 는 안 들어가요. 형제는 같은 번호 칸에 같이 들어가요. */
+    fun arcMark(s: Student) {
+        runCatching {
+            val no = s.attendNo.filter { it.isDigit() }
+            if (no.length < 4) return
+            val gr = if (s.gem.isBlank()) "" else Loot.rarityOf(s.gem).code
+            val one = hashMapOf<String, Any>("n" to maskName(s.name), "lv" to s.level, "gr" to gr, "st" to s.streak, "t" to System.currentTimeMillis())
+            val f = hashMapOf<String, Any>("s" to hashMapOf(attToken(s.id) to one))
+            Repo.db.collection("pokeRank").document("arc-$no").set(f, com.google.firebase.firestore.SetOptions.merge())
+        }
+    }
+    private fun maskName(n: String): String {
+        val t = n.trim()
+        return when {
+            t.length <= 1 -> t
+            t.length == 2 -> "${t.first()}*"
+            else -> "${t.first()}${"*".repeat(t.length - 2)}${t.last()}"
+        }
+    }
     /** 선물 코드 만들기 (본인 번호로 도장) */
     fun code(it: Item, num: String): String {
         val kind = if (it.kind == "M") 1L else 0L

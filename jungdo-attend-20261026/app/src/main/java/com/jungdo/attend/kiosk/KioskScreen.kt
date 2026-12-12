@@ -213,6 +213,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         group.forEach { if (!Repo.retryEligible(it, type)) Repo.addEvent(it, type, typedNo) }
         // 포켓몬 게임 출석 보상: 등원 · 하원을 누를 때마다 게임이 읽는 칸에 날짜만 남겨요 (실패해도 출결에는 영향 없음)
         group.forEach { com.jungdo.attend.data.PokeGift.attMark(it.id, type, it.streak) }
+        // 끝말 오락실 출석 보너스: 출결번호 칸에 계급 · 장착 보석 등급만 (이름 가운데 가림)
+        group.forEach { com.jungdo.attend.data.PokeGift.arcMark(it) }
         // 경험치: 등원 +10, 하원 +10 (하루 한 번씩) + 연속 출석 보너스
         val awards = group.map { runCatching { Repo.awardExp(it, type) }.getOrNull() }.filterNotNull()
         val names = group.joinToString(", ") { it.name }
