@@ -3437,7 +3437,7 @@ function lfPrint(m, D, kids){
     <div class="nm">이름 <span>${s ? esc(s.name) : ''}</span> <em>${s ? esc(gradeOf(s)) : ''}</em></div>
     <table><tr><th style="width:12%">주차</th><th>이번 주 미션</th><th style="width:30%">실천한 날 ✔</th><th style="width:14%">부모님 확인</th></tr>
       ${mis.map((x, i) => `<tr><td class="wk">${i + 1}주</td><td><b>${esc(x.title || '')}</b>${x.desc ? `<div class="ds">${esc(x.desc)}</div>` : ''}</td><td><div class="dd">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<span><i></i>${d}</span>`).join('')}</div></td><td></td></tr>`).join('')}</table>
-    <div class="msg"><b>부모님 한마디</b></div>
+    <div class="msgs"><div class="msg"><b>칭찬 한마디</b></div><div class="msg"><b>아이에게 바라는 점</b></div></div>
     <div class="ft">✔ 미션을 실천하고 체크·서명해서 도장에 가져오면, <b>정기 승급심사 총점</b>에 반영돼요 (미션 1개 ${D.points ?? 5}점)</div></section>`;
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
   const d = f.contentDocument; d.open(); d.write(`<!doctype html><html><head><meta charset="utf-8"><title>라이프 스킬 ${m}</title>
@@ -3451,7 +3451,7 @@ function lfPrint(m, D, kids){
     table{width:100%;border-collapse:collapse;font-size:14px}th{background:#eef2ff;color:#1e3a8a;font-weight:900;padding:8px;border:1.5px solid #1e3a8a}td{border:1.5px solid #1e3a8a;padding:10px 8px;vertical-align:middle;height:22mm}
     .wk{text-align:center;font-weight:900;font-size:17px;color:#1e3a8a}.ds{color:#4b5563;font-size:12.5px;margin-top:4px;line-height:1.45}
     .dd{display:grid;grid-template-columns:repeat(4,1fr);gap:5px 4px;font-size:12px}.dd span{display:flex;align-items:center;gap:3px}.dd i{width:13px;height:13px;border:1.5px solid #374151;border-radius:3px;display:inline-block}
-    .msg{margin-top:12px;border:1.5px dashed #9ca3af;border-radius:12px;height:30mm;padding:8px 12px;font-size:13px;color:#6b7280}
+    .msgs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.msg{border:1.5px dashed #9ca3af;border-radius:12px;height:42mm;padding:8px 12px;font-size:13px;color:#6b7280}.msg b{color:#1e3a8a}
     .ft{margin-top:auto;padding-top:10px;font-size:12.5px;color:#374151;text-align:center}</style></head><body>${kids.map(page).join('')}</body></html>`); d.close();
   setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch(e){ toast('인쇄 창을 못 열었어요'); } setTimeout(() => f.remove(), 60000); }, 900);
 }
