@@ -232,6 +232,15 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         giftAward = runCatching { Repo.claimGifts(fresh) }.getOrNull()
     }
 
+    // 12/14 줄넘기 급이 없는 아이: 출결번호를 누르면 급부터 고르게 (고르기 전엔 안 닫힘 · 닫으려면 관장님 비밀번호 0714)
+    var needJump by remember { mutableStateOf<Student?>(null) }
+    var jumpPin by remember { mutableStateOf(false) }
+    fun openKid(st: Student) {
+        val fresh = allStudents.firstOrNull { it.id == st.id } ?: st
+        if (!adjusting && !fresh.isStaff && fresh.jumpGrade.isBlank()) { needJump = fresh; return }
+        selected = st
+    }
+
     // 출결번호 확인: 한 명이면 바로 등원/하원 창, 형제(같은 번호)면 "누구예요?"에서 자기 이름 고르기
     fun submitNo(no: String): Boolean {
         val found = students.filter { it.matchesNo(no) }
@@ -242,7 +251,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         }
         return when {
             found.isEmpty() -> false
-            found.size == 1 -> { withSibs = emptySet(); selected = found.first(); claimGiftFor(found.first()); true }
+            found.size == 1 -> { withSibs = emptySet(); openKid(found.first()); claimGiftFor(found.first()); true }
             else -> { padChoices = found; true }
         }
     }
@@ -479,6 +488,49 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         else com.jungdo.attend.ui.MyRoomDialog(st) { roomId = null }
     }
 
+    // ── 줄넘기 급 먼저 입력 (12/14) ──
+    needJump?.let { st ->
+        Dialog(onDismissRequest = { }, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+            GamePanel {
+                run {
+                    Text("${st.name}, 줄넘기 급을 골라 주세요", fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(6.dp))
+                    Text("지금 따 놓은 급이에요. 모르면 선생님께 물어보세요.", fontSize = 17.sp, color = gameMuted(), textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(14.dp))
+                    (listOf("무급") + com.jungdo.attend.data.Belts.JUMP).chunked(4).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                            row.forEach { g ->
+                                GameButton(g, onClick = {
+                                    Repo.setJumpGrade(st.id, g)
+                                    needJump = null
+                                    selected = st.copy(jumpGrade = g)
+                                }, modifier = Modifier.width(150.dp).height(70.dp), fontSize = 24.sp, sound = null)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    GameTextButton("선생님 (닫기)", 18.sp) { jumpPin = true }
+                }
+            }
+        }
+        if (jumpPin) {
+            var pin by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { jumpPin = false },
+                title = { Text("관장님 비밀번호") },
+                text = {
+                    OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                },
+                confirmButton = { TextButton(onClick = {
+                    if (pin == "0714") { jumpPin = false; needJump = null; selected = st }
+                    else android.widget.Toast.makeText(ctx, "비밀번호가 달라요", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("닫기") } },
+                dismissButton = { TextButton(onClick = { jumpPin = false }) { Text("취소") } },
+            )
+        }
+    }
+
     // 같은 번호를 쓰는 형제 → 누구인지 고르기
     padChoices?.let { list ->
         LaunchedEffect(list) { delay(15_000); padChoices = null }
@@ -490,7 +542,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     list.forEach { st ->
                         GameButton(
                             st.name,
-                            onClick = { padChoices = null; withSibs = emptySet(); selected = st; claimGiftFor(st) },
+                            onClick = { padChoices = null; withSibs = emptySet(); openKid(st); claimGiftFor(st) },
                             modifier = Modifier.widthIn(min = 260.dp).height(84.dp).padding(vertical = 4.dp),
                             fontSize = 32.sp, sound = null,
                             leading = { RankImage(st.level, 52.dp) },
