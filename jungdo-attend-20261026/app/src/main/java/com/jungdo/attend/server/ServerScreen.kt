@@ -203,11 +203,13 @@ private fun StatusAndLog() {
     var recvOk by remember { mutableStateOf(granted(ctx, Manifest.permission.RECEIVE_SMS)) }
     var readOk by remember { mutableStateOf(granted(ctx, Manifest.permission.READ_SMS)) }
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
+    var rcsOk by remember { mutableStateOf(MsgNotiListener.enabled(ctx)) }
     val refresh = {
         callOk = callPermsOk(ctx)
         recvOk = granted(ctx, Manifest.permission.RECEIVE_SMS)
         readOk = granted(ctx, Manifest.permission.READ_SMS)
         overlayOk = Settings.canDrawOverlays(ctx)
+        rcsOk = MsgNotiListener.enabled(ctx)
         smsOk = granted(ctx, Manifest.permission.SEND_SMS)
         notiOk = Build.VERSION.SDK_INT < 33 || granted(ctx, Manifest.permission.POST_NOTIFICATIONS)
         batteryOk = batteryExempt(ctx)
@@ -264,6 +266,10 @@ private fun StatusAndLog() {
                     }
                     CheckRow("문자함 읽기 권한 (내 문자 내역 전체를 PC로 가져오기 · 보낸 문자 '전송됨' 표시)", readOk) {
                         permLauncher.launch(arrayOf(Manifest.permission.READ_SMS))
+                    }
+                    CheckRow("채팅+ 문자도 PC로 가져오기 (알림 접근 허용 · 연락처 읽기)", rcsOk && granted(ctx, Manifest.permission.READ_CONTACTS)) {
+                        if (!granted(ctx, Manifest.permission.READ_CONTACTS)) permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS))
+                        if (!rcsOk) runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                     CheckRow("알림 표시 권한", notiOk) {
                         if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))

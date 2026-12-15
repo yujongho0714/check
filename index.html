@@ -1384,6 +1384,39 @@ function rMonth(p){
 /* ─── 결석 · 받은 문자 ─── */
 const AB = { pre: '' };
 const KIND = { ABSENT: ['결석 문자', 't-wait'], SCHEDULE: ['시간·차량', 't-in'], OTHER: ['기타 문자', 't-gray'], UNKNOWN: ['등록 안 된 번호', 't-bad'] };
+/* 12/15: 학부모 문자에서 결석(병결·여행) 등록 — 아프다·감기·여행 같은 말이나 사진 문자면 버튼, 날짜는 문자에서 읽어 미리 채움 */
+const ABS_W = /아파|아프|아퍼|감기|독감|열이|열나|발열|고열|미열|기침|콧물|장염|구토|토해|토했|배탈|설사|병원|입원|수술|다쳐|다침|골절|깁스|코로나|수족구|폐렴|몸살|컨디션|결석|못\s*(가|갈|나가|보내)|쉬(어|겠|게|려|고)|빠질|빠져|여행|놀러|캠핑|해외|체험\s*학습|가족\s*행사|시골/;
+const ABS_PHOTO = /\(사진 · 파일 문자\)/;
+function absNthClass(d, n){ let x = d, c = isOff(x) ? 0 : 1; for (let i = 0; i < 60 && c < n; i++){ x = shiftDay(x, 1); if (!isOff(x)) c++; } return x; }
+function absRange(t, base){
+  const y = +base.slice(0, 4), bm = +base.slice(5, 7), bd = +base.slice(8);
+  const mk = (m, d) => { let yy = y; if (m < bm - 6) yy++; if (m > bm + 6) yy--; return `${yy}-${pad(m)}-${pad(d)}`; };
+  let m;
+  if ((m = t.match(/(\d{1,2})\s*[\/.월]\s*(\d{1,2})\s*일?\s*(?:~|∼|-|부터|에서)\s*(?:(\d{1,2})\s*[\/.월]\s*)?(\d{1,2})\s*일?/))) return [mk(+m[1], +m[2]), mk(m[3] ? +m[3] : +m[1], +m[4])];
+  if ((m = t.match(/(\d{1,2})\s*일\s*(?:~|∼|-|부터|에서)\s*(\d{1,2})\s*일/))){ const a = +m[1], b = +m[2], mm = a < bd - 15 ? bm + 1 : bm; return [mk(mm, a), mk(b < a ? mm + 1 : mm, b)]; }
+  if ((m = t.match(/(\d{1,2})\s*[\/월]\s*(\d{1,2})\s*일?/))){ const d = mk(+m[1], +m[2]); return [d, d]; }
+  if ((m = t.match(/(\d{1,2}|하루|이틀|사흘|나흘|닷새)\s*(?:일)?\s*(?:간|동안|정도)/))){ const n = { 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5 }[m[1]] || +m[1]; if (n >= 1 && n <= 20) return [base, absNthClass(base, n)]; }
+  if (/이번\s*주/.test(t)){ let x = base; for (let i = 0; i < 6 && new Date(x + 'T12:00:00').getDay() !== 5; i++) x = shiftDay(x, 1); return [base, x]; }
+  const tod = /오늘/.test(t), tom = /내일/.test(t), mo = /모레/.test(t);
+  if (mo) return [tod ? base : tom ? shiftDay(base, 1) : shiftDay(base, 2), shiftDay(base, 2)];
+  if (tom) return [tod ? base : shiftDay(base, 1), shiftDay(base, 1)];
+  return [base, base];
+}
+function absGuess(m){
+  const t = String(m.body || m.text || ''); const photo = ABS_PHOTO.test(t);
+  if (!ABS_W.test(t) && !photo) return null;
+  let kind = absKind({ reason: t }); if (kind === 'other' && photo) kind = 'sick';
+  const base = dayOf(m.at || Date.now()); let [from, to] = absRange(t, base); if (to < from) to = from;
+  const w = (t.match(/독감|감기|장염|수족구|코로나|폐렴|골절|입원|수술|기침|구토|몸살|발열|고열|열|병원|여행|체험\s*학습|캠핑|가족\s*행사|시골/) || [])[0];
+  const reason = w ? (w === '열' ? '발열' : w) : photo ? '사진 문자 (확인)' : ({ sick: '병결', trip: '여행', other: '부모님 연락' })[kind];
+  const ids = (m.studentIds && m.studentIds.length) ? m.studentIds : S.students.filter(s => s.status !== 'LEFT' && (s.phones || []).some(ph => Repo_norm(ph) === Repo_norm(m.from || ''))).map(s => s.id);
+  return { kind, from, to, reason, ids, src: m.id };
+}
+const Repo_norm = ph => String(ph || '').replace(/\D/g, '').replace(/^82/, '0');
+const absRangeTxt = g => g.from === g.to ? `${+g.from.slice(5, 7)}/${+g.from.slice(8)}` : `${+g.from.slice(5, 7)}/${+g.from.slice(8)}~${g.from.slice(5, 7) === g.to.slice(5, 7) ? '' : +g.to.slice(5, 7) + '/'}${+g.to.slice(8)}`;
+const absBtnLabel = g => `${g.kind === 'trip' ? '여행' : g.kind === 'sick' ? '병결' : '결석'} 등록하기 · ${absRangeTxt(g)}`;
+function absOpen(g){ AB.fill = g; const b = document.querySelector('#tabs [data-t="absent"]'); if (b) b.click(); }
+
 function rAbsent(p){
   if (MS.loaded !== MS.month) loadMonth();
   const ab = [...MS.ab].sort((a, b) => b.day.localeCompare(a.day));
@@ -1409,7 +1442,8 @@ function rAbsent(p){
         <div class="row"><span class="tag ${k[1]}">${k[0]}</span><b>${esc(m.names || prettyPhone(m.from || ''))}</b> <span class="muted">${esc(m.label || '')}</span><div class="grow"></div><span class="muted">${new Date(m.at || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
         <div style="margin:6px 0;white-space:pre-wrap">${esc(m.body)}</div>
         ${m.reply ? `<div class="muted">↪ 답장: ${esc(m.reply)}</div>` : ''}
-        <div class="row"><div class="grow"></div><button class="btn small ${m.handled ? 'ghost' : ''}" data-h="${m.id}" data-v="${m.handled ? 0 : 1}">${m.handled ? '처리 안 함으로' : '처리 완료'}</button></div></div>`; }).join('') || '<p class="muted">받은 문자가 없어요</p>'}
+        ${m.absReg ? `<div class="muted">✔ ${esc(m.absReg)}</div>` : ''}
+        <div class="row">${(() => { const g = absGuess(m); return g ? `<button class="btn small ${m.absReg ? 'ghost' : ''}" data-absg="${m.id}">${esc(absBtnLabel(g))}</button>` : ''; })()}<div class="grow"></div><button class="btn small ${m.handled ? 'ghost' : ''}" data-h="${m.id}" data-v="${m.handled ? 0 : 1}">${m.handled ? '처리 안 함으로' : '처리 완료'}</button></div></div>`; }).join('') || '<p class="muted">받은 문자가 없어요</p>'}
     </div></div>`;
   const picked = new Set(AB.pre ? [AB.pre] : []); AB.pre = '';
   const drawKids = () => { const q = $('#aq').value.trim(); const list = active().filter(s => picked.has(s.id) || (q && nameMatch(s.name, q))).sort(byName).slice(0, 80);
@@ -1419,10 +1453,16 @@ function rAbsent(p){
   const rangeDays = () => { let a = $('#ad').value, b = $('#ad2').value || a; if (!a) return []; if (b < a) b = a; const out = []; for (let d = a; d <= b && out.length < 120; d = shiftDay(d, 1)) if (!isOff(d)) out.push(d); return out; };
   const info = () => { const a = $('#ad').value, b = $('#ad2').value; const n = rangeDays().length; $('#adinfo').textContent = a && b && b > a ? `${a.slice(5)} ~ ${b.slice(5)} · 수업일 ${n}일 결석 처리 (주말·공휴일 빼고)` : '하루만 결석 처리 (여러 날이면 끝 날짜를 고르세요)'; };
   $('#ad').onchange = () => { if (!$('#ad2').value || $('#ad2').value < $('#ad').value) $('#ad2').value = $('#ad').value; info(); }; $('#ad2').onchange = info; info();
+  const applyFill = g => { picked.clear(); (g.ids || []).forEach(id => picked.add(id)); $('#ad').value = g.from; $('#ad2').value = g.to; $('#akind').value = g.kind; $('#ar').value = g.reason; AB.src = g.src || ''; drawKids(); info();
+    const c = $('#asave').closest('.card'); c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.style.outline = '3px solid #f59e0b'; setTimeout(() => { c.style.outline = ''; }, 2500);
+    toast(g.ids && g.ids.length ? '내용을 채웠어요. 확인하고 [결석 등록]을 누르세요' : '이 번호의 원생을 못 찾았어요. 아이를 골라 주세요'); };
+  if (AB.fill){ const g = AB.fill; AB.fill = null; setTimeout(() => applyFill(g), 30); }
+  p.querySelectorAll('[data-absg]').forEach(b => b.onclick = () => { const m = S.inbox.find(x => x.id === b.dataset.absg); const g = m && absGuess(m); if (g) applyFill(g); });
   $('#akids').onclick = e => { const b = e.target.closest('[data-ak]'); if (!b) return; const id = b.dataset.ak; picked.has(id) ? picked.delete(id) : picked.add(id); drawKids(); };
   $('#asave').onclick = async () => { const days = rangeDays(); const kind = $('#akind').value; const reason = $('#ar').value.trim() || ({ sick: '병결', trip: '여행', other: '부모님 연락' })[kind]; if (!picked.size || !days.length) return toast('아이와 날짜(수업일)를 고르세요');
     const b = writeBatch(db); [...picked].forEach(id => { const s = S.students.find(x => x.id === id); days.forEach(day => b.set(doc(db, 'absences', `${day}_${id}`), { day, studentId: id, name: s.name, reason, kind, createdAt: serverTimestamp() })); });
-    await b.commit(); CS.loadedDay = ''; toast(`${picked.size}명 · ${days.length}일 결석 등록했어요`); picked.clear(); $('#ar').value = ''; drawKids(); };
+    if (AB.src){ const k = ({ sick: '병결', trip: '여행', other: '결석' })[kind]; b.set(doc(db, 'inbox', AB.src), { handled: true, absReg: `${k} 등록 ${days.length}일 (${dayRanges(days)})` }, { merge: true }); AB.src = ''; }
+    await b.commit(); CS.loadedDay = ''; toast(`${picked.size}명 · ${days.length}일 결석 등록했어요${kind !== 'other' ? ` · 수련비 ${won(days.length * tuCfg().perDay)}원 차감 대상` : ''}`); picked.clear(); $('#ar').value = ''; drawKids(); };
   p.querySelectorAll('[data-ad]').forEach(b => b.onclick = () => deleteDoc(doc(db, 'absences', b.dataset.ad)));
   p.querySelectorAll('[data-h]').forEach(b => b.onclick = () => setDoc(doc(db, 'inbox', b.dataset.h), { handled: b.dataset.v === '1' }, { merge: true }));
 }
@@ -1553,12 +1593,12 @@ function drawRoom(){
     const st = x.me ? (x.st === 'ok' ? '' : x.st === 'fail' ? `<span class="cfail" title="${esc(x.err || '')}">실패</span>` : `<span class="cwait">보내는 중</span>`) : '';
     return sep + (x.me
       ? `<div class="cmsg me"><div class="cmeta">${st}<span>${hm(x.at)}</span></div><div class="cb me ${x.attend ? 'att' : ''}">${x.attend ? '<div class="ctag">등·하원 알림</div>' : x.title && !x.title.startsWith('💬') && !x.title.startsWith('PC 문자') ? `<div class="ctag">${esc(x.title)}</div>` : ''}${esc(x.text)}</div></div>`
-      : `<div class="cmsg"><div class="cav sm">${esc(t.name[0])}</div><div><div class="cwho">${esc(t.name)}</div><div class="row" style="align-items:flex-end;gap:6px;flex-wrap:nowrap"><div class="cb">${esc(x.text)}</div><div class="cmeta"><span>${hm(x.at)}</span>${x.unread ? '<span class="cun">●</span>' : ''}</div></div></div></div>`);
+      : `<div class="cmsg"><div class="cav sm">${esc(t.name[0])}</div><div><div class="cwho">${esc(t.name)}</div><div class="row" style="align-items:flex-end;gap:6px;flex-wrap:nowrap"><div class="cb">${esc(x.text)}</div><div class="cmeta"><span>${hm(x.at)}</span>${x.unread ? '<span class="cun">●</span>' : ''}</div></div>${(() => { const m = S.inbox.find(i => i.id === x.id); const g = m && absGuess(m); return g ? `<button class="btn small ${m.absReg ? 'ghost' : ''}" data-absg="${x.id}" style="margin-top:4px">${m.absReg ? '✔ ' + esc(m.absReg) : esc(absBtnLabel(g))}</button>` : ''; })()}</div></div>`);
   }).join('');
   const unreadIds = list.filter(x => x.unread).map(x => x.id);
   const headHtml = `<div class="grow"><b style="font-size:16px">${esc(t.name)}</b><div class="muted">${esc(t.sub)}</div></div>
       ${unreadIds.length ? `<button class="btn small ghost" id="cread">받은 문자 ${unreadIds.length}개 처리 완료</button>` : ''}<button class="btn small ghost" id="cleave">나가기</button>`;
-  const bindRead = () => { $('#cleave').onclick = () => leaveRoom(p, t.name); const rd = $('#cread'); if (rd) rd.onclick = async () => { const b = writeBatch(db); unreadIds.forEach(id => b.set(doc(db, 'inbox', id), { handled: true }, { merge: true })); await b.commit(); toast('처리 완료로 표시했어요'); }; };
+  const bindRead = () => { room.querySelectorAll('[data-absg]').forEach(bt => bt.onclick = () => { const m = S.inbox.find(i => i.id === bt.dataset.absg); const g = m && absGuess(m); if (g) absOpen(g); }); $('#cleave').onclick = () => leaveRoom(p, t.name); const rd = $('#cread'); if (rd) rd.onclick = async () => { const b = writeBatch(db); unreadIds.forEach(id => b.set(doc(db, 'inbox', id), { handled: true }, { merge: true })); await b.commit(); toast('처리 완료로 표시했어요'); }; };
   if (room.dataset.p === p && $('#ctext')){
     // 같은 대화: 입력 칸은 그대로 두고 말풍선만 새로
     $('#croomHead').innerHTML = headHtml; const body = $('#cbody'); const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
