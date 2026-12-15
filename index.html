@@ -2004,6 +2004,32 @@ async function tuSave(m, id, patch){
 }
 const keepScroll = (p, fn) => { const sc = p.querySelector('.scroll'); const t = sc ? sc.scrollTop : 0, l = sc ? sc.scrollLeft : 0; fn(); const sc2 = p.querySelector('.scroll'); if (sc2){ sc2.scrollTop = t; sc2.scrollLeft = l; } };
 
+/* 12/15 원생 명단에는 있는데 수련비 명단에 없는 아이 — 몇 월부터 빠졌는지 · 왜 빠졌는지 */
+function tuMissing(m){
+  const months = tuMonths().filter(x => x <= m);
+  return S.students.filter(s => s.status === 'ACTIVE' && !isStaff(s) && !tuShown(s, m)).map(s => {
+    let from = m; for (let i = months.indexOf(m) - 1; i >= 0; i--){ const pm = months[i]; if (s.joinedMonth && pm < s.joinedMonth) break; if (tuShown(s, pm)) break; from = pm; }
+    const r = tuRow(from, s.id), D = TU.docs[from];
+    const why = r.removed ? `${+from.slice(5)}월에 [빼기]로 뺌` : (D && D.listed) ? `${+from.slice(5)}월 수련비 엑셀 명단에 없었음` : s.joinedMonth && s.joinedMonth > m ? `입관 달이 ${s.joinedMonth}` : '';
+    return { s, from, why };
+  }).sort((a, b) => a.from.localeCompare(b.from) || byName(a.s, b.s));
+}
+function tuAddModal(s, defFrom, m){
+  const months = tuMonths().filter(x => x <= (m > thisMonth() ? m : thisMonth()));
+  const opts = months.slice().reverse().map(x => `<option value="${x}" ${x === defFrom ? 'selected' : ''}>${x.slice(2, 4)}년 ${+x.slice(5)}월부터</option>`).join('');
+  const r = modal(`<h2>${esc(s.name)} 수련비 명단에 넣기</h2>
+    <p class="muted" style="margin-top:0">고른 달부터 ${+m.slice(5)}월까지 수련비 명단에 넣어요. 그 뒤 달은 재원생이면 자동으로 들어가요. 넣은 달은 미납 계산에도 들어가요.</p>
+    <div class="row" style="margin:10px 0"><select id="taF">${opts}</select><span class="muted" id="taN"></span></div>
+    <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn ghost" id="taC">취소</button><button class="btn" id="taGo">넣기</button></div>`);
+  const span = () => { const f = r.querySelector('#taF').value; const end = m > thisMonth() ? m : thisMonth(); const l = []; for (let x = f; x <= end; x = monthAdd(x, 1)) l.push(x); return l; };
+  const upd = () => { const l = span(); r.querySelector('#taN').textContent = `${l.length}개 달 (${l.map(x => +x.slice(5) + '월').join(', ')})`; };
+  upd(); r.querySelector('#taF').onchange = upd;
+  r.querySelector('#taC').onclick = closeModal;
+  r.querySelector('#taGo').onclick = async () => { const l = span();
+    try { for (const x of l) await setDoc(doc(db, 'tuition', x), { rows: { [s.id]: { added: true, removed: deleteField(), skip: deleteField() } } }, { merge: true });
+      closeModal(); toast(`${s.name}을(를) ${+l[0].slice(5)}월부터 수련비 명단에 넣었어요`); } catch(e){ toast('저장 못 했어요: ' + (e.code || e.message)); } };
+}
+
 /* ─── 💰 수련비 시트 ─── */
 function rFee(p){
   tuStart();
@@ -2038,6 +2064,9 @@ function rFee(p){
       <div class="card" style="cursor:pointer" id="tuGoUnpaid"><div class="muted">미납</div><div class="stat" style="color:var(--bad)">${unpaidN}<small style="font-size:14px">명</small></div><div class="muted">${won(left)}원 남음 · 미납자 관리 ›</div></div>
       <div class="card"><div class="muted">결석 차감 (1일 ${won(cfg.perDay)}원)</div><div class="stat" style="color:var(--warn)">${all.filter(x => x.ded || x.carryIn).length}<small style="font-size:14px">명</small></div><div class="muted">병결 ${cfg.sickMax}일 · 여행 ${cfg.tripMax}일까지${all.filter(x => x.nded).length ? ` · 비고 차감 대상 ${all.filter(x => x.nded).length}명` : ''}</div></div>
     </div>
+    ${(() => { const M = tuMissing(m); return M.length ? `<div class="card" style="background:#fff7ed;border-color:#fed7aa;margin-bottom:12px"><b>원생 명단에는 있는데 ${+m.slice(5)}월 수련비 명단에 없는 아이 ${M.length}명</b>
+      <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px">${M.map(x => `<div class="row" style="gap:6px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px"><b>${esc(x.s.name)}</b><span class="muted" style="font-size:12px">${x.from === m ? `${+m.slice(5)}월에 없음` : `${x.from.slice(2, 4)}년 ${+x.from.slice(5)}월부터 없음`}${x.why ? ' · ' + esc(x.why) : ''}</span><div class="grow"></div><button class="btn small" data-miss="${x.s.id}" data-mf="${x.from}">넣기</button></div>`).join('')}</div>
+      <div class="muted" style="margin-top:6px">휴관 · 퇴관이 아닌데 빠졌다면 [넣기]에서 몇 월부터 넣을지 골라요. 정말 안 다니는 아이면 원생 정보에서 휴관 · 퇴관으로 바꿔 주세요.</div></div>` : ''; })()}
     <div class="row" style="margin-bottom:10px">
       <input type="text" id="tuQ" placeholder="이름·초성 찾기" value="${esc(TU.q)}" style="width:180px">
       ${F.map(([k, t]) => `<button class="pill ${TU.f === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('')}
@@ -2093,16 +2122,17 @@ function rFee(p){
     if (!confirm(`${k ? k.name : ''}을(를) ${+m.slice(5)}월 수련비 명단에서 뺄까요?\n(이 달만 빠져요 · 다른 달과 원생 정보는 그대로예요)`)) return; tuSave(m, id, { removed: true, added: '' }); toast('뺐어요 · [+ 이 달에 원생 넣기]로 다시 넣을 수 있어요'); });
   p.querySelectorAll('#tuBody tr[data-id] td:nth-child(2)').forEach(td => { td.style.cursor = 'pointer'; td.title = (td.title ? td.title + ' · ' : '') + '눌러서 원생 정보 고치기'; td.onclick = () => { const k = S.students.find(x => x.id === td.closest('tr').dataset.id); if (k) editStudent(k); }; });
   $('#tuAdd').onclick = () => { const shown = new Set(all.map(x => x.s.id)); const cand = S.students.filter(k => !shown.has(k.id) && !isStaff(k)).sort(byName);
-    const r2 = modal(`<h2>${+m.slice(5)}월 수련비 명단에 넣기</h2><p class="muted" style="margin-top:0">이 달 명단에 없는 원생이에요 (휴관 · 퇴관 · 뺀 아이 포함). 누르면 이 달에만 들어가요.</p>
+    const r2 = modal(`<h2>${+m.slice(5)}월 수련비 명단에 넣기</h2><p class="muted" style="margin-top:0">이 달 명단에 없는 원생이에요 (휴관 · 퇴관 · 뺀 아이 포함). 누르면 몇 월부터 넣을지 골라요.</p>
       <input type="text" id="taQ" placeholder="이름·초성 찾기" style="width:100%;margin-bottom:8px"><div class="kids" id="taL" style="max-height:50vh"></div>
       <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn ghost" id="taC">닫기</button></div>`);
     const draw = () => { const q = r2.querySelector('#taQ').value.trim(); r2.querySelector('#taL').innerHTML = cand.filter(k => !q || nameMatch(k.name, q)).map(k => `<button class="kid" data-k="${k.id}">${esc(k.name)} <span class="muted">${esc(gradeOf(k))}${k.status === 'LEAVE' ? ' · 휴관' : k.status === 'LEFT' ? ' · 퇴관' : ''}</span></button>`).join('') || '<p class="muted">넣을 수 있는 원생이 없어요</p>'; };
     draw(); const qi2 = r2.querySelector('#taQ'); qi2.addEventListener('input', e => { if (!e.isComposing) draw(); }); qi2.addEventListener('compositionend', draw);
-    r2.querySelector('#taL').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = S.students.find(x => x.id === b.dataset.k); tuSave(m, b.dataset.k, { added: true, removed: '', skip: '' }); toast(`${k.name}을(를) ${+m.slice(5)}월 명단에 넣었어요`); b.remove(); };
+    r2.querySelector('#taL').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = S.students.find(x => x.id === b.dataset.k); closeModal(); tuAddModal(k, m, m); };
     r2.querySelector('#taC').onclick = closeModal; };
   $('#tuX1').onclick = () => { exportBook([tuSheet(m, C)], `tuition_${m}.xlsx`); };
   $('#tuXA').onclick = () => { exportBook([...months.filter(x => x <= thisMonth() || TU.docs[x]).reverse().map(x => tuSheet(x, C)), unpaidSheet(tuUnpaid(C, true))], `tuition_all_${today().replace(/-/g, '')}.xlsx`); };
   $('#tuImp').onclick = () => tuImportXlsx(m);
+  p.querySelectorAll('[data-miss]').forEach(b => b.onclick = () => { const k = S.students.find(x => x.id === b.dataset.miss); if (k) tuAddModal(k, b.dataset.mf, m); });
   $('#tuReg').onclick = feeRegModal; $('#tuBook').onclick = tuBookXlsx; $('#tuRp').onclick = replyImport;
   $('#tuOld').onclick = tuImportOld;
   $('#tuCfg').onclick = tuCfgModal;
