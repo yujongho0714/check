@@ -1947,7 +1947,7 @@ function tuCalc(){
   const fams = familyGroups(S.students.filter(s => s.status !== 'LEFT')), sibSet = new Set(fams.flatMap(g => g.map(k => k.id)));
   const cover = new Map(), feeOf = (s, m) => { const r = tuRow(m, s.id); return (r.fee != null && r.fee !== '') ? +r.fee : (s.fee || feeRule(s, sibSet.has(s.id))); };
   fams.forEach(g => months.forEach(m => {
-    const payer = g.find(s => { const r = tuRow(m, s.id); return r.paid && r.amount != null && r.amount !== '' && +r.amount >= feeOf(s, m) * 1.5; });
+    const payer = g.find(s => tuRow(m, s.id).paid);   // 12/15 형제 중 한 명이라도 납부면 형제 모두 납부
     if (payer) g.forEach(s => { if (s !== payer && !tuRow(m, s.id).paid) cover.set(s.id + '|' + m, payer.name); });
   }));
   const out = new Map();
@@ -2348,10 +2348,15 @@ function replyMatch(items){
       const x = s && C.get(s.id + '|' + m), mine = !!(x && x.paid);
       let amount = null;
       if (act === 'pay'){ if (rd.amount != null && months.length === 1) amount = merged && !first ? 0 : rd.amount; else if (x) amount = x.due || x.fee; }
-      out.push({ ...it, ym: m, s, x, act, amount, date: rd.date, why: rd.text + (merged && rd.amount && !first ? ' (형제 합산)' : ''), mine,
+      out.push({ ...it, ym: m, s, x, act, amount, date: rd.date, why: rd.text + (merged && rd.amount && !first ? ' (형제 합산)' : ''), mine, raw0: rd.act,
         mineTxt: mine ? `${x.r.paid ? (+x.r.paid.slice(5, 7)) + '/' + (+x.r.paid.slice(8)) : ''} 납부 ${won(x.amount ?? x.fee)}원${x.coveredBy ? ' (형제 합산)' : ''}` : '' });
     });
   });
+  // 12/15 형제 중 한 명이라도 납부면 그 달 형제 모두 납부 (금액은 각자 낼 금액, 숫자 회신이면 형제 몫은 0)
+  const fams = familyGroups(S.students.filter(s => s.status !== 'LEFT')), famOf = new Map(); fams.forEach((g, i) => g.forEach(k => famOf.set(k.id, i)));
+  out.forEach(l => { if (!l.s || l.act === 'pay' || l.mine || !famOf.has(l.s.id)) return;
+    const payer = out.find(o => o !== l && o.ym === l.ym && o.s && o.act === 'pay' && famOf.get(o.s.id) === famOf.get(l.s.id));
+    if (payer){ l.act = 'pay'; l.amount = typeof payer.raw === 'number' ? 0 : (l.x ? (l.x.due || l.x.fee) : null); l.date = l.date || payer.date; l.why = `${l.why || ''} → 형제(${payer.s.name}) 납부`.trim(); } });
   return out;
 }
 function replyImport(){
