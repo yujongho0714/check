@@ -119,6 +119,7 @@ class SmsService : Service() {
     private lateinit var classTimes: ClassTimes
     @Volatile private var students: List<Student> = emptyList()
     private var studentsReg: ListenerRegistration? = null
+    private var pullReg: ListenerRegistration? = null
     private var inCall = false
 
     // 단체 문자: 출석 문자(등원·하원)가 우선, 단체 문자는 그 사이사이에 한 통씩
@@ -204,6 +205,34 @@ class SmsService : Service() {
             contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, obs)
             runCatching { contentResolver.registerContentObserver(android.net.Uri.parse("content://mms-sms/"), true, obs) }   // 긴 문자 · 사진 문자(MMS)도
             smsObserver = obs
+        }
+        // 12/15 PC [지난 문자 가져오기]: config/smsPull = { month: 'YYYY-MM,YYYY-MM', reqAt } → 그 달 받은 문자를 다시 훑어 없는 것만 올려요
+        pullReg = Repo.db.collection("config").document("smsPull").addSnapshotListener { d, _ ->
+            val month = d?.getString("month") ?: return@addSnapshotListener
+            val reqAt = d.getLong("reqAt") ?: 0L
+            val sp = getSharedPreferences("smssync", MODE_PRIVATE)
+            if (reqAt <= sp.getLong("pullDone", 0L) || d.getString("status") == "끝") return@addSnapshotListener
+            sp.edit().putLong("pullDone", reqAt).apply()
+            scope.launch {
+                val ref = Repo.db.collection("config").document("smsPull")
+                val merge = com.google.firebase.firestore.SetOptions.merge()
+                try {
+                    val months = month.split(',').map { it.trim() }.filter { Regex("^\\d{4}-\\d{2}$").matches(it) }
+                    var total = 0
+                    for (m in months) {
+                        val (y, mo) = m.split('-').map { it.toInt() }
+                        val cal = java.util.Calendar.getInstance(); cal.clear(); cal.set(y, mo - 1, 1, 0, 0, 0)
+                        val from = cal.timeInMillis - 1; cal.add(java.util.Calendar.MONTH, 1); val to = cal.timeInMillis
+                        ref.set(mapOf("status" to "가져오는 중", "now" to m), merge)
+                        var guard = 0
+                        var w = 0; while (SmsSync.isBusy() && w++ < 240) delay(500)   // 평소 동기화가 도는 중이면 끝날 때까지
+                        while (guard++ < 10) { val n = SmsSync.run(this@SmsService, students, from, to); total += maxOf(0, n); if (n < 2900) break }
+                    }
+                    ref.set(mapOf("status" to "끝", "n" to total, "err" to "", "doneAt" to System.currentTimeMillis()), merge)
+                } catch (e: Exception) {
+                    ref.set(mapOf("status" to "끝", "err" to (e.message ?: "실패"), "doneAt" to System.currentTimeMillis()), merge)
+                }
+            }
         }
         scope.launch {
             while (isActive) {
@@ -585,6 +614,7 @@ class SmsService : Service() {
         bulkListener?.remove()
         winListener?.remove()
         studentsReg?.remove()
+        pullReg?.remove()
         runCatching { unregisterReceiver(deliveryReceiver) }
         runCatching { unregisterReceiver(phoneReceiver) }
         runCatching { unregisterReceiver(smsReceiver) }

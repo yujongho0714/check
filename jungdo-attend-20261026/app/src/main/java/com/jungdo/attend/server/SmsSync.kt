@@ -41,6 +41,7 @@ object SmsSync {
     private const val OUT_OVERLAP_MS = 2 * 3_600_000L
 
     private val busy = AtomicBoolean(false)
+    fun isBusy() = busy.get()
 
     /** 12/3: PC 에 보여 줄 문자 폰 상태 (권한 · 마지막 동기화 · 폰 문자함의 가장 최근 문자 시각) */
     @Volatile var lastRunAt = 0L; @Volatile var lastResult = 0; @Volatile var newestSms = 0L; @Volatile var newestMms = 0L; @Volatile var lastErr = ""
@@ -94,7 +95,9 @@ object SmsSync {
     }.getOrDefault(Charsets.UTF_8)
 
     /** 새 문자를 올리고 올린 건수를 돌려줘요. 권한이 없으면 -1 */
-    suspend fun run(ctx: Context, students: List<Student>): Int = withContext(Dispatchers.IO) {
+    /** 12/15 지난 문자 가져오기: rangeFrom~rangeTo 사이 받은 문자(SMS · MMS)만 다시 훑어서 없는 것만 올려요. 평소 기록(mark)은 안 건드려요 */
+    suspend fun run(ctx: Context, students: List<Student>, rangeFrom: Long? = null, rangeTo: Long? = null): Int = withContext(Dispatchers.IO) {
+        val range = rangeFrom != null && rangeTo != null
         val app = ctx.applicationContext
         if (app.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) { lastRunAt = System.currentTimeMillis(); lastResult = -1; lastErr = "문자 읽기 권한 없음"; return@withContext -1 }
         if (!busy.compareAndSet(false, true)) return@withContext 0
@@ -103,14 +106,15 @@ object SmsSync {
             val p = sp(app); val now = System.currentTimeMillis()
             val first = !p.contains("mark")
             val mark = p.getLong("mark", 0L)
-            val inFrom = if (first) now - FIRST_IN_DAYS * DAY_MS else mark - OVERLAP_MS
+            val inFrom = if (range) rangeFrom!! else if (first) now - FIRST_IN_DAYS * DAY_MS else mark - OVERLAP_MS
+            val inTo = if (range) rangeTo!! else Long.MAX_VALUE
             val outFrom = if (first) now - FIRST_OUT_DAYS * DAY_MS else maxOf(mark - OUT_OVERLAP_MS, p.getLong("outStart", 0L))
-            if (first) p.edit().putLong("outStart", outFrom).apply()
+            if (first && !range) p.edit().putLong("outStart", outFrom).apply()
             val ledger = loadLedger(app)
 
             // 처음 한 번: 예전에 이 앱이 보낸 출결·단체 문자(문자함에 같이 남아 있음)를 내용으로 알아내서 빼요
             val appBodies = HashSet<Int>()
-            if (first) runCatching {
+            if (first && !range) runCatching {
                 Repo.events().whereGreaterThanOrEqualTo("day", Repo.dayOf(outFrom)).get().await().documents
                     .forEach { d -> d.getString("message")?.let { appBodies += norm(it).hashCode() } }
                 Bulk.col().get().await().documents.forEach { d ->
@@ -123,13 +127,14 @@ object SmsSync {
             app.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.BODY, Telephony.Sms.TYPE),
-                "${Telephony.Sms.DATE} > ? AND ${Telephony.Sms.TYPE} IN (1,2)", arrayOf(inFrom.toString()),
+                "${Telephony.Sms.DATE} > ? AND ${Telephony.Sms.DATE} < ? AND ${Telephony.Sms.TYPE} IN (1,2)", arrayOf(inFrom.toString(), inTo.toString()),
                 "${Telephony.Sms.DATE} ASC",
             )?.use { c ->
                 while (c.moveToNext() && rows.size < MAX_PER_RUN) {
                     val at = c.getLong(1); lastSeen = maxOf(lastSeen, at)
                     val body = (c.getString(2) ?: "").trim()
                     val out = c.getInt(3) == 2
+                    if (range && out) continue                                              // 지난 문자 가져오기는 받은 문자만
                     val phone = Repo.normalizePhone(c.getString(0) ?: "")
                     if (phone.length < 9 || body.isBlank()) continue                       // 인증번호 같은 짧은 번호 제외
                     if (body.contains("(광고)") || body.contains("무료수신거부")) continue
@@ -150,15 +155,16 @@ object SmsSync {
             // 12/7: 내가 폰에서 직접 보낸 긴 답장(한글 70자 넘으면 MMS 로 가요)도 올려요 — 예전엔 받은 MMS 만 올라갔어요
             val mmark = p.getLong("mmark", 0L)
             val outMmsNew = !p.getBoolean("mmsOutV", false)                               // 이번 업데이트 처음: 내가 보낸 MMS 2주치 한 번 가져오기
-            val mFrom = minOf(if (mmark == 0L) now - FIRST_MMS_DAYS * DAY_MS else mmark - OVERLAP_MS, if (outMmsNew) now - FIRST_OUT_DAYS * DAY_MS else Long.MAX_VALUE)
+            val mFrom = if (range) rangeFrom!! else minOf(if (mmark == 0L) now - FIRST_MMS_DAYS * DAY_MS else mmark - OVERLAP_MS, if (outMmsNew) now - FIRST_OUT_DAYS * DAY_MS else Long.MAX_VALUE)
             var mLast = mmark
             runCatching {
                 app.contentResolver.query(android.net.Uri.parse("content://mms"), arrayOf("_id", "date", "msg_box"),
-                    "date > ? AND msg_box IN (1,2)", arrayOf((mFrom / 1000).toString()), "date ASC")?.use { c ->
+                    "date > ? AND date < ? AND msg_box IN (1,2)", arrayOf((mFrom / 1000).toString(), (if (range) inTo / 1000 else 99_999_999_999L).toString()), "date ASC")?.use { c ->
                     while (c.moveToNext() && rows.size < MAX_PER_RUN) {
                         val id = c.getLong(0); val at = c.getLong(1) * 1000L; val out = c.getInt(2) == 2
                         mLast = maxOf(mLast, at); if (!out) newestMms = maxOf(newestMms, at)
-                        if (!out && mmark != 0L && at < mmark - OVERLAP_MS) continue           // 받은 MMS 는 원래 범위만
+                        if (range && out) continue
+                        if (!range && !out && mmark != 0L && at < mmark - OVERLAP_MS) continue           // 받은 MMS 는 원래 범위만
                         // 받은 문자는 보낸 사람(137), 보낸 문자는 받는 사람(151 · 여러 명일 수 있음)
                         val addrs = ArrayList<String>()
                         app.contentResolver.query(android.net.Uri.parse("content://mms/$id/addr"), arrayOf("address"), "type = ?", arrayOf(if (out) "151" else "137"), null)?.use { a ->
@@ -219,7 +225,7 @@ object SmsSync {
                         "studentIds" to matched.map { it.id }, "names" to matched.joinToString(", ") { it.name },
                         "label" to lb, "kind" to if (matched.isEmpty()) InboxKind.UNKNOWN else InboxKind.OTHER,
                         "dir" to r.dir, "src" to "sync",
-                        "handled" to (out || r.at < now - DAY_MS),                             // 최근 하루 안에 온 문자만 '안 읽음'
+                        "handled" to (out || range || r.at < now - DAY_MS),                             // 최근 하루 안에 온 문자만 '안 읽음'
                         "createdAt" to FieldValue.serverTimestamp(),
                     ))
                 }
@@ -228,8 +234,8 @@ object SmsSync {
                 rememberKnown(p, chunk.map { docId(it) })
             }
             rememberKnown(p, skipped)
-            p.edit().putLong("mark", if (!hitMax) maxOf(lastSeen, if (first) now else mark) else lastSeen).putLong("mmark", maxOf(mLast, mmark, mFrom)).putBoolean("mmsOutV", true).apply()   // 올린 데까지 기억
-            lastRunAt = System.currentTimeMillis(); lastResult = uploaded
+            if (!range) p.edit().putLong("mark", if (!hitMax) maxOf(lastSeen, if (first) now else mark) else lastSeen).putLong("mmark", maxOf(mLast, mmark, mFrom)).putBoolean("mmsOutV", true).apply()   // 올린 데까지 기억
+            if (!range) { lastRunAt = System.currentTimeMillis(); lastResult = uploaded }
             uploaded
         } finally { busy.set(false) }
     }

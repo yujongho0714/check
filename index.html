@@ -146,6 +146,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 .card{border:1px solid var(--line);border-radius:12px;padding:14px}
 .stat{font-size:28px;font-weight:900}
 .scroll{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:10px}
+.scroll table th,.scroll table td{border:1px solid #cfd6e0}.scroll table tr:first-child th{border-top:0}.modal table th,.modal table td{border:1px solid #cfd6e0}
 .month td,.month th{padding:4px 5px;text-align:center;font-size:12.5px;border:1px solid #eef0f3}
 .month td.nm{text-align:left;white-space:nowrap;font-weight:700;position:sticky;left:0;background:#fff;z-index:1}
 .month th.nm{position:sticky;left:0;z-index:2}
@@ -1495,6 +1496,26 @@ async function autoAbsCancel(mid){
 }
 setInterval(() => scheduleAutoAbs(), 10 * 60 * 1000);
 
+/* 12/15 지난 문자 가져오기 (월별): 문자 폰이 그 달 받은 문자(SMS · MMS)를 폰 문자함에서 다시 훑어 PC에 없는 것만 올려요.
+   채팅+ 문자는 삼성 메시지 앱 안에만 있어서 지난 것은 못 가져와요. */
+function smsPullModal(){
+  const ref = doc(db, 'config', 'smsPull'), sel = new Set(); const ms = []; for (let i = 0; i < 13; i++) ms.push(monthAdd(thisMonth(), -i));
+  const r = modal(`<h2>지난 문자 가져오기</h2><p class="muted" style="margin-top:0">고른 달에 문자 폰이 받은 문자(일반 · 긴 문자 · 사진 문자)를 폰 문자함에서 다시 찾아, PC에 없는 것만 올려요. 이미 있는 문자는 그대로 둬요. 문자 폰 앱이 켜져 있어야 해요.<br>채팅+로 받은 지난 문자는 삼성 메시지 앱 안에만 있어서 가져올 수 없어요.</p>
+    <div id="spL" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0"></div>
+    <div id="spSt" class="muted" style="min-height:20px"></div>
+    <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn ghost" id="spC">닫기</button><button class="btn" id="spGo">가져오기</button></div>`);
+  const draw = () => { r.querySelector('#spL').innerHTML = ms.map(m => `<button class="pill ${sel.has(m) ? 'on' : ''}" data-sp="${m}">${m.slice(2, 4)}년 ${+m.slice(5)}월</button>`).join(''); };
+  draw();
+  r.querySelector('#spL').onclick = e => { const b = e.target.closest('[data-sp]'); if (!b) return; sel.has(b.dataset.sp) ? sel.delete(b.dataset.sp) : sel.add(b.dataset.sp); draw(); };
+  const un = onSnapshot(ref, d => { const x = d.exists() ? d.data() : null; const el = r.querySelector('#spSt'); if (!el || !x || !x.reqAt) return;
+    el.innerHTML = x.status === '끝' ? (x.err ? `<span style="color:var(--bad)">못 가져왔어요: ${esc(x.err)}</span>` : `<b style="color:var(--ok)">끝 · 새로 올린 문자 ${x.n || 0}통</b> <span class="muted">(${esc(String(x.month || '').split(',').map(m => +m.slice(5) + '월').join(', '))})</span>`)
+      : x.status === '가져오는 중' ? `문자 폰이 ${x.now ? +String(x.now).slice(5) + '월' : ''} 문자를 가져오는 중…` : '문자 폰에 요청했어요. 폰 앱이 켜져 있으면 곧 시작해요…'; }, () => {});
+  const close = () => { try { un(); } catch(e){} closeModal(); };
+  r.querySelector('#spC').onclick = close;
+  r.querySelector('#spGo').onclick = async () => { if (!sel.size) return toast('달을 골라 주세요');
+    try { await setDoc(ref, { month: [...sel].sort().join(','), reqAt: Date.now(), status: '요청', n: 0, err: '' }); toast('문자 폰에 요청했어요'); } catch(e){ toast('요청 못 했어요: ' + (e.code || e.message)); } };
+}
+
 function rAbsent(p){
   if (MS.loaded !== MS.month) loadMonth();
   const ab = [...MS.ab].sort((a, b) => b.day.localeCompare(a.day));
@@ -1515,7 +1536,7 @@ function rAbsent(p){
       </table></div>
     </div>
     <div>
-      <h2>학부모님께 받은 문자 <span class="muted">(문자 폰이 받은 것)</span></h2>
+      <div class="row"><h2 style="margin:0">학부모님께 받은 문자 <span class="muted">(문자 폰이 받은 것)</span></h2><div class="grow"></div><button class="btn ghost small" id="smsPull">지난 문자 가져오기</button></div>
       ${S.inbox.filter(m => m.dir !== 'out').slice(0, 300).map(m => { const k = KIND[m.kind] || KIND.OTHER; return `<div class="card" style="margin-bottom:8px;${m.handled ? 'opacity:.6' : ''}">
         <div class="row"><span class="tag ${k[1]}">${k[0]}</span><b>${esc(m.names || prettyPhone(m.from || ''))}</b> <span class="muted">${esc(m.label || '')}</span><div class="grow"></div><span class="muted">${new Date(m.at || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
         <div style="margin:6px 0;white-space:pre-wrap">${esc(m.body)}</div>
@@ -1537,6 +1558,7 @@ function rAbsent(p){
     toast(g.ids && g.ids.length ? '내용을 채웠어요. 확인하고 [결석 등록]을 누르세요' : '이 번호의 원생을 못 찾았어요. 아이를 골라 주세요'); };
   if (AB.fill){ const g = AB.fill; AB.fill = null; setTimeout(() => applyFill(g), 30); }
   p.querySelectorAll('[data-aoff]').forEach(b => b.onclick = () => autoAbsCancel(b.dataset.aoff));
+  if ($('#smsPull')) $('#smsPull').onclick = smsPullModal;
   p.querySelectorAll('[data-absg]').forEach(b => b.onclick = () => { const m = S.inbox.find(x => x.id === b.dataset.absg); const g = m && absGuess(m); if (g) applyFill(g); });
   $('#akids').onclick = e => { const b = e.target.closest('[data-ak]'); if (!b) return; const id = b.dataset.ak; picked.has(id) ? picked.delete(id) : picked.add(id); drawKids(); };
   $('#asave').onclick = async () => { const days = rangeDays(); const kind = $('#akind').value; const reason = $('#ar').value.trim() || ({ sick: '병결', trip: '여행', other: '부모님 연락' })[kind]; if (!picked.size || !days.length) return toast('아이와 날짜(수업일)를 고르세요');
@@ -2489,7 +2511,22 @@ function unpaidSheet(U){
   U.forEach(u => rows.push([u.s.name, gradeOf(u.s), monthsText(u.ms), u.ms.length, u.total, u.s.phones.map((p, j) => `${plab(u.s, j)} ${prettyPhone(normPhone(p))}`).join(' / '), log[u.s.id] || '']));
   return ['미납자', rows, [9, 7, 16, 7, 11, 34, 12]];
 }
-function exportBook(sheets, file){
+// 12/15 받는 엑셀에 테두리 · 굵은 제목 줄 · 금액 쉼표 (ExcelJS, 안 되면 예전 방식)
+async function exportBook(sheets, file){
+  if (await loadExcelJS()) try {
+    const wb = new ExcelJS.Workbook();
+    sheets.forEach(([name, rows, widths]) => { const ws = wb.addWorksheet(String(name).replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31));
+      rows.forEach(r => ws.addRow(r));
+      const nc = Math.max(1, ...rows.map(r => r.length));
+      if (widths) widths.forEach((w, k) => ws.getColumn(k + 1).width = w);
+      ws.eachRow((row, ri) => { const empty = !row.values.some(v => v !== undefined && v !== null && v !== ''); if (empty) return;
+        for (let c = 1; c <= nc; c++){ const cell = row.getCell(c); cell.border = xBd; cell.alignment = { vertical: 'middle', wrapText: true };
+          if (typeof cell.value === 'number' && Math.abs(cell.value) >= 1000) cell.numFmt = '#,##0';
+          if (ri === 1){ cell.font = { bold: true }; cell.fill = xSolid('FFE8EDF7'); cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; } } });
+      ws.views = [{ state: 'frozen', ySplit: 1 }]; });
+    const buf = await wb.xlsx.writeBuffer(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = file; a.click(); return;
+  } catch(e){ console.warn('exceljs export', e); }
   if (!window.XLSX){ toast('엑셀 도구를 못 불러왔어요'); return; }
   const wb = XLSX.utils.book_new();
   sheets.forEach(([name, rows, widths]) => { const ws = XLSX.utils.aoa_to_sheet(rows); if (widths) ws['!cols'] = widths.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31)); });
@@ -2672,6 +2709,28 @@ function tuSheetMonths(names){
     else { const m2 = n.match(/(\d{1,2})\s*월/); if (!m2 || !ly) return ''; mo = +m2[1]; const yx = n.match(/\((20\d{2})\)/); y = yx ? +yx[1] : (mo < lm ? ly : ly - 1); }
     ly = y; lm = mo; return `${y}-${pad(mo)}`; });
 }
+// 12/15 가져올 달 고르기 (prompt 창 대신 — 브라우저에서 prompt가 막히거나 '12월'처럼 쓰면 조용히 멈추던 문제)
+function tuImportPick(tables){
+  return new Promise(res => {
+    const ms = tables.map(t => t.month), years = [...new Set(ms.map(m => m.slice(0, 4)))].sort().reverse();
+    const sel = new Set(ms.filter(m => m.slice(0, 4) === thisMonth().slice(0, 4)));
+    if (!sel.size) ms.slice(-3).forEach(m => sel.add(m));
+    const r = modal(`<h2>수련비 엑셀 가져오기</h2><p class="muted" style="margin-top:0">엑셀에서 ${ms.length}개 달을 찾았어요. 가져올 달을 누르세요. 가져온 달은 엑셀 명단에 있는 원생만 그 달 수련비 대상이 돼요.</p>
+      <div class="row" style="gap:6px;margin-bottom:8px"><button class="btn small ghost" data-q="y">올해</button><button class="btn small ghost" data-q="3">최근 3개월</button><button class="btn small ghost" data-q="1">이번 달만</button><button class="btn small ghost" data-q="a">전체</button><button class="btn small ghost" data-q="0">모두 해제</button></div>
+      <div id="tiL" style="max-height:40vh;overflow:auto"></div>
+      <div style="margin-top:10px"><label class="row" style="gap:6px"><input type="radio" name="tio" value="0" checked> 비어 있는 칸만 채우기 (이미 넣은 기록은 그대로)</label>
+      <label class="row" style="gap:6px"><input type="radio" name="tio" value="1"> 엑셀 내용으로 덮어쓰기 (고른 달의 납부 · 비고를 엑셀 기준으로)</label></div>
+      <div class="row" style="margin-top:12px"><span class="muted" id="tiN"></span><div class="grow"></div><button class="btn ghost" id="tiC">취소</button><button class="btn" id="tiGo">가져오기</button></div>`);
+    const draw = () => { r.querySelector('#tiL').innerHTML = years.map(y => `<div style="margin:6px 0"><b style="display:inline-block;width:56px">${y}년</b>${ms.filter(m => m.startsWith(y)).map(m => `<button class="pill ${sel.has(m) ? 'on' : ''}" data-tm="${m}" style="margin:2px">${+m.slice(5)}월</button>`).join('')}</div>`).join('');
+      r.querySelector('#tiN').textContent = `${sel.size}개 달 선택`; };
+    draw();
+    r.querySelector('#tiL').onclick = e => { const b = e.target.closest('[data-tm]'); if (!b) return; sel.has(b.dataset.tm) ? sel.delete(b.dataset.tm) : sel.add(b.dataset.tm); draw(); };
+    r.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = b.dataset.q; sel.clear();
+      (q === 'a' ? ms : q === 'y' ? ms.filter(m => m.slice(0, 4) === thisMonth().slice(0, 4)) : q === '3' ? ms.slice(-3) : q === '1' ? ms.filter(m => m === thisMonth()) : []).forEach(m => sel.add(m)); draw(); });
+    r.querySelector('#tiC').onclick = () => { closeModal(); res(null); };
+    r.querySelector('#tiGo').onclick = () => { if (!sel.size) return toast('달을 골라 주세요'); const over = r.querySelector('input[name=tio]:checked').value === '1'; closeModal(); res({ months: new Set(sel), over }); };
+  });
+}
 function tuImportXlsx(m){
   const f = document.createElement('input'); f.type = 'file'; f.accept = '.xlsx,.xls,.csv';
   f.onchange = async () => { const file = f.files[0]; if (!file) return;
@@ -2685,10 +2744,9 @@ function tuImportXlsx(m){
           if (ni >= 0 && h.some(x => /납입|납부|입금|카\/?계/.test(x))){ tables.push({ sheet: n, month, a, i, h, ni, ws: wb.Sheets[n] }); seen.add(month); break; } } });
       if (!tables.length) return toast('이름·납입일 칸이 있는 수련비 시트를 못 찾았어요');
       tables.sort((x, y) => x.month.localeCompare(y.month));
-      const from = prompt(`이 엑셀에서 ${tables.length}개 달(${tables[0].month} ~ ${tables[tables.length - 1].month})을 찾았어요.\n몇 월부터 가져올까요? (예: ${tables[0].month})\n· 그 달부터 엑셀 명단에 있는 원생만 그 달 수련비 대상이 돼요`, tables[0].month);
-      if (!from || !/^\d{4}-\d{2}$/.test(from)) return;
-      const use = tables.filter(t => t.month >= from); if (!use.length) return toast('그 달부터는 시트가 없어요');
-      const over = confirm('엑셀 내용으로 덮어쓸까요?\n\n[확인] 엑셀에 적힌 그대로 다시 기록 (가져오는 달의 납부 · 비고를 엑셀 기준으로 바꿔요)\n[취소] 비어 있는 칸만 채우기');
+      const pick = await tuImportPick(tables); if (!pick) return;
+      const use = tables.filter(t => pick.months.has(t.month)); if (!use.length) return toast('고른 달이 없어요');
+      const over = pick.over; toast(`${use.length}개 달 가져오는 중…`);
       const recs = {};   // month → id → rec
       const extra = {};  // month → id → {paid?, notes:[]}
       const add = (mm, id, o) => { const e = ((extra[mm] = extra[mm] || {})[id] = extra[mm][id] || { notes: [] }); if (o.note) e.notes.push(o.note); if (o.paid && !e.paid) e.paid = o.paid; if (o.ded) e.ded = true; };
@@ -3932,6 +3990,9 @@ function lfSms(m, mis, theme, w){
 }
 
 function exportXlsx(rows, file, sheet){
+  const w = (rows[0] || []).map((_, c) => Math.min(40, Math.max(5, ...rows.map(r => String(r[c] == null ? '' : r[c]).length * 1.6 + 2)))); return exportBook([[sheet, rows, w]], file);
+}
+function exportXlsxOld(rows, file, sheet){
   if (!window.XLSX){ toast('엑셀 도구를 못 불러왔어요'); return; }
   const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, sheet.slice(0, 31)); XLSX.writeFile(wb, file);
 }
