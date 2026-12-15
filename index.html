@@ -2109,7 +2109,7 @@ function rFee(p){
         <td class="num ${x.ded ? 'dd' : ''}" title="${esc(x.dedNote)}">${x.ded ? '-' + won(x.ded) : ''}${x.ded ? `<div class="muted" style="font-size:11px">${[x.sick.length ? '병' + x.sickN : '', x.trip.length ? '여' + x.tripN : ''].filter(Boolean).join('·')}일</div>` : ''}</td>
         <td class="num ${x.carryIn ? 'dd' : ''}" title="${esc(x.carryInNote)}">${x.carryIn ? '-' + won(x.carryIn) : ''}</td>
         <td class="num"><b>${x.skip ? '<span class="muted">면제</span>' : won(x.due)}</b></td>
-        <td>${x.coveredBy ? `<span class="tag t-ok" title="형제가 한 번에 냈어요">형제 합산 · ${esc(x.coveredBy)}</span>` : `<input type="date" class="tin" data-k="paid" value="${esc(r.paid || '')}">`}</td>
+        <td>${x.coveredBy ? `<span class="tag t-ok" title="형제가 냈어요">형제 납부 · ${esc(x.coveredBy)}</span><br>` : ''}<input type="date" class="tin" data-k="paid" value="${esc(r.paid || '')}" title="납입일은 언제든 고칠 수 있어요"></td>
         <td><select class="tin" data-k="method"><option value=""></option>${METHODS.map(t => `<option ${r.method === t ? 'selected' : ''}>${t}</option>`).join('')}${r.method && !METHODS.includes(r.method) ? `<option selected>${esc(r.method)}</option>` : ''}</select></td>
         <td><input type="number" class="tin" data-k="amount" value="${r.amount ?? ''}" step="1000" placeholder="${x.paid ? '' : won(x.due)}" style="width:92px"></td>
         <td style="min-width:240px">${x.nded ? '<span class="tag t-wait" style="margin-bottom:3px;display:inline-block">차감 대상</span>' : ''}<input type="text" class="tin" data-k="note" value="${esc(r.note || '')}" placeholder="메모" style="width:100%">${x.autoNote ? `<div class="auto">${esc(x.autoNote)}</div>` : ''}</td>
