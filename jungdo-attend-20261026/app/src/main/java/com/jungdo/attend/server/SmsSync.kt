@@ -42,6 +42,8 @@ object SmsSync {
 
     private val busy = AtomicBoolean(false)
     fun isBusy() = busy.get()
+    /** 12/15 지난 문자 가져오기 결과: 폰 문자함에서 찾은 받은 문자 수 (SMS · MMS) */
+    @Volatile var rangeSms = 0; @Volatile var rangeMms = 0
 
     /** 12/3: PC 에 보여 줄 문자 폰 상태 (권한 · 마지막 동기화 · 폰 문자함의 가장 최근 문자 시각) */
     @Volatile var lastRunAt = 0L; @Volatile var lastResult = 0; @Volatile var newestSms = 0L; @Volatile var newestMms = 0L; @Volatile var lastErr = ""
@@ -98,6 +100,7 @@ object SmsSync {
     /** 12/15 지난 문자 가져오기: rangeFrom~rangeTo 사이 받은 문자(SMS · MMS)만 다시 훑어서 없는 것만 올려요. 평소 기록(mark)은 안 건드려요 */
     suspend fun run(ctx: Context, students: List<Student>, rangeFrom: Long? = null, rangeTo: Long? = null): Int = withContext(Dispatchers.IO) {
         val range = rangeFrom != null && rangeTo != null
+        if (range) { rangeSms = 0; rangeMms = 0 }
         val app = ctx.applicationContext
         if (app.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) { lastRunAt = System.currentTimeMillis(); lastResult = -1; lastErr = "문자 읽기 권한 없음"; return@withContext -1 }
         if (!busy.compareAndSet(false, true)) return@withContext 0
@@ -138,8 +141,9 @@ object SmsSync {
                     val phone = Repo.normalizePhone(c.getString(0) ?: "")
                     if (phone.length < 9 || body.isBlank()) continue                       // 인증번호 같은 짧은 번호 제외
                     if (body.contains("(광고)") || body.contains("무료수신거부")) continue
+                    if (range) rangeSms++
                     val kind = if (out) "out" else "in"
-                    if (ledger[key(kind, phone, body)]?.any { kotlin.math.abs(it - at) <= SAME_WINDOW_MS } == true) continue
+                    if (!range && ledger[key(kind, phone, body)]?.any { kotlin.math.abs(it - at) <= SAME_WINDOW_MS } == true) continue
                     if (out) {
                         if (at < outFrom) continue
                         if (first && norm(body).hashCode() in appBodies) continue          // 예전 출결·단체 문자
@@ -185,8 +189,9 @@ object SmsSync {
                         if (body.contains("(광고)") || body.contains("무료수신거부")) continue
                         val kind = if (out) "out" else "in"
                         if (out && first && norm(body).hashCode() in appBodies) continue
+                        if (range) rangeMms++
                         addrs.forEach { phone ->
-                            if (ledger[key(kind, phone, body)]?.any { kotlin.math.abs(it - at) <= SAME_WINDOW_MS } == true) return@forEach
+                            if (!range && ledger[key(kind, phone, body)]?.any { kotlin.math.abs(it - at) <= SAME_WINDOW_MS } == true) return@forEach
                             rows += Row(kind, phone, at, body)
                         }
                     }
@@ -198,7 +203,7 @@ object SmsSync {
             //  · 문자가 올 때 바로 올린 것(문서 번호가 달라요)은 번호+내용+15분 안이면 같은 문자로 봐요
             val hitMax = rows.size >= MAX_PER_RUN
             val known = (p.getString("known", "") ?: "").split('\n').filter { it.isNotBlank() }.toHashSet()
-            rows.removeAll { docId(it) in known }                                          // 폰이 기억하는 '이미 올린 문자' 먼저 빼고
+            if (!range) rows.removeAll { docId(it) in known }   // 지난 문자 가져오기는 PC(서버)에 실제로 있는지만 봐요                                          // 폰이 기억하는 '이미 올린 문자' 먼저 빼고
             val skipped = ArrayList<String>()
             if (rows.isNotEmpty()) {                                                       // 남은 게 있을 때만 서버에 물어봐요 (읽기 횟수 아끼기)
                 val minAt = rows.minOf { it.at } - SAME_WINDOW_MS

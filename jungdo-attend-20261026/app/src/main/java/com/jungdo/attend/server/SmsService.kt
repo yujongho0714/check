@@ -218,7 +218,7 @@ class SmsService : Service() {
                 val merge = com.google.firebase.firestore.SetOptions.merge()
                 try {
                     val months = month.split(',').map { it.trim() }.filter { Regex("^\\d{4}-\\d{2}$").matches(it) }
-                    var total = 0
+                    var total = 0; var sms = 0; var mms = 0
                     for (m in months) {
                         val (y, mo) = m.split('-').map { it.toInt() }
                         val cal = java.util.Calendar.getInstance(); cal.clear(); cal.set(y, mo - 1, 1, 0, 0, 0)
@@ -226,9 +226,10 @@ class SmsService : Service() {
                         ref.set(mapOf("status" to "가져오는 중", "now" to m), merge)
                         var guard = 0
                         var w = 0; while (SmsSync.isBusy() && w++ < 240) delay(500)   // 평소 동기화가 도는 중이면 끝날 때까지
-                        while (guard++ < 10) { val n = SmsSync.run(this@SmsService, students, from, to); total += maxOf(0, n); if (n < 2900) break }
+                        while (guard++ < 10) { val n = SmsSync.run(this@SmsService, students, from, to); total += maxOf(0, n); if (n < 0) throw Exception("문자 읽기 권한이 없어요"); if (n < 2900) break }
+                        sms += SmsSync.rangeSms; mms += SmsSync.rangeMms
                     }
-                    ref.set(mapOf("status" to "끝", "n" to total, "err" to "", "doneAt" to System.currentTimeMillis()), merge)
+                    ref.set(mapOf("status" to "끝", "n" to total, "found" to sms + mms, "foundSms" to sms, "foundMms" to mms, "err" to "", "doneAt" to System.currentTimeMillis()), merge)
                 } catch (e: Exception) {
                     ref.set(mapOf("status" to "끝", "err" to (e.message ?: "실패"), "doneAt" to System.currentTimeMillis()), merge)
                 }

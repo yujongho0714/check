@@ -1508,7 +1508,7 @@ function smsPullModal(){
   draw();
   r.querySelector('#spL').onclick = e => { const b = e.target.closest('[data-sp]'); if (!b) return; sel.has(b.dataset.sp) ? sel.delete(b.dataset.sp) : sel.add(b.dataset.sp); draw(); };
   const un = onSnapshot(ref, d => { const x = d.exists() ? d.data() : null; const el = r.querySelector('#spSt'); if (!el || !x || !x.reqAt) return;
-    el.innerHTML = x.status === '끝' ? (x.err ? `<span style="color:var(--bad)">못 가져왔어요: ${esc(x.err)}</span>` : `<b style="color:var(--ok)">끝 · 새로 올린 문자 ${x.n || 0}통</b> <span class="muted">(${esc(String(x.month || '').split(',').map(m => +m.slice(5) + '월').join(', '))})</span>`)
+    el.innerHTML = x.status === '끝' ? (x.err ? `<span style="color:var(--bad)">못 가져왔어요: ${esc(x.err)}</span>` : `<b style="color:var(--ok)">끝 · 새로 올린 문자 ${x.n || 0}통</b> <span class="muted">(${esc(String(x.month || '').split(',').map(m => +m.slice(5) + '월').join(', '))})</span>${x.found != null ? `<div class="muted" style="margin-top:4px">폰 문자함에서 찾은 받은 문자 ${x.found}통 (일반 ${x.foundSms || 0} · 긴/사진 ${x.foundMms || 0}) · 이미 PC에 있던 문자 ${Math.max(0, x.found - (x.n || 0))}통${(x.n || 0) === 0 ? '<br>폰에는 있는데 여기 없는 문자는 채팅+ 문자예요. 지난 채팅+ 문자는 폰 문자함에 없어서 가져올 수 없어요.' : ''}</div>` : ''}`)
       : x.status === '가져오는 중' ? `문자 폰이 ${x.now ? +String(x.now).slice(5) + '월' : ''} 문자를 가져오는 중…` : '문자 폰에 요청했어요. 폰 앱이 켜져 있으면 곧 시작해요…'; }, () => {});
   const close = () => { try { un(); } catch(e){} closeModal(); };
   r.querySelector('#spC').onclick = close;
