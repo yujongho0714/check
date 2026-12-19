@@ -417,6 +417,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                             }
                         }
                     }
+                // 정도 카드팩: 팩 뜯기 · 도감 · 경매 (보관함의 카드팩 탭으로 바로 열림)
+                GameButton("정도 카드팩 · 도감", onClick = { collectionTab = 6; collectionId = s.id }, modifier = Modifier.fillMaxWidth().height(subH), fontSize = subFont, color = theme.secondary)
                 // 🏠 마이룸 (관리자가 켜 둔 경우만)
                 if (com.jungdo.attend.data.MyRoom.enabled) GameButton("🏠 마이룸", onClick = { roomId = s.id }, modifier = Modifier.fillMaxWidth().height(subH), fontSize = subFont, color = theme.good)
             }

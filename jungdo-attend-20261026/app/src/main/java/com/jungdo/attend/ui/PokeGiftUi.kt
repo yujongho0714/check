@@ -131,7 +131,7 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(6.dp))
         GameButton("🎮 게임 설치 QR (처음 한 번)", onClick = { instQr = true }, modifier = Modifier.fillMaxWidth().height(50.dp), color = theme.primary, fontSize = 17.sp, sound = null)
         Spacer(Modifier.height(6.dp))
-        GameButton("정도 카드팩 · 내 폰으로 뜯기", onClick = { cardQr = true }, modifier = Modifier.fillMaxWidth().height(54.dp), color = theme.secondary, fontSize = 18.sp, sound = null)
+        GameButton("정도 카드팩 · 내 폰으로 이어 하기 QR", onClick = { cardQr = true }, modifier = Modifier.fillMaxWidth().height(54.dp), color = theme.secondary, fontSize = 18.sp, sound = null)
         smsId?.let { SmsStatusText(it) }
         if (busy) Text("뽑는 중…", color = gameMuted(), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
         if (msg.isNotBlank()) Text(msg, color = BadRed, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
@@ -337,6 +337,41 @@ fun SmsStatusText(id: String) {
         if (st.startsWith("⏳")) { st = "⚠️ 아직 안 나갔어요. 도장 서버 폰(문자 보내는 폰)이 켜져 있는지 확인해 주세요.\n지금 바로 받으려면 📱 QR로 받기!"; col = Color(0xFFE5484D) }
     }
     Text(st, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+}
+
+/** 정도 카드팩을 키오스크 안에서 바로 열어요 (출결번호 + 원생 연결표로 자동 로그인 · kiosk=1 이면 앞사람 기록을 안 보여 줌) */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
+    val no = s.attendNo.filter { it.isDigit() }
+    val url = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&kiosk=1"
+    var failed by remember(s.id) { mutableStateOf(false) }
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFEAF2FF))) {
+        if (failed) {
+            Column(Modifier.align(Alignment.Center).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("카드팩을 못 불러왔어요", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1B2747))
+                Text("인터넷 연결을 확인하고 다시 눌러 주세요", fontSize = 15.sp, color = Color(0xFF5D6B8F))
+                TextButton(onClick = { failed = false }) { Text("다시 열기", fontSize = 18.sp) }
+            }
+        } else {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                    setBackgroundColor(0xFFEAF2FF.toInt())
+                    webViewClient = object : WebViewClient() {
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) failed = true
+                        }
+                    }
+                    loadUrl(url)
+                }
+            }, onRelease = { it.stopLoading(); it.destroy() })
+        }
+    }
 }
 
 /** 정도 카드팩 QR: 찍으면 내 폰에서 바로 내 카드 기록으로 열려요 (출결번호 + 원생 연결표, 이름 · 전화번호는 안 들어가요) */

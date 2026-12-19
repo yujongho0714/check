@@ -299,6 +299,7 @@ fun CollectionDialog(s: Student, startTab: Int = 0, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.size(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GamePill("정도 카드팩", tab == 6, 20.sp) { tab = 6 }
                     GamePill("보석 ${s.gems.size}/${maxOf(Loot.enabledCount, s.gems.size)}", tab == 0, 20.sp) { tab = 0 }
                     GamePill("네임플레이트 ${s.plates.size}/${Loot.PLATE_COUNT}", tab == 1, 20.sp) { tab = 1 }
                     GamePill("🎁 뽑기", tab == 2, 20.sp) { tab = 2 }
@@ -371,6 +372,8 @@ fun CollectionDialog(s: Student, startTab: Int = 0, onClose: () -> Unit) {
                             }
                         }
                     }
+                } else if (tab == 6) {
+                    CardPackPanel(s, Modifier.weight(1f).fillMaxWidth())   // 정도 카드팩 (웹: 팩 뜯기 · 도감 · 경매 · 랭킹)
                 } else if (tab == 2) {
                     GachaPanel(s, Modifier.weight(1f).fillMaxWidth())   // 10단계: 뽑기
                 } else if (tab == 5) {
