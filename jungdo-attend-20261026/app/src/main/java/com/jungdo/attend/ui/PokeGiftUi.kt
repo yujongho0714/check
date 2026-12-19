@@ -108,24 +108,9 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        PixelText("💰 ${s.gold} 골드 · 포켓몬 어드벤처 뽑기", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Text("뽑은 건 아래 가방에 들어가요. [사용]을 누르고 내 휴대폰 번호를 넣으면 게임 선물 코드가 문자로 와요.", color = gameMuted(), fontSize = 13.sp, textAlign = TextAlign.Center)
+        PixelText("포켓몬 어드벤처로 받기", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("포켓몬은 이제 '정도 카드팩'에서 카드를 뽑으면 게임에 자동으로 들어가요. 예전에 뽑아 둔 것은 아래에서 받을 수 있어요.", color = gameMuted(), fontSize = 13.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GameButton(if (freeP) "⚡ 포켓몬 뽑기\n(첫 1회 무료)" else "⚡ 포켓몬 뽑기\n${PokeGift.PRICE_P}골드", onClick = { pull("P") },
-                enabled = !busy && (freeP || s.gold >= PokeGift.PRICE_P), modifier = Modifier.weight(1f).height(72.dp), color = theme.primary, fontSize = 19.sp, sound = null)
-            GameButton(if (freeM) "📀 기술 뽑기\n(첫 1회 무료)" else "📀 기술 뽑기\n${PokeGift.PRICE_M}골드", onClick = { pull("M") },
-                enabled = !busy && (freeM || s.gold >= PokeGift.PRICE_M), modifier = Modifier.weight(1f).height(72.dp), color = theme.secondary, fontSize = 19.sp, sound = null)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GameButton("⚡ 포켓몬 10회\n${PokeGift.PRICE_P * 10}골드", onClick = { pull10("P") },
-                enabled = !busy && s.gold >= PokeGift.PRICE_P * 10, modifier = Modifier.weight(1f).height(64.dp), color = theme.primary, fontSize = 17.sp, sound = null)
-            GameButton("📀 기술 10회\n${PokeGift.PRICE_M * 10}골드", onClick = { pull10("M") },
-                enabled = !busy && s.gold >= PokeGift.PRICE_M * 10, modifier = Modifier.weight(1f).height(64.dp), color = theme.secondary, fontSize = 17.sp, sound = null)
-        }
-        Text("확률: 일반 68.5% · 희귀 22% · 영웅 7% · 전설 1.8% · 신화(메가진화) 0.5% · 환상(거다이맥스) 0.15% · 유일(원시회귀) 0.05%", color = gameMuted(), fontSize = 12.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
         GameButton("📱 QR로 한 번에 받기 (새 포켓몬·기술 ${newBag.size}개 + 내 캐릭터·장비 + 도장 미션)", onClick = { qrAsk = true },
             modifier = Modifier.fillMaxWidth().height(56.dp), color = theme.secondary, fontSize = 18.sp, sound = null)
         Spacer(Modifier.height(6.dp))
@@ -144,7 +129,7 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
             Text("🎒 아직 안 받은 것 ${newBag.size}개", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
             if (bag.size > newBag.size) TextButton(onClick = { showGot = !showGot }) { Text(if (showGot) "받은 것 숨기기" else "받은 것 보기 (${bag.size - newBag.size})", fontSize = 15.sp) }
         }
-        if (shown.isEmpty()) Text("다 받았어요! 새로 뽑으면 여기에 나와요.", color = gameMuted(), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        if (shown.isEmpty()) Text("다 받았어요!", color = gameMuted(), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
         LazyColumn(Modifier.weight(1f, fill = true).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(shown, key = { it.second.id }) { (raw, it) ->
                 Row(
