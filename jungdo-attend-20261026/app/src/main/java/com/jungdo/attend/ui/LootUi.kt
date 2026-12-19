@@ -302,7 +302,7 @@ fun CollectionDialog(s: Student, startTab: Int = 0, onClose: () -> Unit) {
                     GamePill("정도 카드팩", tab == 6, 20.sp) { tab = 6 }
                     GamePill("보석 ${s.gems.size}/${maxOf(Loot.enabledCount, s.gems.size)}", tab == 0, 20.sp) { tab = 0 }
                     GamePill("네임플레이트 ${s.plates.size}/${Loot.PLATE_COUNT}", tab == 1, 20.sp) { tab = 1 }
-                    GamePill("🎁 뽑기", tab == 2, 20.sp) { tab = 2 }
+                    GamePill("🎁 옷 뽑기", tab == 2, 20.sp) { tab = 2 }
                     GamePill("⚡ 포켓몬", tab == 5, 20.sp) { tab = 5 }
                     GamePill("👗 드레스룸", tab == 3, 20.sp) { tab = 3 }
                     GamePill("📖 도감", tab == 4, 20.sp) { tab = 4 }

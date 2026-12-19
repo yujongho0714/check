@@ -161,7 +161,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     var doneStudents by remember { mutableStateOf<List<Student>>(emptyList()) }   // 완료 화면에 캐릭터를 보여 줄 원생들
     var collectionId by remember { mutableStateOf<String?>(null) }   // 보관함을 열어 본 원생
     var roomId by remember { mutableStateOf<String?>(null) }   // 마이룸을 연 원생
-    var collectionTab by remember { mutableStateOf(0) }              // 보관함을 열 때 처음 보여줄 탭 (0 보석 · 1 플레이트 · 2 뽑기 · 3 드레스룸)
+    var collectionTab by remember { mutableStateOf(0) }              // 보관함을 열 때 처음 보여줄 탭 (0 보석 · 1 플레이트 · 2 옷 뽑기 · 3 드레스룸 · 6 정도 카드팩)
     var touchTick by remember { mutableStateOf(0) }                  // 캐릭터를 조작할 때마다 올라감 (자동 닫힘 시간 다시 시작)
     var showPin by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
@@ -406,7 +406,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
             val subFont = (16f * lay.sub).sp
             val subIcon = (24f * lay.sub).dp
             Column(Modifier.width(btnW), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(Triple("내 보석", null, 0), Triple("플레이트", null, 1), Triple("가방", "chest", 3), Triple("뽑기", "gift", 2))
+                listOf(Triple("내 보석", null, 0), Triple("플레이트", null, 1), Triple("가방", "chest", 3), Triple("뽑기", "gift", 6))
                     .chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { (label, icon, tab) ->
