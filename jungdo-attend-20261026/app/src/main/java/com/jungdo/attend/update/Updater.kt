@@ -68,6 +68,15 @@ object Updater {
         }.getOrNull()
     }
 
+    /** 12/19: 앱이 직접 설치하면 삼성·구글이 '악성 앱 의심'으로 막아요. 인터넷 브라우저로 내려받아 설치하면 괜찮아서 브라우저로 열어요 */
+    fun openInBrowser(ctx: Context, url: String): Boolean {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        for (pkg in listOf("com.android.chrome", "com.sec.android.app.sbrowser")) {
+            if (runCatching { ctx.startActivity(Intent(i).setPackage(pkg)); true }.getOrDefault(false)) return true
+        }
+        return runCatching { ctx.startActivity(i); true }.getOrDefault(false)
+    }
+
     /** 설치 화면 띄우기. '출처를 알 수 없는 앱 설치' 허용이 없으면 설정 화면부터 열어줌 → true: 설치창 열림 */
     fun install(ctx: Context, apk: File): Boolean {
         if (!ctx.packageManager.canRequestPackageInstalls()) {
@@ -104,13 +113,14 @@ fun UpdatePrompt() {
                         msg.isNotBlank() -> msg
                         progress in 0..99 -> "내려받는 중… $progress%"
                         progress == 100 -> "설치 화면으로 넘어가요"
-                        else -> "지금 업데이트할까요? (기존 데이터는 그대로 유지돼요)"
+                        else -> "업데이트를 누르면 인터넷 창에서 새 버전을 내려받아요. 다 받아지면 '열기' → '설치'를 눌러 주세요. (기존 데이터는 그대로 유지돼요)"
                     })
                 })
             },
             confirmButton = {
                 TextButton(enabled = progress < 0, onClick = {
-                    scope.launch {
+                    if (Updater.openInBrowser(ctx, u.apkUrl)) info = null
+                    else scope.launch {
                         progress = 0; msg = ""
                         val f = Updater.download(ctx, u.apkUrl) { progress = it }
                         if (f == null) { progress = -1; msg = "내려받기 실패. 인터넷을 확인해 주세요." }
