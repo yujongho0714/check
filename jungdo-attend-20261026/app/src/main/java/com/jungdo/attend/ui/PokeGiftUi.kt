@@ -83,6 +83,7 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
     var qrNum by remember { mutableStateOf<String?>(null) }
     var smsId by remember { mutableStateOf<String?>(null) }
     var instQr by remember { mutableStateOf(false) }
+    var cardQr by remember { mutableStateOf(false) }
     val freeP = !s.pokeFree.contains("P")
     val freeM = !s.pokeFree.contains("M")
     val bag = s.pokeBag.mapNotNull { r -> PokeGift.parse(r)?.let { r to it } }.sortedWith(compareBy({ it.second.used }, { -it.second.rar }))
@@ -129,6 +130,8 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth().height(56.dp), color = theme.secondary, fontSize = 18.sp, sound = null)
         Spacer(Modifier.height(6.dp))
         GameButton("🎮 게임 설치 QR (처음 한 번)", onClick = { instQr = true }, modifier = Modifier.fillMaxWidth().height(50.dp), color = theme.primary, fontSize = 17.sp, sound = null)
+        Spacer(Modifier.height(6.dp))
+        GameButton("정도 카드팩 · 내 폰으로 뜯기", onClick = { cardQr = true }, modifier = Modifier.fillMaxWidth().height(54.dp), color = theme.secondary, fontSize = 18.sp, sound = null)
         smsId?.let { SmsStatusText(it) }
         if (busy) Text("뽑는 중…", color = gameMuted(), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
         if (msg.isNotBlank()) Text(msg, color = BadRed, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
@@ -162,6 +165,7 @@ fun PokeGiftPanel(s: Student, modifier: Modifier = Modifier) {
 
     anim?.let { a -> PackOpenDialog(a) { anim = null } }
     if (instQr) InstallQrDialog { instQr = false }
+    if (cardQr) CardPackQrDialog(s) { cardQr = false }
 
     if (qrAsk) {
         var phone by remember { mutableStateOf(bag.mapNotNull { it.second.sentTo.takeIf { t -> t.isNotBlank() } }.firstOrNull() ?: "") }
@@ -333,6 +337,24 @@ fun SmsStatusText(id: String) {
         if (st.startsWith("⏳")) { st = "⚠️ 아직 안 나갔어요. 도장 서버 폰(문자 보내는 폰)이 켜져 있는지 확인해 주세요.\n지금 바로 받으려면 📱 QR로 받기!"; col = Color(0xFFE5484D) }
     }
     Text(st, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+}
+
+/** 정도 카드팩 QR: 찍으면 내 폰에서 바로 내 카드 기록으로 열려요 (출결번호 + 원생 연결표, 이름 · 전화번호는 안 들어가요) */
+@Composable
+fun CardPackQrDialog(s: Student, onDone: () -> Unit) {
+    val no = s.attendNo.filter { it.isDigit() }
+    val link = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}"
+    val bmp = remember { qrBmp(link) }
+    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFFEAF2FF)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("정도 카드팩", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1B2747))
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.Image(bitmap = bmp, contentDescription = "QR", modifier = Modifier.size(320.dp).clip(RoundedCornerShape(12.dp)))
+            Spacer(Modifier.height(8.dp))
+            Text("내 폰 카메라로 찍고 뜨는 링크를 누르면\n집에서도 내 카드로 팩을 뜯을 수 있어요", fontSize = 15.sp, textAlign = TextAlign.Center, color = Color(0xFF1B2747))
+            TextButton(onClick = onDone) { Text("닫기", fontSize = 18.sp, color = Color(0xFF1B2747)) }
+        }
+    }
 }
 
 /** 게임 설치 QR: 폰 카메라로 찍으면 설치 안내 화면이 떠요 */
