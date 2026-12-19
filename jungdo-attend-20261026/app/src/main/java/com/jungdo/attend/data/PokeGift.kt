@@ -112,14 +112,39 @@ object PokeGift {
     }
     /** 끝말 오락실 출석 보너스: 공개 칸(pokeRank/arc-출결번호)에 원생마다 계급 · 장착 보석 등급만 남겨요.
      *  이름은 가운데를 가리고(홍*동), 전화번호 · 원생 문서 id 는 안 들어가요. 형제는 같은 번호 칸에 같이 들어가요. */
+    /** 카드·출석 칸에 쓰는 출결번호 (관장님은 늘 0714) */
+    fun cardNo(s: Student): String = if (s.name.trim() == "유종호") "0714" else s.attendNo.filter { it.isDigit() }
+
     fun arcMark(s: Student) {
         runCatching {
-            val no = s.attendNo.filter { it.isDigit() }
+            val no = cardNo(s)
             if (no.length < 4) return
             val gr = if (s.gem.isBlank()) "" else Loot.rarityOf(s.gem).code
             val one = hashMapOf<String, Any>("n" to maskName(s.name), "lv" to s.level, "gr" to gr, "st" to s.streak, "t" to System.currentTimeMillis())
             val f = hashMapOf<String, Any>("s" to hashMapOf(attToken(s.id) to one))
             Repo.db.collection("pokeRank").document("arc-$no").set(f, com.google.firebase.firestore.SetOptions.merge())
+            arcWeb(s, gr, System.currentTimeMillis())
+        }
+    }
+
+    /** 정도 카드(웹)에서 출결번호로 찾을 수 있게 카드 서버에도 적어 둬요 (로그인 없이 읽는 곳). t=0 이면 출석 시간은 안 바꿔요 */
+    fun arcWeb(s: Student, gr: String = if (s.gem.isBlank()) "" else Loot.rarityOf(s.gem).code, t: Long = 0L) {
+        runCatching {
+            val no = cardNo(s)
+            if (no.length < 4 || s.name.isBlank()) return
+            val tok = attToken(s.id)
+            val o = org.json.JSONObject().put("n", s.name.trim()).put("lv", s.level).put("gr", gr).put("st", s.streak)
+            if (t > 0) o.put("t", t)
+            val body = o.toString()
+            Thread {
+                runCatching {
+                    val c = java.net.URL("https://taekwondo-wordgame-default-rtdb.asia-southeast1.firebasedatabase.app/cardz/arc/$no/$tok.json?x-http-method-override=PATCH").openConnection() as java.net.HttpURLConnection
+                    c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 8000
+                    c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    c.responseCode; c.disconnect()
+                }
+            }.start()
         }
     }
     private fun maskName(n: String): String {

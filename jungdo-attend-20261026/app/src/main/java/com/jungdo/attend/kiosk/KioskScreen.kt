@@ -150,6 +150,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     // 12/3: 관장님(유종호)도 시험용으로 출결돼요 · 번호는 늘 0714
     val students = remember(allStudents) { allStudents.filter { it.isActive || (it.isStaff && it.status == com.jungdo.attend.data.StudentStatus.ACTIVE) }
         .map { if (it.name.trim() == "유종호" && it.attendNo != "0714") it.copy(attendNo = "0714") else it } }
+    // 정도 카드(웹) 번호 찾기용 명단: 앱을 켤 때 한 번 카드 서버에 적어 둬요
+    LaunchedEffect(students.size) { if (!preview && students.isNotEmpty()) students.forEach { com.jungdo.attend.data.PokeGift.arcWeb(it) } }
     val events by rememberEventsOfDay(day)
     val server by rememberDeviceStatus("server")
     val latest = remember(events) { events.sortedBy { it.clientTime }.associateBy { it.studentId } }

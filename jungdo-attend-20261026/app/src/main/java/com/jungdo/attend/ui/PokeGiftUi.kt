@@ -331,7 +331,7 @@ fun SmsStatusText(id: String) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
-    val no = s.attendNo.filter { it.isDigit() }
+    val no = PokeGift.cardNo(s)
     val url = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&n=${java.net.URLEncoder.encode(s.name.trim(), "UTF-8")}&kiosk=1"
     LaunchedEffect(s.id) { PokeGift.arcMark(s) }   // 폰에서 출결번호로 들어올 때 찾을 수 있게
     var failed by remember(s.id) { mutableStateOf(false) }
@@ -380,7 +380,7 @@ fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
 /** 정도 카드팩 QR: 찍으면 내 폰에서 바로 내 카드 기록으로 열려요 (출결번호 + 원생 연결표, 이름 · 전화번호는 안 들어가요) */
 @Composable
 fun CardPackQrDialog(s: Student, onDone: () -> Unit) {
-    val no = s.attendNo.filter { it.isDigit() }
+    val no = PokeGift.cardNo(s)
     val link = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&n=${java.net.URLEncoder.encode(s.name.trim(), "UTF-8")}"
     LaunchedEffect(s.id) { PokeGift.arcMark(s) }
     val bmp = remember { qrBmp(link) }
