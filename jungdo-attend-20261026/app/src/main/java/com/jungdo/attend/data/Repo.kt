@@ -790,6 +790,16 @@ object Repo {
          .addOnFailureListener { onDone(null, "인터넷을 확인하고 다시 눌러 주세요") }
     }
 
+    /** 정도 카드팩에서 보관함 골드로 결제: 서버 골드가 n 이상일 때만 빼요. onDone(성공, 남은 골드) */
+    fun spendGoldSafe(id: String, n: Int, onDone: (Boolean, Int) -> Unit) {
+        val ref = students().document(id)
+        db.runTransaction { tx ->
+            val gold = (tx.get(ref).getLong("gold") ?: 0L).toInt()
+            if (n <= 0 || gold < n) -(gold + 1) else { tx.update(ref, mapOf<String, Any>("gold" to FieldValue.increment(-n.toLong()))); gold - n }
+        }.addOnSuccessListener { r -> if (r < 0) onDone(false, -r - 1) else onDone(true, r) }
+         .addOnFailureListener { onDone(false, -1) }
+    }
+
     /** 성별 저장 ("남" / "여" / "" ). 명단 저장(studentData)이 덮어쓰지 않도록 따로 저장 */
     fun setGender(id: String, gender: String) {
         if (id.isNotBlank()) students().document(id).update(mapOf<String, Any>("gender" to gender))

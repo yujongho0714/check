@@ -19,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jungdo.attend.data.PokeGift
+import com.jungdo.attend.data.Repo
 import com.jungdo.attend.data.Student
 import com.jungdo.attend.ui.game.GameButton
 import com.jungdo.attend.ui.game.LocalGameTheme
@@ -335,6 +337,9 @@ fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
     val url = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&n=${java.net.URLEncoder.encode(cardMask(s.name), "UTF-8")}&kiosk=1"
     LaunchedEffect(s.id) { PokeGift.arcMark(s) }   // 폰에서 출결번호로 들어올 때 찾을 수 있게
     var failed by remember(s.id) { mutableStateOf(false) }
+    val sid = s.id
+    val goldNow = remember(s.id) { java.util.concurrent.atomic.AtomicInteger(s.gold) }
+    SideEffect { goldNow.set(s.gold) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFEAF2FF))) {
         if (failed) {
             Column(Modifier.align(Alignment.Center).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -351,6 +356,17 @@ fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                     setBackgroundColor(0xFFEAF2FF.toInt())
+                    val wv = this
+                    addJavascriptInterface(object {
+                        @android.webkit.JavascriptInterface fun gold(): Int = goldNow.get()
+                        @android.webkit.JavascriptInterface fun spend(n: Int, cb: String) {
+                            val f = cb.filter { it.isLetterOrDigit() || it == '_' }
+                            Repo.spendGoldSafe(sid, n) { ok, left ->
+                                if (left >= 0) goldNow.set(left)
+                                wv.post { wv.evaluateJavascript("window.$f && window.$f($ok,$left)", null) }
+                            }
+                        }
+                    }, "JDKiosk")
                     webViewClient = object : WebViewClient() {
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                             if (request.isForMainFrame) failed = true
