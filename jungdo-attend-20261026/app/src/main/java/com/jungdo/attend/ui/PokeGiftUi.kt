@@ -339,12 +339,16 @@ fun SmsStatusText(id: String) {
     Text(st, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
 }
 
+/** 카드 화면에 보일 이름: 가운데를 가려요 (홍*동) */
+private fun cardMask(n: String): String { val t = n.trim(); return when { t.length <= 1 -> t; t.length == 2 -> "${t.first()}*"; else -> "${t.first()}${"*".repeat(t.length - 2)}${t.last()}" } }
+
 /** 정도 카드팩을 키오스크 안에서 바로 열어요 (출결번호 + 원생 연결표로 자동 로그인 · kiosk=1 이면 앞사람 기록을 안 보여 줌) */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
     val no = s.attendNo.filter { it.isDigit() }
-    val url = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&kiosk=1"
+    val url = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&n=${java.net.URLEncoder.encode(cardMask(s.name), "UTF-8")}&kiosk=1"
+    LaunchedEffect(s.id) { PokeGift.arcMark(s) }   // 폰에서 출결번호로 들어올 때 찾을 수 있게
     var failed by remember(s.id) { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFEAF2FF))) {
         if (failed) {
@@ -378,7 +382,8 @@ fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
 @Composable
 fun CardPackQrDialog(s: Student, onDone: () -> Unit) {
     val no = s.attendNo.filter { it.isDigit() }
-    val link = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}"
+    val link = "https://yujongho0714.github.io/attack/cards/?no=$no&tk=${PokeGift.attToken(s.id)}&n=${java.net.URLEncoder.encode(cardMask(s.name), "UTF-8")}"
+    LaunchedEffect(s.id) { PokeGift.arcMark(s) }
     val bmp = remember { qrBmp(link) }
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFFEAF2FF)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
