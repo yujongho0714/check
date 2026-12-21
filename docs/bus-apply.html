@@ -278,7 +278,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221k"></script>
+<script src="busreq-core.js?v=20261221l"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -818,7 +818,8 @@ $('#spSend').onclick = async () => {
       add.forEach(m => cnt[m] = (cnt[m] || 0) + 1); del.forEach(m => cnt[m] = Math.max(0, (cnt[m] || 0) - 1));
       if (add.length || del.length) tx.set(cref, { d: cnt });
       const months = cur.filter(m => !del.includes(m)).concat(add).sort(), dates = months.flatMap(m => B.spDays(m));
-      const hist = ((ms.exists() && ms.data().hist) || []).concat([{ at: now, m: months }]).slice(-30);   // 바뀐 기록(환불 확인용)
+      const h0 = (ms.exists() && ms.data().hist) || (ms.exists() ? [{ at: ms.data().at, m: ms.data().cancel ? [] : (ms.data().months || []) }] : []);
+      const hist = h0.concat([{ at: now, m: months }]).slice(-30);   // 바뀐 기록(환불 확인용)
       tx.set(mref, months.length ? { months, dates, price: months.reduce((t, m) => t + B.spMonthPrice(m), 0), at: now, by: me.pid, n: me.name, hist } : { months: [], dates: [], price: 0, at: now, by: me.pid, n: me.name, cancel: true, hist });
       return { months };
     });
