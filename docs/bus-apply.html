@@ -97,6 +97,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .kinds button.on{border-color:var(--navy);background:var(--navy)}.kinds button.on b{color:var(--gold)}.kinds button.on i{color:#c9d3ee}
 .mon{margin-top:14px}.mt{font-weight:900;font-size:15px;margin-bottom:6px}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.grid5{grid-template-columns:repeat(5,1fr)}.cd.hol{background:#e5e7eb;border-color:#e5e7eb;color:#9ca3af;cursor:default}.cd.miss{background:#fde2e2;border-color:#fca5a5;color:#b91c1c}.cd.lock{outline:2px solid var(--gold)}
+.qh{position:absolute;right:0;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;border:1.5px solid var(--navy2);background:#fff;color:var(--navy2);font:inherit;font-size:16px;font-weight:900;line-height:1;cursor:pointer;box-shadow:0 2px 0 var(--line)}.qh:active{transform:translateY(-50%) scale(.92)}
 .sleg{display:flex;flex-wrap:wrap;gap:10px;font-size:12.5px;color:var(--sub);margin:4px 0 4px}.sleg span{display:flex;align-items:center;gap:4px}.k{width:12px;height:12px;border-radius:4px;display:inline-block;background:#fff;border:1.5px solid var(--line)}
 .k.on{background:var(--navy);border-color:var(--navy)}.k.sp{background:#f5c518;border-color:#f5c518}.k.ab{background:#0e7490;border-color:#0e7490}.k.miss{background:#fde2e2;border-color:#fca5a5}.k.hol{background:#e5e7eb;border-color:#e5e7eb}
 .cd .dots{display:flex;gap:3px;justify-content:center;margin-top:2px;height:6px}.cd .dots i{width:6px;height:6px;border-radius:50%;display:block}.dots .sp{background:#f5c518}.dots .ab{background:#0e7490}
@@ -138,7 +139,6 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </head>
 <body>
 <header style="position:relative">
-  <button id="helpBtn" type="button" style="position:absolute;right:16px;top:max(16px,env(safe-area-inset-top));border:1.5px solid #c9d3ee;background:transparent;color:#fff;border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;font-weight:800">도움말</button>
   <small>용인대 정도 태권도 2관</small>
   <h1>학부모 홈</h1>
   <p>차량·픽업, 특강, 결석 등록을 한곳에서 해요. 수련생 이름과 보호자 번호 뒤 4자리로 들어오시면 돼요.</p>
@@ -1007,13 +1007,16 @@ $('#meWithdraw').onclick = async () => {
   const N = 7, $h = id => document.getElementById(id); let i = 0, x0 = null;
   const show = k => { i = Math.max(0, Math.min(N - 1, k)); $h('helpImg').src = `help/help_${i}.jpg?v=20261221`; $h('helpNo').textContent = `${i + 1} / ${N}`; $h('helpPrev').disabled = i === 0; $h('helpNext').textContent = i === N - 1 ? '처음으로' : '다음'; };
   const open = () => { $h('help').classList.remove('hide'); show(0); try { localStorage.setItem('jd2-help-seen', '1'); } catch(e){} };
-  $h('helpBtn').onclick = open;
+  /* 메뉴마다 오른쪽 ? 버튼 → 그 메뉴 설명 그림 한 장 */
+  const MAP = [['#c1', 1], ['#gate', 2], ['#nameCard', 2], ['#rest', 3], ['#misscard', 3], ['#spTab', 4], ['#absTab', 5], ['#done', 6], ['#schTab', 6]];
+  MAP.forEach(([sel, n]) => { const box = document.querySelector(sel); const st = box && box.querySelector('.step'); if (!st || st.querySelector('.qh')) return;
+    st.style.position = 'relative'; st.insertAdjacentHTML('beforeend', `<button type="button" class="qh" data-h="${n}" aria-label="도움말">?</button>`); });
+  document.addEventListener('click', e => { const q = e.target.closest('.qh'); if (!q) return; e.preventDefault(); $h('help').classList.remove('hide'); show(+q.dataset.h); });
   $h('helpPrev').onclick = () => show(i - 1);
   $h('helpNext').onclick = () => show(i === N - 1 ? 0 : i + 1);
   $h('helpX').onclick = () => $h('help').classList.add('hide');
   $h('help').addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
   $h('help').addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
-  try { if (!localStorage.getItem('jd2-help-seen') && !navigator.webdriver) setTimeout(open, 600); } catch(e){}   // 처음 온 분께 한 번 자동으로
 })();
 </script>
 <script>
