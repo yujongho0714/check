@@ -85,7 +85,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .kinds i{display:block;font-style:normal;font-size:13px;color:var(--sub);font-weight:700;margin-top:5px;line-height:1.45}
 .kinds button.on{border-color:var(--navy);background:var(--navy)}.kinds button.on b{color:var(--gold)}.kinds button.on i{color:#c9d3ee}
 .mon{margin-top:14px}.mt{font-weight:900;font-size:15px;margin-bottom:6px}
-.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.grid5{grid-template-columns:repeat(5,1fr)}.cd.hol{background:#e5e7eb;border-color:#e5e7eb;color:#9ca3af;cursor:default}.cd.miss{background:#fde2e2;border-color:#fca5a5;color:#b91c1c}.cd.lock{outline:2px solid var(--gold)}
 .grid .h{text-align:center;font-size:12px;font-weight:800;color:var(--sub);padding:2px 0}
 .grid .h.su{color:#dc2626}.grid .h.sa{color:#2563eb}
 .cd{border:1.5px solid var(--line);background:#fff;border-radius:10px;height:44px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;padding:0}
@@ -271,7 +271,8 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <div id="dsum"></div>
     <div style="display:grid;gap:9px;margin-top:16px">
       <button class="btn line" id="edit">내용 고치기</button>
-      <button class="btn gold" id="sib">형제·자매도 신청하기</button>
+      <button class="btn gold" id="sib">형제·자매도 같은 일정으로 신청</button>
+      <button class="btn line" id="sib2">형제·자매는 다른 일정으로 신청</button>
       <button class="btn red" id="del">이 아이 신청 취소</button>
     </div>
   </section>
@@ -426,22 +427,27 @@ $('#kinds').onclick = e => { const b = e.target.closest('button'); if (!b) retur
 /* 3. 달력 */
 const months = (() => { const out = [], a = B.parse(B.FROM), z = B.parse(B.TO); for (let d = new Date(a.getFullYear(), a.getMonth(), 1); d <= z; d.setMonth(d.getMonth() + 1)) out.push([d.getFullYear(), d.getMonth()]); return out; })();
 const allOpen = (() => { const o = []; for (let d = B.parse(B.FROM); B.ymd(d) <= B.TO; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (pickable(k)) o.push(k); } return o; })();
+/* 평일(월~금)만 보이는 달력. 주말은 아예 안 나오고, 쉬는 날은 회색 */
+function wkCal(y, m, cell){
+  const first = new Date(y, m, 1), last = new Date(y, m + 1, 0).getDate();
+  let cells = '<span class="h">월</span><span class="h">화</span><span class="h">수</span><span class="h">목</span><span class="h">금</span>';
+  let lead = first.getDay() - 1; if (lead < 0 || lead > 4) lead = 0;
+  for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let d = 1; d <= last; d++){ const w = new Date(y, m, d).getDay(); if (w === 0 || w === 6) continue; cells += cell(B.ymd(new Date(y, m, d)), d); }
+  return `<div class="mon"><div class="mt">${y}년 ${m + 1}월</div><div class="grid grid5">${cells}</div></div>`;
+}
+const holTag = h => `<small>${esc(h.replace(' 연휴', '').replace(' 대체공휴일', '대체'))}</small>`;
 function drawCal(){
   const sel = new Set(st.dates);
   const wds = B.DAYS.map(([k, n]) => { const ds = allOpen.filter(d => B.wd(d) === k); const on = ds.length && ds.every(d => sel.has(d)); return `<button class="chip ${on ? 'on' : ''}" data-w="${k}">${n}</button>`; }).join('');
   const all = allOpen.length && allOpen.every(d => sel.has(d));
   $('#quick').innerHTML = `<div class="days">${wds}<button class="chip all ${all ? 'on' : ''}" data-w="all">월~금</button></div>
     <p class="note" style="margin:8px 0 0">요일을 누르면 그 요일이 한 번에 찍혀요. 안 오는 날은 달력에서 눌러서 빼 주세요.</p>`;
-  $('#cal').innerHTML = months.map(([y, m]) => {
-    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0).getDate();
-    let cells = '<span class="h su">일</span><span class="h">월</span><span class="h">화</span><span class="h">수</span><span class="h">목</span><span class="h">금</span><span class="h sa">토</span>';
-    for (let i = 0; i < first.getDay(); i++) cells += '<span></span>';
-    for (let d = 1; d <= last; d++){ const k = B.ymd(new Date(y, m, d)), w = new Date(y, m, d).getDay();
-      if (k < B.FROM || k > B.TO){ cells += '<span></span>'; continue; }
-      const can = pickable(k), h = B.HOLI[k];
-      cells += `<button class="cd ${can ? '' : 'off'} ${sel.has(k) ? 'on' : ''} ${w === 0 || h ? 'su' : w === 6 ? 'sa' : ''}" ${can ? `data-d="${k}"` : 'disabled'}>${d}${h ? `<small>${esc(h.replace(' 연휴', '').replace(' 대체공휴일', '대체'))}</small>` : ''}</button>`; }
-    return `<div class="mon"><div class="mt">${y}년 ${m + 1}월</div><div class="grid">${cells}</div></div>`;
-  }).join('');
+  $('#cal').innerHTML = months.map(([y, m]) => wkCal(y, m, (k, d) => {
+    if (k < B.FROM || k > B.TO) return '<span></span>';
+    const can = pickable(k), h = B.HOLI[k];
+    return h ? `<button class="cd hol" disabled>${d}${holTag(h)}</button>` : `<button class="cd ${can ? '' : 'off'} ${sel.has(k) ? 'on' : ''}" ${can ? `data-d="${k}"` : 'disabled'}>${d}</button>`;
+  })).join('');
   $('#calcnt').textContent = st.dates.length ? `${st.dates.length}일 골랐어요 (${B.md(st.dates[0])} ~ ${B.md(st.dates[st.dates.length - 1])})` : '아직 날짜를 고르지 않았어요';
 }
 function setDates(list){ const prev = new Set(st.dates); st.dates = [...new Set(list)].filter(d => pickable(d) || (B.locked(d) && prev.has(d))).sort(); const g = new Set(B.gaps(st.dates)); Object.keys(st.miss).forEach(k => { if (!g.has(k)) delete st.miss[k]; }); ensurePlans(); draw(); }
@@ -624,13 +630,20 @@ function showDone(b){
   const rows = (b.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => b.plans[d[0]])).map(([k, n]) => `<tr><td>${n}</td><td>${planText(b.plans[k])}</td></tr>`).join('');
   const miss = Object.entries(b.miss).map(([d, m]) => `${B.md(d)} ${m.r === 'etc' ? esc(m.t) : B.MISS.find(x => x[0] === m.r)[1]}`).join('<br>');
   const kept = Object.entries(b.fix || {}).filter(([d, v]) => v).map(([d, v]) => `${B.md(d)} ${planText(v)}`).join('<br>');
-  $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${kept ? `<tr><td>마감돼서<br>그대로</td><td>${kept}</td></tr>` : ''}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
+  const dset = new Set(b.dates), mset = new Set(Object.keys(b.miss || {})), ms2 = [...new Set([...b.dates, ...mset].map(d => d.slice(0, 7)))].sort();
+  const dcal = ms2.map(mm => wkCal(+mm.slice(0, 4), +mm.slice(5) - 1, (k, d) => { const h = B.HOLI[k];
+    return h ? `<span class="cd hol">${d}${holTag(h)}</span>` : dset.has(k) ? `<span class="cd on">${d}</span>` : mset.has(k) ? `<span class="cd miss">${d}<small>빠짐</small></span>` : `<span class="cd off">${d}</span>`; })).join('');
+  $('#dsum').innerHTML = `<div class="dcal">${dcal}</div><p class="note" style="margin:6px 0 10px">진한 칸: 오는 날 ${b.dates.length}일 · 빨간 칸: 빠지는 날 · 회색: 쉬는 날</p><table class="sum">${rows}${kept ? `<tr><td>마감돼서<br>그대로</td><td>${kept}</td></tr>` : ''}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
   const td = today, tm = B.ymd(new Date(Date.now() + 864e5));
   const soon = b.dates.includes(td) || b.dates.includes(tm) || Object.keys(b.miss).some(d => d === td || d === tm);
   $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? `<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장(${telA()})에 전화나 문자로도 꼭 알려 주세요.</b>` : ''}</p>`);
   $('#done').classList.remove('hide'); scrollTo(0, 0);
 }
 $('#edit').onclick = () => setTab('bus');
+$('#sib2').onclick = async () => {
+  await logout(true);
+  $('#ph').value = me0d4; msg1('형제·자매 이름을 적고 들어가기를 눌러 주세요. 새로 처음부터 고르시면 돼요.', 0); $('#nm').focus();
+};
 $('#sib').onclick = async () => {
   sibCarry = JSON.parse(JSON.stringify(st));
   Object.values(sibCarry.plans).forEach(v => { if (v && (v.k || sibCarry.kind) === 'pick'){ delete v.pk; } });
@@ -671,14 +684,10 @@ const absOpenDay = d => { const w = B.parse(d).getDay(); return w >= 1 && w <= 5
 function absMonths(){ const n = new Date(), out = []; for (let k = -1; k <= 2; k++){ const d = new Date(n.getFullYear(), n.getMonth() + k, 1); out.push([d.getFullYear(), d.getMonth()]); } return out; }
 function absRange(d){ const t = new Date(); const lo = B.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 31)), hi = B.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 60)); return d >= lo && d <= hi; }
 function absCal(){
-  $('#acal').innerHTML = absMonths().map(([y, m]) => {
-    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0).getDate();
-    let cells = '<span class="h su">일</span><span class="h">월</span><span class="h">화</span><span class="h">수</span><span class="h">목</span><span class="h">금</span><span class="h sa">토</span>';
-    for (let i = 0; i < first.getDay(); i++) cells += '<span></span>';
-    for (let d = 1; d <= last; d++){ const k = B.ymd(new Date(y, m, d)), w = new Date(y, m, d).getDay(), can = absOpenDay(k) && absRange(k), h = B.HOLI[k];
-      cells += `<button class="cd ${can ? '' : 'off'} ${AB.dates.has(k) ? 'on' : ''} ${w === 0 || h ? 'su' : w === 6 ? 'sa' : ''}" ${can ? `data-d="${k}"` : 'disabled'}>${d}${k === today ? '<small>오늘</small>' : ''}</button>`; }
-    return `<div class="mon"><div class="mt">${y}년 ${m + 1}월</div><div class="grid">${cells}</div></div>`;
-  }).join('');
+  $('#acal').innerHTML = absMonths().map(([y, m]) => wkCal(y, m, (k, d) => {
+    const can = absOpenDay(k) && absRange(k), h = B.HOLI[k];
+    return h ? `<button class="cd hol" disabled>${d}${holTag(h)}</button>` : `<button class="cd ${can ? '' : 'off'} ${AB.dates.has(k) ? 'on' : ''}" ${can ? `data-d="${k}"` : 'disabled'}>${d}${k === today ? '<small>오늘</small>' : ''}</button>`;
+  })).join('');
   $('#acnt').textContent = AB.dates.size ? `${AB.dates.size}일 골랐어요: ${[...AB.dates].sort().map(B.md).join(', ')}` : '결석하는 날을 눌러 주세요 (지난 날도 한 달 안이면 고를 수 있어요)';
 }
 $('#acal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.d) return; AB.dates.has(b.dataset.d) ? AB.dates.delete(b.dataset.d) : AB.dates.add(b.dataset.d); absCal(); };
