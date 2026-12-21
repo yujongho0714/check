@@ -273,10 +273,50 @@ document.addEventListener('click', async e => { if (e.target.id !== 'spRecount')
   const { F, db } = FB; try { const sq = await F.getDocsFromServer(F.collection(db, 'spreq')), want = {}; sq.docs.forEach(d => { const x = d.data(); if (!x.cancel) (x.months || []).forEach(m => want[m] = (want[m] || 0) + 1); });
     await F.setDoc(F.doc(db, 'spCnt', 'main'), { d: want }); loadSp(); } catch(er){ alert('실패: ' + (er.code || er.message)); } });
 
+/* ── 인정한 병결·여행 → 올인원 결석 기록(absences/날짜_원생)에 넣어 수련비 차감에 잡히게 ──
+   · 그날이 다 지난 뒤에만 넣어요(미리 낸 여행인데 실제로 온 날, 정오 뒤 결석과 올인원 차량 화면이 어긋나는 일 막기)
+   · 그날 출석(IN) 기록이 있으면 넣지 않고 '확인 필요'로
+   · 문자 자동 결석(auto)이 이미 있으면 앱 인정 기록으로 바꿔요(문자 취소 때 같이 지워지지 않게)
+   · 원장님이 직접 적은 기록은 건드리지 않고, 종류가 다르면 '확인 필요'로 */
+let AIO = [];
+async function syncAllinone(){
+  const { F, db } = FB, today = B.ymd(new Date()), out = [];
+  const ok = x => !x.cancel && x.type !== 'etc' && (x.files || []).length && (o => o && o.ok && o.at === x.at)(OKS[x.kid + '|' + x.d]);
+  const xs = ABS.filter(x => x.d < today && (ok(x) || (OKS[x.kid + '|' + x.d] || {}).aio));   // 넣을 것 + 예전에 넣은 것(다시 확인)
+  for (const x of xs){
+    const sid = KIDS[x.kid] && KIDS[x.kid].sid, name = kidName(x.kid), kind = x.type === 'sick' ? 'sick' : 'trip';
+    if (!sid){ out.push(`${name} ${B.md(x.d)}: 올인원 명단과 못 이었어요`); continue; }
+    try {
+      const ev = await F.getDocs(F.query(F.collection(db, 'events'), F.where('studentId', '==', sid), F.where('day', '==', x.d)));
+      const came = ev.docs.some(e => e.data().type === 'IN'), want = ok(x) && !came;
+      const ref = F.doc(db, 'absences', `${x.d}_${sid}`), oref = F.doc(db, 'absApprove', x.kid, 'ok', x.d);
+      const r = await F.runTransaction(db, async tx => {
+        const a = await tx.get(ref), v = a.exists() ? a.data() : null, o = (await tx.get(oref)).data() || {}, src = (await tx.get(F.doc(db, 'absences', x.kid, 'abs', x.d))).data() || {};
+        const mineDoc = v && v.src === 'busapply' && String(v.abs || '').startsWith(x.kid + '|');
+        const still = want && !src.cancel && src.at === x.at;
+        if (!still){ if (mineDoc){ tx.delete(ref); return 'pulled'; } return came && ok(x) ? 'came' : 'skip'; }   // 취소·인정 철회·출석 → 앱이 넣은 기록만 뺌
+        const mark = () => { if (!o.aio) tx.set(oref, { ...o, aio: Date.now() }); };
+        const body = { day: x.d, studentId: sid, name: KIDS[x.kid].name, reason: `${kind === 'sick' ? '병결' : '여행'} (학부모 앱 · 사진 확인)${x.note ? ' ' + x.note.slice(0, 40) : ''}`, kind, src: 'busapply', abs: x.kid + '|' + x.at, auto: false, createdAt: F.serverTimestamp() };
+        if (!v){ if (o.aio) return 'gone'; tx.set(ref, body); mark(); return 'put'; }   // 넣은 뒤 없어졌으면 원장님이 지운 것 → 다시 안 넣음
+        if (v.src === 'busapply'){ if (!mineDoc) return 'other-kid'; if (v.abs === body.abs){ mark(); return 'same'; } tx.set(ref, body); mark(); return 'put'; }
+        if (v.auto){ tx.set(ref, body); mark(); return 'auto'; }
+        return v.kind === kind ? 'same' : `diff:${v.kind || '결석'}`;
+      });
+      if (r === 'came') out.push(`${name} ${B.md(x.d)}: 결석 인정했는데 그날 출석 기록이 있어요 — 차감 안 넣음`);
+      if (r === 'pulled') out.push(`${name} ${B.md(x.d)}: ${came ? '그날 출석 기록이 나와서' : '결석이 취소·변경돼서'} 앱이 넣었던 차감을 뺐어요`);
+      if (r === 'gone') out.push(`${name} ${B.md(x.d)}: 앱에서 인정해서 올인원에 넣었는데 올인원에서 지워졌어요 — 차감 빠짐 (일부러 지운 거면 괜찮아요)`);
+      if (r === 'other-kid') out.push(`${name} ${B.md(x.d)}: 올인원 같은 칸에 다른 아이 앱 기록이 있어요 — 계정 연결 확인 필요, 손대지 않음`);
+      if (String(r).startsWith('diff:')) out.push(`${name} ${B.md(x.d)}: 올인원엔 '${r.slice(5) === 'other' ? '개인 사정' : r.slice(5)}'(으)로 직접 적혀 있어요. 앱에선 ${kind === 'sick' ? '병결' : '여행'} 인정 — 올인원에서 맞춰 주세요`);
+    } catch(e){ console.log('aio', e); out.push(`${name} ${B.md(x.d)}: 올인원에 넣지 못했어요(다음에 다시)`); }
+  }
+  AIO = out; drawAbs();
+}
+
 /* ── 결석 사진 확인 (인정해야 수련비 차감) ── */
 function drawAbs(){
   const xs = ABS.filter(x => !x.cancel && x.type !== 'etc' && (x.files || []).length && !(o => o && o.at === x.at)(OKS[x.kid + '|' + x.d])).sort((a, b) => a.d.localeCompare(b.d));
-  $('#absq').innerHTML = xs.length ? `<div class="warn" style="background:#eef6ff;border-color:#1d4ed8;color:#0b2b66"><b>결석 사진 확인 ${xs.length}건</b> — 사진을 보고 인정하면 수련비 차감 대상이 돼요${xs.map(x => `<div style="margin-top:6px"><b>${esc(kidName(x.kid))}</b> ${B.md(x.d)} ${ATYPE[x.type]} ${esc(x.note || '')} <button data-pv="${x.kid}|${x.d}">사진 ${x.files.length}장 보기</button> <button data-ok="${x.kid}|${x.d}">인정</button> <button class="g" data-no="${x.kid}|${x.d}">인정 안 함</button><div class="pv" id="pv-${x.kid}-${x.d}"></div></div>`).join('')}</div>` : '';
+  const aio = AIO.length ? `<div class="warn" style="background:#fff1f2;border-color:#be123c;color:#4c0519"><b>수련비 차감 확인 ${AIO.length}건</b>${AIO.map(t => `<div>${esc(t)}</div>`).join('')}</div>` : '';
+  $('#absq').innerHTML = aio + (xs.length ? `<div class="warn" style="background:#eef6ff;border-color:#1d4ed8;color:#0b2b66"><b>결석 사진 확인 ${xs.length}건</b> — 사진을 보고 인정하면 수련비 차감 대상이 돼요${xs.map(x => `<div style="margin-top:6px"><b>${esc(kidName(x.kid))}</b> ${B.md(x.d)} ${ATYPE[x.type]} ${esc(x.note || '')} <button data-pv="${x.kid}|${x.d}">사진 ${x.files.length}장 보기</button> <button data-ok="${x.kid}|${x.d}">인정</button> <button class="g" data-no="${x.kid}|${x.d}">인정 안 함</button><div class="pv" id="pv-${x.kid}-${x.d}"></div></div>`).join('')}</div>` : '');
 }
 $('#absq').onclick = async e => {
   const t = e.target.dataset, key = t.pv || t.ok || t.no; if (!key) return;
@@ -288,7 +328,7 @@ $('#absq').onclick = async e => {
   const ok = !!t.ok; let memo = '';
   if (!ok){ const m = prompt('인정 안 하는 이유 (부모님 화면에 보여요)', '사진으로 확인이 어려워요'); if (m === null) return; memo = m.slice(0, 100); }
   try { const { F, db } = FB; const r = await F.runTransaction(db, async tx => { const c = await tx.get(F.doc(db, 'absences', kid, 'abs', d)); if (!c.exists() || c.data().at !== x.at || c.data().cancel) return 'changed'; const o0 = await tx.get(F.doc(db, 'absApprove', kid, 'ok', d)); if (o0.exists() && o0.data().at === x.at) return 'done'; tx.set(F.doc(db, 'absApprove', kid, 'ok', d), { ok, at: x.at, memo, when: Date.now() }); return 'ok'; });
-    if (r === 'changed') alert('그사이 부모님이 결석을 바꾸셨어요. 새로 불러올게요. 다시 확인해 주세요'); if (r === 'done') alert('다른 곳에서 이미 처리했어요'); sig = ''; load(); }
+    if (r === 'changed') alert('그사이 부모님이 결석을 바꾸셨어요. 새로 불러올게요. 다시 확인해 주세요'); if (r === 'done') alert('다른 곳에서 이미 처리했어요'); sig = ''; await load(); syncAllinone(); }
   catch(er){ alert('저장하지 못했어요: ' + (er.code || er.message)); }
 };
 
@@ -305,7 +345,7 @@ async function syncParents(){
       const pid = email.replace(/@jungdo\.parent$/, ''), s = S[a.sid]; if (!s) continue;
       const i = (s.phones || []).findIndex(p => C.last4(p) === a.d4), label = (s.phoneLabels || [])[i] || '', rel = relOf(label);
       byPid[pid] = { sid: a.sid, kid: a.kid, rel, label, s };
-      KIDS[a.kid] = { name: s.name, d4s: [...(KIDS[a.kid] ? [KIDS[a.kid].d4s] : []), a.d4].join('/') };
+      KIDS[a.kid] = { name: s.name, sid: a.sid, d4s: [...(KIDS[a.kid] ? [KIDS[a.kid].d4s] : []), a.d4].join('/') };
     }
     // 1) 학부모 요청을 빈칸에만 넣기 (이미 적힌 성함은 안 바꿈)
     PREQ = [];
@@ -326,7 +366,7 @@ async function syncParents(){
       const cur = await F.getDoc(F.doc(db, 'parentInfo', pid));
       if (!cur.exists() || cur.data().named !== want.named || cur.data().label !== want.label) await F.setDoc(F.doc(db, 'parentInfo', pid), { ...want, at: Date.now() });
     }
-    drawParents(S); await purgePhotos(); sig = ''; load();
+    drawParents(S); await purgePhotos(); await syncAllinone(); sig = ''; load();
   } catch(e){ console.log(e); $('#parents').innerHTML = `<div class="warn">보호자 성함 맞추기 실패: ${esc(e.code || e.message)}</div>`; }
 }
 /* 결석 증빙 사진: 결석한 날로부터 3달이 지나면 지움 (인정 기록은 남음) — 개인정보 안내와 같음 */
