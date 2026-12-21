@@ -93,7 +93,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .cd.off{background:#f3f4f6;border-color:#f3f4f6;color:#b8bec9;cursor:default}
 .cd.su{color:#dc2626}.cd.sa{color:#2563eb}.cd.off.su,.cd.off.sa{opacity:.6}
 .cd.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
-.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r3.r2{grid-template-columns:1fr 1fr}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r5{grid-template-columns:repeat(5,1fr)}.rng{margin-top:14px;padding:12px;border:1.5px dashed var(--line);border-radius:14px;background:#fafbfd}.rrow{display:flex;align-items:center;gap:6px;font-weight:800}.rrow .sel{flex:1;min-width:0}.r3.r2{grid-template-columns:1fr 1fr}
 .rb{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;color:#374151}
 .rb.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
 .r3.sm .rb{padding:7px 2px;font-size:13px}
@@ -184,6 +184,12 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
         <div class="step"><b>3</b>오는 날짜</div>
         <div class="quick" id="quick"></div>
         <div id="cal"></div>
+        <div class="rng" id="rng">
+          <div class="sub" style="margin-top:0">여행·병결로 며칠 빠지면 (기간으로 한 번에 빼기)</div>
+          <div class="rrow"><select id="rFrom" class="sel"></select><span>부터</span><select id="rTo" class="sel"></select><span>까지</span></div>
+          <div class="r3 r2" style="margin-top:6px"><button class="rb" data-rg="trip">여행으로 빼기</button><button class="rb" data-rg="sick">병결로 빼기</button></div>
+          <p class="note" style="margin:6px 0 0">차량에서만 빠져요. 수련비 차감은 [결석 등록] 탭에서 사진과 함께 올려 주세요.</p>
+        </div>
         <p class="note" id="calcnt"></p>
       </section>
       <section class="card hide" id="misscard">
@@ -279,7 +285,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221l"></script>
+<script src="busreq-core.js?v=20261221m"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -458,13 +464,22 @@ $('#cal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.da
   sel.has(b.dataset.d) ? sel.delete(b.dataset.d) : sel.add(b.dataset.d); setDates([...sel]); };
 
 /* 빠지는 날 이유 */
+function drawRange(){
+  const o = allOpen.filter(d => !B.locked(d)).map(d => `<option value="${d}">${B.md(d)}</option>`).join('');
+  const f = $('#rFrom').value, t = $('#rTo').value; $('#rFrom').innerHTML = o; $('#rTo').innerHTML = o;
+  if (f) $('#rFrom').value = f; if (t) $('#rTo').value = t;
+}
+$('#rng').onclick = e => { const r = e.target.dataset.rg; if (!r) return; let a = $('#rFrom').value, b = $('#rTo').value; if (!a || !b) return; if (a > b) [a, b] = [b, a];
+  const ds = allOpen.filter(d => d >= a && d <= b && !B.locked(d)); if (!ds.length) return;
+  ds.forEach(d => { st.dates = st.dates.filter(x => x !== d); st.miss[d] = { r, t: '' }; });
+  toast(`${B.md(a)}~${B.md(b)} ${ds.length}일을 ${r === 'trip' ? '여행' : '병결'}으로 뺐어요`); draw(); };
 function drawMiss(){
   const g = B.gaps(st.dates);
   $('#misscard').classList.toggle('hide', !g.length); if (!g.length) return;
   const allR = g.every(d => st.miss[d] && st.miss[d].r === g.map(x => st.miss[x] && st.miss[x].r)[0]) ? (st.miss[g[0]] || {}).r : '';
   $('#missall').innerHTML = `<div class="sub" style="margin-top:0">한 번에 고르기</div><div class="r3">${B.MISS.map(([k, n]) => `<button class="rb ${allR === k ? 'on' : ''}" data-all="${k}">${n}</button>`).join('')}</div>`;
   $('#misslist').innerHTML = g.map(d => { const m = st.miss[d] || {};
-    return `<div class="mr"><b>${B.md(d)}</b><div class="r3 sm">${B.MISS.map(([k, n]) => `<button class="rb ${m.r === k ? 'on' : ''}" data-d="${d}" data-r="${k}">${n.replace(' 다녀요', '')}</button>`).join('')}</div>
+    return `<div class="mr"><b>${B.md(d)}</b><div class="r3 r5 sm">${B.MISS.map(([k, n]) => `<button class="rb ${m.r === k ? 'on' : ''}" data-d="${d}" data-r="${k}">${n.replace(' 다녀요', '')}</button>`).join('')}</div>
       ${m.r === 'etc' ? `<input type="text" class="why" data-d="${d}" maxlength="40" placeholder="이유 (예: 가족여행, 휴원)" value="${esc(m.t || '')}">` : ''}</div>`; }).join('');
 }
 $('#missall').onclick = e => { const k = e.target.dataset.all; if (!k) return; B.gaps(st.dates).forEach(d => st.miss[d] = { r: k, t: (st.miss[d] || {}).t || '' }); drawMiss(); };
@@ -537,7 +552,7 @@ function draw(){
   document.querySelectorAll('#kinds button').forEach(b => b.classList.toggle('on', b.dataset.k === st.kind));
   $('#after').classList.toggle('hide', !st.kind); $('#dock').classList.toggle('hide', !st.kind || $('#rest').classList.contains('hide'));
   if (!st.kind) return;
-  ensurePlans(); drawCal(); drawMiss(); drawPlan(); $('#del2').classList.toggle('hide', !(me && me.saved));
+  ensurePlans(); drawCal(); drawRange(); drawMiss(); drawPlan(); $('#del2').classList.toggle('hide', !(me && me.saved));
 }
 
 /* 보내기 */
@@ -632,7 +647,7 @@ function showDone(b){
   const kept = Object.entries(b.fix || {}).filter(([d, v]) => v).map(([d, v]) => `${B.md(d)} ${planText(v)}`).join('<br>');
   const dset = new Set(b.dates), mset = new Set(Object.keys(b.miss || {})), ms2 = [...new Set([...b.dates, ...mset].map(d => d.slice(0, 7)))].sort();
   const dcal = ms2.map(mm => wkCal(+mm.slice(0, 4), +mm.slice(5) - 1, (k, d) => { const h = B.HOLI[k];
-    return h ? `<span class="cd hol">${d}${holTag(h)}</span>` : dset.has(k) ? `<span class="cd on">${d}</span>` : mset.has(k) ? `<span class="cd miss">${d}<small>빠짐</small></span>` : `<span class="cd off">${d}</span>`; })).join('');
+    return h ? `<span class="cd hol">${d}${holTag(h)}</span>` : dset.has(k) ? `<span class="cd on">${d}</span>` : mset.has(k) ? `<span class="cd miss">${d}<small>${esc(((B.MISS.find(x => x[0] === b.miss[k].r) || [, '빠짐'])[1]).replace(' 다녀요', ''))}</small></span>` : `<span class="cd off">${d}</span>`; })).join('');
   $('#dsum').innerHTML = `<div class="dcal">${dcal}</div><p class="note" style="margin:6px 0 10px">진한 칸: 오는 날 ${b.dates.length}일 · 빨간 칸: 빠지는 날 · 회색: 쉬는 날</p><table class="sum">${rows}${kept ? `<tr><td>마감돼서<br>그대로</td><td>${kept}</td></tr>` : ''}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
   const td = today, tm = B.ymd(new Date(Date.now() + 864e5));
   const soon = b.dates.includes(td) || b.dates.includes(tm) || Object.keys(b.miss).some(d => d === td || d === tm);
