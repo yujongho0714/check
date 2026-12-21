@@ -41,6 +41,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .btn:disabled{opacity:.45}
 .note{font-size:13.5px;color:var(--sub);line-height:1.55;margin:10px 0 0}
 .note.ok{color:var(--ok);font-weight:700}.note.bad{color:var(--bad);font-weight:700}
+.spm{display:grid;grid-template-columns:1fr 1fr;gap:10px}.spm button{border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:14px 8px;font:inherit;text-align:center;cursor:pointer}.spm button b{display:block;font-size:19px;font-weight:900}.spm button span{display:block;font-size:13px;color:var(--sub);margin-top:2px}.spm button.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}.spm button.on span{color:#cbd5e1}.spm button:disabled{background:#f3f4f6;color:#9ca3af;cursor:default}.acct{margin:12px 0 10px;padding:14px;border-radius:14px;background:#f6f8fc;border:1px dashed var(--navy2);font-size:16.5px;line-height:1.5;text-align:center}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two .btn{font-size:15px;padding:13px 6px}.cd .left{display:block;font-size:10.5px;font-weight:700;color:var(--sub)}.cd.full{background:#f3f4f6;color:#b8bec9}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:#eef1f6;border-radius:12px;padding:4px;gap:4px}
 .seg button{border:0;background:none;padding:11px 6px;border-radius:9px;font:inherit;font-size:15px;font-weight:800;color:var(--sub);cursor:pointer}
 .seg button.on{background:#fff;color:var(--navy);box-shadow:0 2px 6px rgba(0,0,0,.08)}
@@ -107,8 +108,8 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .chk{display:flex;gap:9px;align-items:flex-start;margin-top:12px;font-size:14.5px;line-height:1.5;cursor:pointer}.chk input{width:20px;height:20px;margin-top:2px;flex:none}
 .ctab td{font-size:13.5px}.ctab td:first-child{width:64px}
 .sel{width:100%;font:inherit;font-size:16px;padding:12px;border:1.5px solid var(--line);border-radius:12px;background:#fafbfd}
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#eef1f6;border-radius:14px;padding:4px;margin-bottom:14px}
-.tabs button{border:0;background:none;padding:12px 4px;border-radius:11px;font:inherit;font-size:15px;font-weight:900;color:var(--sub);cursor:pointer}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#eef1f6;border-radius:14px;padding:4px;margin-bottom:14px}
+.tabs button{border:0;background:none;padding:12px 2px;border-radius:11px;font:inherit;font-size:14px;white-space:nowrap;letter-spacing:-.3px;font-weight:900;color:var(--sub);cursor:pointer}
 .tabs button.on{background:var(--navy);color:var(--gold)}
 .thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.thumbs div{position:relative}.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
 .thumbs button{position:absolute;top:3px;right:3px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(12,20,40,.75);color:#fff;font-weight:900;cursor:pointer}
@@ -153,7 +154,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     </table>
     <label class="chk"><input type="checkbox" id="cGuard"> <span><b>[필수]</b> 수련생의 보호자(법정대리인)입니다.</span></label>
     <label class="chk"><input type="checkbox" id="cGen"> <span><b>[필수]</b> 위 개인정보 수집·이용에 동의합니다.</span></label>
-    <label class="chk"><input type="checkbox" id="cHealth"> <span><b>[선택]</b> 병결 인정을 위해 결석계·진료비 영수증·약 봉투 사진에 담긴 <b>건강 정보</b>를 받는 것에 따로 동의합니다. 동의하지 않아도 다른 신청은 다 할 수 있고, 병결 차감만 안 돼요.</span></label>
+    <label class="chk"><input type="checkbox" id="cHealth"> <span><b>[선택]</b> 병결 인정을 위해 결석계·진료비 영수증·약 봉투 사진에 담긴 <b>건강 정보</b>를 받는 것에 따로 동의합니다. 동의하지 않아도 다른 신청은 다 할 수 있어요. 다만 병결로는 등록할 수 없고 '기타' 결석으로만 적을 수 있어요(차감 없음).</span></label>
     <button class="btn gold" id="cOk" style="margin-top:12px">동의하고 시작</button>
   </section>
 
@@ -167,7 +168,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
   </section>
 
-  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량 · 픽업</button><button data-t="abs">결석 등록</button><button data-t="me">내 정보</button></nav>
+  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sp">특강</button><button data-t="abs">결석 등록</button><button data-t="me">내 정보</button></nav>
 
   <div id="rest" class="hide">
     <section class="card">
@@ -202,6 +203,25 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       </section>
       <button class="btn red hide" id="del2" style="margin-bottom:14px">이 아이 신청 취소</button>
     </div>
+  </div>
+
+  <div id="spTab" class="hide">
+    <section class="card">
+      <div class="step"><b>1</b><span id="spTitle">특강</span></div>
+      <table class="sum" id="spInfo"></table>
+      <div class="step" style="margin-top:16px"><b>2</b>들을 달을 골라 주세요</div>
+      <div id="scal" class="spm"></div>
+      <p class="note" id="scnt"></p>
+    </section>
+    <section class="card">
+      <div class="step"><b>3</b>특강비 · 입금 계좌</div>
+      <div id="spPrice"></div>
+      <div class="acct"><div><b id="spBank"></b><br><span id="spHolder"></span></div></div>
+      <div class="two"><button class="btn line" id="cpAll">은행명까지 복사</button><button class="btn line" id="cpNum">계좌번호만 복사</button></div>
+      <p class="note">입금은 수련생 이름으로 해 주시면 확인이 빨라요. 1부 특강 등·하원 차량은 [차량 · 픽업] 탭에서 '특강'을 골라 따로 신청해 주세요.</p>
+    </section>
+    <button class="btn gold" id="spSend">특강 신청 저장</button>
+    <p class="note" id="spState" style="text-align:center"></p>
   </div>
 
   <div id="absTab" class="hide">
@@ -257,7 +277,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221h"></script>
+<script src="busreq-core.js?v=20261221i"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -273,7 +293,8 @@ const toast = t => { const d = document.createElement('div'); d.className = 'toa
 const busy = on => { let b = $('.busy'); if (on && !b){ b = document.createElement('div'); b.className = 'busy'; b.innerHTML = '<div>잠시만요</div>'; document.body.appendChild(b); } else if (!on && b) b.remove(); };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const place = s => s.replace(/\n/g, ' ');
-const today = B.ymd(new Date());
+let today = B.ymd(new Date());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && today !== B.ymd(new Date())) location.reload(); });
 const pickable = d => B.open(d) && !B.locked(d);
 $('#kinds').innerHTML = $('#kinds').innerHTML.replace('${SCHOOL}', B.SCHOOL);
 const telA = () => B.PHONE ? `<a href="tel:${B.PHONE.replace(/-/g, '')}" style="color:#0c1428;font-weight:900">${B.PHONE}</a>` : '';
@@ -335,7 +356,7 @@ async function afterLogin(){
   me.health = !!(me.consent && me.consent.health);
   show('#c1', false);
   if (!me.consent){ $('#cGuard').checked = $('#cGen').checked = $('#cHealth').checked = false; show('#gate', true); scrollTo(0, 0); return; }
-  await afterConsent();
+  try { await afterConsent(); } catch(e){ console.log(e); show('#c1', true); msg1('신청 화면을 불러오지 못했어요. 인터넷을 확인하고 들어가기를 다시 눌러 주세요.', 1); }
 }
 $('#cOk').onclick = async () => {
   if (!$('#cGuard').checked || !$('#cGen').checked) return toast('필수 두 가지에 체크해 주세요');
@@ -377,16 +398,16 @@ async function openMain(){
 }
 function setTab(t){
   document.querySelectorAll('#tabsBar button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  show('#rest', t === 'bus'); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me');
+  show('#rest', t === 'bus'); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp');
   $('#dock').classList.toggle('hide', !(t === 'bus' && st.kind));
-  if (t === 'bus') draw(); if (t === 'abs') absOpen(); if (t === 'me') meDraw();
+  if (t === 'bus') draw(); if (t === 'abs') absOpen(); if (t === 'me') meDraw(); if (t === 'sp') spOpen();
   scrollTo(0, 0);
 }
 $('#tabsBar').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
 async function loadBus(){
   const s = await FB.F.getDoc(FB.F.doc(FB.db, 'busreq', me.kid));
   const v = s.exists() ? s.data() : null;
-  me.loadedAt = v ? v.at : null; me.saved = !!(v && !v.cancel); me.prev = v && !v.cancel ? v : null;
+  me.loadedAt = v ? v.at : null; me.saved = !!(v && !v.cancel); me.prev = v && !v.cancel ? JSON.parse(JSON.stringify(v)) : null;
   if (v && !v.cancel) st = fromSaved(v);
   else if (sibCarry){ st = sibCarry; st.memo = ''; toast('방금 고른 내용을 미리 채워 뒀어요. 맞는지 보고 보내 주세요'); }
   else st = empty();
@@ -553,7 +574,7 @@ function clean(){
       if (pv.miss && pv.miss[d]) out.miss[d] = pv.miss[d]; else if (out.miss[d] && !(pv.miss || {})[d]) delete out.miss[d];
     });
     out.dates = [...nd].sort();
-  } else out.dates = out.dates.filter(d => !B.locked(d));
+  } else { const n0 = out.dates.length; out.dates = out.dates.filter(d => !B.locked(d)); held += n0 - out.dates.length; }
   if (Object.keys(fix).length) out.fix = fix;
   clean.held = held;
   return out;
@@ -567,7 +588,7 @@ $('#send').onclick = async () => {
     // 그사이 다른 보호자분이 먼저 고쳤으면 저장하지 않고 최신 내용을 다시 불러와요 (트랜잭션)
     const r = await txSave(body);
     if (r.conflict){ fresh(r.cur); busy(false); return; }
-    st.memo = body.memo; me.loadedAt = body.at; me.saved = true; me.prev = body; showDone(body);
+    st.memo = body.memo; me.loadedAt = body.at; me.saved = true; me.prev = JSON.parse(JSON.stringify(body)); showDone(body);
     if (clean.held) toast(`정오(12시)가 지난 날짜는 바꾸지 않고 그대로 두었어요. 오늘 바뀌는 건 도장으로 전화해 주세요 (${B.PHONE})`);
   } catch(err){ console.log(err); toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
   busy(false);
@@ -584,7 +605,7 @@ async function txSave(body){
 }
 /* 다른 보호자가 먼저 바꿨을 때: 최신 내용을 불러오고 안내 */
 function fresh(curV){
-  me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel); me.prev = curV && !curV.cancel ? curV : null;
+  me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel); me.prev = curV && !curV.cancel ? JSON.parse(JSON.stringify(curV)) : null;
   if (curV && !curV.cancel){ st = fromSaved(curV); $('#memo').value = st.memo; toast('그사이 다른 보호자분이 먼저 고쳤어요. 새 내용을 불러왔으니 확인하고 다시 보내 주세요'); }
   else if (curV && curV.cancel){ st = empty(); $('#memo').value = ''; toast('그사이 다른 보호자분이 이 신청을 취소했어요. 새로 신청하려면 처음부터 다시 골라 주세요'); }
   else { st = empty(); $('#memo').value = ''; toast('저장된 신청이 없어요. 처음부터 다시 골라 주세요'); }
@@ -618,8 +639,8 @@ let me0d4 = '';
 async function logout(keepD4){
   me0d4 = keepD4 && me ? me.d4 : '';
   try { await FB.A.signOut(FB.auth); } catch(e){}
-  me = null; st = empty(); sess++;
-  AB.dates.clear(); AB.type = ''; AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; $('#anote').value = ''; $('#alist').innerHTML = ''; $('#pn').value = '';
+  me = null; st = empty(); sess++; SPX.sel = new Set(); SPX.mine = []; SPX.at = null; show('#spTab', false);
+  AB.dates.clear(); AB.type = ''; AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; $('#anote').value = ''; $('#alist').innerHTML = ''; $('#pn').value = ''; if ($('#prel')) $('#prel').selectedIndex = 0;
   document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal();
   ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock'].forEach(id => show(id, false));
   show('#c1', true); $('#nm').value = ''; $('#ph').value = ''; scrollTo(0, 0);
@@ -636,8 +657,8 @@ $('#del').onclick = async () => {
     : { v: 2, n: me.name, cancel: true, at: Date.now(), by: me.pid, dates: [] };
   try { const r = await txSave(body);
     if (r.conflict){ fresh(r.cur); busy(false); return; }
-    st = empty(); $('#memo').value = ''; toast(keep.length ? '취소했어요. 오늘 정오가 지난 일정은 그대로 남아요' : '신청을 취소했어요');
-    await loadBus(); setTab('bus');
+    st = empty(); $('#memo').value = ''; toast(keep.length ? '취소했어요. 마감이 지난 날(오늘 정오 뒤·지난 날) 일정은 기록으로 남아요' : '신청을 취소했어요');
+    try { await loadBus(); } catch(e2){ me.prev = null; me.saved = false; } setTab('bus');
   } catch(e){ console.log(e); toast('취소하지 못했어요. 다시 눌러 주세요'); }
   busy(false);
 };
@@ -659,7 +680,8 @@ function absCal(){
   $('#acnt').textContent = AB.dates.size ? `${AB.dates.size}일 골랐어요: ${[...AB.dates].sort().map(B.md).join(', ')}` : '결석하는 날을 눌러 주세요 (지난 날도 한 달 안이면 고를 수 있어요)';
 }
 $('#acal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.d) return; AB.dates.has(b.dataset.d) ? AB.dates.delete(b.dataset.d) : AB.dates.add(b.dataset.d); absCal(); };
-$('#atype').onclick = e => { const b = e.target.closest('button'); if (!b) return; AB.type = b.dataset.a; document.querySelectorAll('#atype .rb').forEach(x => x.classList.toggle('on', x === b));
+$('#atype').onclick = e => { const b = e.target.closest('button'); if (!b) return; const was = AB.type; AB.type = b.dataset.a; document.querySelectorAll('#atype .rb').forEach(x => x.classList.toggle('on', x === b));
+  if (AB.type === 'etc' || (was === 'sick' && !me.health)){ AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; if (was === 'sick') $('#anote').value = ''; drawThumbs(); }
   if (AB.type === 'sick' && !me.health) healthAsk(); };
 function healthAsk(){
   if (confirm('병결 증빙(진료비 영수증·약 봉투 등)에는 건강 정보가 들어 있어요. 건강 정보를 받는 것에 따로 동의하시겠어요?\n\n동의하지 않으시면 병결로는 등록할 수 없고, \'기타\' 결석으로만 적을 수 있어요(차감 없음).'))
@@ -684,7 +706,7 @@ async function shrink(file){
     return { blob, url: URL.createObjectURL(blob) };
   } finally { URL.revokeObjectURL(url); }
 }
-function drawThumbs(){ $('#athumbs').innerHTML = AB.files.map((f, i) => `<div><img src="${f.url}" alt=""><button data-x="${i}" aria-label="사진 빼기">×</button></div>`).join(''); $('#aPick').classList.toggle('hide', AB.files.length >= 4); }
+function drawThumbs(){ $('#athumbs').innerHTML = AB.files.map((f, i) => `<div><img src="${f.url}" alt=""><button data-x="${i}" aria-label="사진 빼기">×</button></div>`).join(''); $('#aPick').classList.toggle('hide', AB.files.length >= 4 || AB.type === 'etc'); }
 $('#athumbs').onclick = e => { const i = e.target.dataset.x; if (i == null) return; const [f] = AB.files.splice(+i, 1); if (f) URL.revokeObjectURL(f.url); drawThumbs(); };
 $('#aSend').onclick = async () => {
   if (!AB.dates.size) return toast('결석하는 날을 골라 주세요');
@@ -692,18 +714,22 @@ $('#aSend').onclick = async () => {
   const note = $('#anote').value.trim().slice(0, 200);
   if (AB.type === 'etc' && !note) return toast('기타 이유를 적어 주세요');
   if (AB.type !== 'etc' && !AB.files.length && !confirm('사진이 없으면 결석으로만 적고 차감은 안 돼요. 이대로 등록할까요?')) return;
+  if (AB.dates.size > 10) return toast('한 번에 10일까지 등록할 수 있어요. 나눠서 등록해 주세요');
   if (AB.type === 'sick' && !me.health){ healthAsk(); return toast('병결은 건강 정보 동의가 있어야 등록돼요. 동의하지 않으시면 이유를 \'기타\'로 골라 주세요'); }
   busy(true);
   try {
     const { S, st: store, F, db } = FB, paths = [];
+    const pre = await Promise.all([...AB.dates].map(async d => { const [a, o] = await Promise.all([F.getDoc(F.doc(db, 'absences', me.kid, 'abs', d)), F.getDoc(F.doc(db, 'absApprove', me.kid, 'ok', d))]); return a.exists() && !a.data().cancel && o.exists() && o.data().ok && o.data().at === a.data().at ? B.md(d) : ''; }));
+    if (pre.some(Boolean)){ toast(`${pre.filter(Boolean).join(', ')}은 이미 도장에서 인정을 마쳤어요. 바꾸려면 도장으로 연락해 주세요`); busy(false); return; }
     for (const f of AB.files){ const p = `absence/${me.kid}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.jpg`; await S.uploadBytes(S.ref(store, p), f.blob, { contentType: 'image/jpeg' }); paths.push(p); }
-    const at = Date.now(), days = [...AB.dates].sort(), my = sess;
+    const days = [...AB.dates].sort(), my = sess; let at = Date.now();
     const res = await F.runTransaction(db, async tx => {
       const cur = [];
       for (const d of days){ const a = await tx.get(F.doc(db, 'absences', me.kid, 'abs', d)), o = await tx.get(F.doc(db, 'absApprove', me.kid, 'ok', d)); cur.push([d, a.exists() ? a.data() : null, o.exists() ? o.data() : null]); }
-      const done = cur.filter(([d, a, o]) => a && !a.cancel && o && o.at === a.at).map(([d]) => B.md(d));
+      at = Date.now();   // 재시도 때도 지금 시각으로
+      const done = cur.filter(([d, a, o]) => a && !a.cancel && o && o.ok && o.at === a.at).map(([d]) => B.md(d));
       if (done.length) return { done };
-      for (const [d, a] of cur){ const first = a && !a.cancel && a.first ? a.first : at;
+      for (const [d, a] of cur){ const first = a && !a.cancel ? (a.first || a.at) : at;
         tx.set(F.doc(db, 'absences', me.kid, 'abs', d), { type: AB.type, note, files: paths, at, by: me.pid, first }); }
       return { ok: 1 };
     });
@@ -711,7 +737,7 @@ $('#aSend').onclick = async () => {
     if (res.done){ toast(`${res.done.join(', ')}은 이미 도장에서 확인을 마쳤어요. 바꾸려면 도장으로 연락해 주세요`); busy(false); absList(); return; }
     const late = days.filter(d => B.locked(d) && d === today);
     toast(late.length ? '결석을 등록했어요. 오늘 차량은 정오가 지나 도장으로 전화 부탁드려요' : `${days.length}일 결석을 등록했어요`);
-    AB.dates.clear(); AB.type = ''; AB.files = []; $('#anote').value = ''; document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal(); absList();
+    AB.dates.clear(); AB.type = ''; AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; $('#anote').value = ''; document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal(); absList();
   } catch(e){ console.log(e); toast('등록하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
@@ -731,10 +757,71 @@ $('#alist').onclick = async e => { const d = e.target.dataset.c; if (!d) return;
   if (B.locked(d)) return toast('정오가 지난 날(지난 날 포함)은 도장으로 연락해서 취소해 주세요');
   try { const { F, db } = FB, ref = F.doc(db, 'absences', me.kid, 'abs', d);
     const r = await F.runTransaction(db, async tx => { const s = await tx.get(ref), o = await tx.get(F.doc(db, 'absApprove', me.kid, 'ok', d)); const a = s.data();
-      if (!a || a.cancel) return 'gone'; if (o.exists() && o.data().at === a.at) return 'done';
+      if (!a || a.cancel) return 'gone'; if (o.exists() && o.data().ok && o.data().at === a.at) return 'done';
       const { purged, ...rest } = a; tx.set(ref, { ...rest, cancel: true, at: Date.now(), by: me.pid }); return 'ok'; });
     if (r === 'done') toast('이미 도장에서 확인을 마친 결석이에요. 도장으로 연락해 주세요'); absList(); } catch(er){ toast('취소하지 못했어요'); } };
 function absOpen(){ absCal(); drawThumbs(); absList(); }
+
+/* ── 특강 접수 (달 단위: 1월 / 2월. 남은 자리 수는 보여 주지 않고, 다 차면 '정원 마감'만) ── */
+const SPX = { sel: new Set(), mine: [], cap: 0, cnt: {}, at: null };
+const won = n => n.toLocaleString('ko-KR') + '원';
+async function spLoad(){
+  const { F, db } = FB, my = sess;
+  const [cf, mine, c] = await Promise.all([F.getDoc(F.doc(db, 'spConf', 'main')), F.getDoc(F.doc(db, 'spreq', me.kid)), F.getDoc(F.doc(db, 'spCnt', 'main'))]);
+  if (my !== sess) return false;
+  SPX.cap = cf.exists() ? +cf.data().cap || 0 : 0; SPX.cnt = (c.exists() && c.data().d) || {};
+  const m = mine.exists() ? mine.data() : null; SPX.mine = m && !m.cancel ? (m.months || []) : []; SPX.at = m ? m.at : null;
+  SPX.sel = new Set(SPX.mine); return true;
+}
+const spFull = m => !SPX.mine.includes(m) && (SPX.cnt[m] || 0) >= SPX.cap;
+function spDraw(){
+  const S2 = B.SP; $('#spTitle').textContent = S2.name;
+  $('#spInfo').innerHTML = `<tr><td>종목</td><td>${S2.sports}</td></tr><tr><td>기간</td><td>${B.md(S2.from)} ~ ${B.md(S2.to)} · 매주 월~금</td></tr><tr><td>시간</td><td>${S2.time} (50분)</td></tr><tr><td>쉬는 날</td><td>1/4~1/6 도장 방학, 2/8~2/9 설 연휴</td></tr><tr><td>특강비</td><td>${B.spMonths().map(m => `${+m.slice(5)}월 ${won(B.spMonthPrice(m))} (${B.spDays(m).length}회)`).join('<br>')}</td></tr>`;
+  $('#scal').innerHTML = !SPX.cap ? '<p class="note bad" style="grid-column:1/-1">아직 접수를 시작하지 않았어요. 도장 안내를 기다려 주세요.</p>' : B.spMonths().map(m => {
+    const lk = B.spMonthLocked(m), on = SPX.sel.has(m), full = spFull(m), dis = lk || (full && !on);
+    const sub = lk ? (SPX.mine.includes(m) ? '신청 완료 · 변경 마감' : '접수 마감') : full && !on ? '정원 마감' : on ? '신청' : `${B.spDays(m).length}회 · ${won(B.spMonthPrice(m))}`;
+    return `<button data-m="${m}" class="${on ? 'on' : ''}" ${dis ? 'disabled' : ''}><b>${+m.slice(5)}월 특강</b><span>${sub}</span></button>`; }).join('');
+  const ms = [...SPX.sel].sort(), sum = ms.reduce((t, m) => t + B.spMonthPrice(m), 0);
+  $('#scnt').textContent = ms.length ? `${ms.map(m => +m.slice(5) + '월').join(', ')} 골랐어요` : '들을 달을 눌러 주세요. 그 달 첫 특강 날 정오까지 바꿀 수 있어요.';
+  $('#spPrice').innerHTML = ms.length ? `<table class="sum">${ms.map(m => `<tr><td>${+m.slice(5)}월</td><td>${B.spDays(m).length}회 · <b>${won(B.spMonthPrice(m))}</b></td></tr>`).join('')}<tr><td>합계</td><td><b style="font-size:18px">${won(sum)}</b></td></tr></table>` : '<p class="note">달을 고르면 금액이 나와요</p>';
+  $('#spBank').textContent = `${S2.bank} ${S2.acct}`; $('#spHolder').textContent = `예금주 ${S2.holder}`;
+  const same = ms.join() === [...SPX.mine].sort().join();
+  $('#spSend').disabled = same || !SPX.cap; $('#spSend').textContent = SPX.mine.length ? (same ? '신청한 그대로예요' : '바꾼 내용 저장') : '특강 신청 저장';
+  $('#spState').innerHTML = SPX.mine.length ? `지금 신청: ${SPX.mine.map(m => +m.slice(5) + '월').join(', ')} · ${won(SPX.mine.reduce((t, m) => t + B.spMonthPrice(m), 0))}` : '';
+}
+async function spOpen(){ $('#scal').innerHTML = '<p class="note">불러오는 중…</p>'; try { if (await spLoad()) spDraw(); } catch(e){ console.log(e); $('#scal').innerHTML = '<p class="note bad">불러오지 못했어요. 인터넷을 확인하고 탭을 다시 눌러 주세요.</p>'; } }
+$('#scal').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled || !b.dataset.m) return; const m = b.dataset.m; SPX.sel.has(m) ? SPX.sel.delete(m) : SPX.sel.add(m); spDraw(); };
+async function copyText(t, label){ try { await navigator.clipboard.writeText(t); toast(`${label} 복사했어요`); }
+  catch(e){ const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, 99); let ok = false; try { ok = document.execCommand('copy'); } catch(x){} ta.remove(); toast(ok ? `${label} 복사했어요` : `복사가 안 돼요. 길게 눌러 복사해 주세요: ${t}`); } }
+$('#cpAll').onclick = () => copyText(`${B.SP.bank} ${B.SP.acct.replace(/-/g, '')}`, '은행·계좌번호를');
+$('#cpNum').onclick = () => copyText(B.SP.acct.replace(/-/g, ''), '계좌번호를');
+$('#spSend').onclick = async () => {
+  const want = new Set(SPX.sel), my = sess; busy(true);
+  try {
+    const { F, db } = FB;
+    const r = await F.runTransaction(db, async tx => {
+      const now = Date.now(), cf = await tx.get(F.doc(db, 'spConf', 'main')), cap = cf.exists() ? +cf.data().cap || 0 : 0;
+      const mref = F.doc(db, 'spreq', me.kid), ms = await tx.get(mref), cref = F.doc(db, 'spCnt', 'main'), cs = await tx.get(cref);
+      if ((ms.exists() ? ms.data().at : null) !== SPX.at) return { stale: 1 };
+      const cur = ms.exists() && !ms.data().cancel ? (ms.data().months || []) : [], cnt = (cs.exists() && cs.data().d) || {};
+      const add = [...want].filter(m => !cur.includes(m) && !B.spMonthLocked(m)), del = cur.filter(m => !want.has(m) && !B.spMonthLocked(m));
+      const late = [...want].filter(m => !cur.includes(m) && B.spMonthLocked(m));
+      const full = add.filter(m => (cnt[m] || 0) >= cap);
+      if (!cap || full.length) return { full };
+      add.forEach(m => cnt[m] = (cnt[m] || 0) + 1); del.forEach(m => cnt[m] = Math.max(0, (cnt[m] || 0) - 1));
+      if (add.length || del.length) tx.set(cref, { d: cnt });
+      const months = cur.filter(m => !del.includes(m)).concat(add).sort(), dates = months.flatMap(m => B.spDays(m));
+      tx.set(mref, months.length ? { months, dates, price: months.reduce((t, m) => t + B.spMonthPrice(m), 0), at: now, by: me.pid, n: me.name } : { months: [], dates: [], price: 0, at: now, by: me.pid, n: me.name, cancel: true });
+      return { months, late };
+    });
+    if (my !== sess) return;
+    if (r.stale) toast('그사이 다른 기기에서 특강 신청이 바뀌었어요. 다시 불러왔으니 확인하고 저장해 주세요');
+    else if (r.full) toast(r.full.length ? `${r.full.map(m => +m.slice(5) + '월').join(', ')} 특강은 정원이 마감됐어요` : '아직 접수를 시작하지 않았어요');
+    else toast(r.late.length ? '접수가 마감된 달은 신청되지 않았어요. 도장으로 문의해 주세요' : r.months.length ? `특강 신청을 저장했어요 · ${won(r.months.reduce((t, m) => t + B.spMonthPrice(m), 0))}` : '특강 신청을 모두 뺐어요');
+    await spOpen();
+  } catch(e){ console.log(e); toast('저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
+  busy(false);
+};
 
 /* ── 내 정보 ── */
 function meDraw(){

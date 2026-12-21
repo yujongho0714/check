@@ -80,7 +80,7 @@ table.t2 td.l span{display:inline-block;margin-right:8px}
 table.t2 td.l span.dup{color:#c00}
 table.t2 td.l span.new{background:#ffef9e;border-radius:3px;padding:0 3px}
 table.t2.miss td.l{color:#7f1d1d}
-@media print{.dstrip,#warn,#parents,#absq{display:none!important}table.t2{font-size:10.5px}table.t2 td,table.t2 th{padding:1px 4px}h3.sh{font-size:12px;padding:4px}.sumrow{font-size:11px;padding:4px 6px}}
+@media print{.dstrip,#warn,#parents,#absq,#spcfg,#spall{display:none!important}table.t2{font-size:10.5px}table.t2 td,table.t2 th{padding:1px 4px}h3.sh{font-size:12px;padding:4px}.sumrow{font-size:11px;padding:4px 6px}}
 </style>
 </head>
 <body>
@@ -105,6 +105,7 @@ table.t2.miss td.l{color:#7f1d1d}
   <div id="warn"></div>
   <div id="parents"></div>
   <div id="absq"></div>
+  <div id="spbox"></div>
   <div class="main">
     <div class="sheet" id="sheet"></div>
     <div class="side">
@@ -114,7 +115,7 @@ table.t2.miss td.l{color:#7f1d1d}
     </div>
   </div>
 </div>
-<script src="busreq-core.js?v=20261221h"></script>
+<script src="busreq-core.js?v=20261221i"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -169,14 +170,16 @@ function start(){
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   syncParents(); setInterval(syncParents, 10 * 60000);
 }
-let ABS = [], OKS = {}, KIDS = {}, PREQ = [];
+let ABS = [], OKS = {}, KIDS = {}, PREQ = [], SPQ = [], SPCAP = 0;
 async function load(){
   const { F, db } = FB;
   try {
-    const [rq, ab, ok] = await Promise.all([F.getDocsFromServer(F.collection(db, 'busreq')), F.getDocsFromServer(F.collectionGroup(db, 'abs')), F.getDocsFromServer(F.collectionGroup(db, 'ok'))]);
+    const [rq, ab, ok, sq, sc] = await Promise.all([F.getDocsFromServer(F.collection(db, 'busreq')), F.getDocsFromServer(F.collectionGroup(db, 'abs')), F.getDocsFromServer(F.collectionGroup(db, 'ok')), F.getDocsFromServer(F.collection(db, 'spreq')), F.getDocFromServer(F.doc(db, 'spConf', 'main'))]);
+    SPQ = sq.docs.map(d => ({ kid: d.id, ...d.data() })).filter(x => !x.cancel && (x.months || []).length); SPCAP = sc.exists() ? +sc.data().cap || 0 : 0; drawSp(); fixSpCnt(sq);
     const o = {}; rq.docs.forEach(d => o[d.id] = d.data());
     const absNow = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ kid: d.ref.parent.parent.id, d: d.id, ...d.data() }));
     const okNow = {}; ok.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absApprove').forEach(d => okNow[d.ref.parent.parent.id + '|' + d.id] = d.data());
+    load.okAt = Date.now();
     const s = JSON.stringify([o, absNow, okNow]); if (s === sig){ stamp(); return; } sig = s;
     ABS = absNow; OKS = okNow;
     const out = [], back = bk.get(), nb = {}, canceledNow = []; bad = [];
@@ -224,6 +227,27 @@ $('#warn').onclick = async e => {
     ids.forEach(id => { const v = [...all, ...canceled].find(x => x.id === id); if (v){ v.ack = v.t; v.ackSum = brief(v); v.ackDates = v.dates || []; if (back[id]){ back[id].ack = v.t; back[id].ackSum = v.ackSum; back[id].ackDates = v.ackDates; } } }); bk.set(back); drawWarn(drawWarn.lost || []); draw(); return; }
 };
 
+
+/* ── 특강 접수 (달 단위, 정원은 달마다 같은 수) ── */
+function drawSp(){
+  const today = SPQ.filter(x => (x.dates || []).includes(day)), all2 = SPQ.slice().sort((a, b) => kidName(a.kid).localeCompare(kidName(b.kid)));
+  const per = m => SPQ.filter(x => (x.months || []).includes(m)).length, sum = all2.reduce((t, x) => t + (x.months || []).reduce((u, m) => u + B.spMonthPrice(m), 0), 0);
+  $('#spbox').innerHTML = `<div class="warn" style="background:#fffbea;border-color:#b45309;color:#422006">
+    <b>${B.SP.name}</b> · ${B.md(day)} ${B.spOpen(day) ? `${B.SP.time} <b>${today.length}명</b>: ${today.map(x => esc(kidName(x.kid))).join(', ') || '없음'}` : '특강 없는 날'}
+    · ${B.spMonths().map(m => `${+m.slice(5)}월 ${per(m)}${SPCAP ? '/' + SPCAP : ''}명${SPCAP && per(m) >= SPCAP ? '(마감)' : ''}`).join(' · ')}
+    <span id="spcfg" style="float:right">달마다 정원 <input id="spcap" type="number" min="0" max="99" value="${SPCAP}" style="width:60px"> 명 <button id="spcapOk">저장</button>${SPCAP ? '' : ' <b style="color:#b91c1c">정원을 넣어야 접수가 열려요</b>'}</span>
+    <details id="spall" style="margin-top:6px"><summary>특강 신청 전체 ${all2.length}명 · 합계 ${sum.toLocaleString('ko-KR')}원 (입금 확인용)</summary>
+    ${all2.map(x => `<div>${esc(kidName(x.kid))} — ${(x.months || []).map(m => `${+m.slice(5)}월 ${B.spMonthPrice(m).toLocaleString('ko-KR')}원`).join(', ')}</div>`).join('')}</details></div>`;
+}
+$('#spbox').onclick = async e => { if (e.target.id !== 'spcapOk') return; const n = Math.max(0, Math.min(99, parseInt($('#spcap').value, 10) || 0));
+  if (!confirm(`특강 정원을 달마다 ${n}명으로 할까요?${n ? '' : ' (0이면 접수가 닫혀요)'}`)) return;
+  try { await FB.F.setDoc(FB.F.doc(FB.db, 'spConf', 'main'), { cap: n, at: Date.now() }); sig = ''; load(); } catch(er){ alert('저장 실패: ' + (er.code || er.message)); } };
+/* 달마다 신청 수(spCnt/main)는 실제 신청(spreq)으로 늘 다시 맞춰요 */
+async function fixSpCnt(sq){
+  const want = {}; sq.docs.forEach(d => { const x = d.data(); if (!x.cancel) (x.months || []).forEach(m => want[m] = (want[m] || 0) + 1); });
+  try { const c = await FB.F.getDocFromServer(FB.F.doc(FB.db, 'spCnt', 'main')), cur = (c.exists() && c.data().d) || {};
+    if ([...new Set([...Object.keys(cur), ...Object.keys(want)])].some(k => (cur[k] || 0) !== (want[k] || 0))) await FB.F.setDoc(FB.F.doc(FB.db, 'spCnt', 'main'), { d: want }); } catch(er){ console.log('spCnt', er); }
+}
 
 /* ── 결석 사진 확인 (인정해야 수련비 차감) ── */
 function drawAbs(){
@@ -301,7 +325,7 @@ const isNew = v => v.chg && v.ack !== v.t;
 function labels(){ const c = {}; all.forEach(v => c[v.n] = (c[v.n] || 0) + 1); return v => c[v.n] > 1 ? `${v.n}(${v.ph})` : v.n; }
 /* 그 날짜에 오는 아이와 계획 */
 const noonOf = d => { const t = B.parse(d); t.setHours(B.DEADLINE_H, 0, 0, 0); return +t; };
-const absLate = x => (x.first || x.at) > noonOf(x.d);   // 그날 정오 뒤에 처음 들어온 결석 → 차량은 그대로, 전화 확인
+const absLate = x => (x.first || x.at) >= noonOf(x.d);   // 그날 정오 뒤에 처음 들어온 결석 → 차량은 그대로, 전화 확인
 const absOn = (kid, d) => ABS.some(x => x.kid === kid && x.d === d && !x.cancel && !absLate(x));
 const comes = d => all.filter(v => (v.dates || []).includes(d) && !absOn(v.id, d)).map(v => ({ v, p: B.planOf(v, d) })).filter(x => x.p && P[x.p.p]);
 const broken = d => all.filter(v => (v.dates || []).includes(d)).filter(v => { const p = B.planOf(v, d); return !p || !P[p.p]; });
@@ -311,7 +335,7 @@ const stopOff = (p) => { const pp = P[p.p]; if (!pp) return false;
   if (p.o >= 0 && p.ol && `${pp.rows[p.o][2]} ${pp.rows[p.o][3]}` !== p.ol) return true; return false; };
 const ATYPE = { sick: '병결', travel: '여행', etc: '기타 결석' };
 const absState = x => x.type === 'etc' ? '차감 없음' : !(x.files || []).length ? '사진 없음' : (o => o && o.at === x.at ? (o.ok ? '인정' : '인정 안 함') : '사진 확인 필요')(OKS[x.kid + '|' + x.d]);
-const kidName = kid => (KIDS[kid] && KIDS[kid].name) || (all.concat(canceled).find(v => v.id === kid) || {}).n || '(이름 확인 필요)';
+const kidName = kid => (KIDS[kid] && KIDS[kid].name) || (all.concat(canceled).find(v => v.id === kid) || {}).n || (SPQ.find(x => x.kid === kid) || {}).n || '(이름 확인 필요)';
 const misses = d => {
   const xs = all.filter(v => v.miss && v.miss[d]).map(v => ({ v, m: v.miss[d] }));
   ABS.filter(x => x.d === d && !x.cancel).forEach(x => { const v = all.find(y => y.id === x.kid) || { id: x.kid, n: kidName(x.kid), ph: '' };
@@ -320,7 +344,7 @@ const misses = d => {
   return xs; };
 const why = m => m.r === 'abs' ? m.t : m.r === 'etc' ? `기타: ${m.t}` : B.MISS.find(x => x[0] === m.r)[1].replace(' 다녀요', '');
 
-const snap = d => comes(d).map(({ v, p }) => `${v.n}|${p.p}|${p.k}|${p.i}|${p.o}|${p.ride ?? ''}|${p.pk ? p.pk.t : ''}`).sort();
+const snap = d => comes(d).map(({ v, p }) => `${v.n}|${v.id}|${p.p}|${p.k}|${p.i}|${p.o}|${p.ride ?? ''}|${p.pk ? [p.pk.t, p.pk.c, p.pk.a].join('/') : ''}`).sort();
 function issuesHtml(list){
   const out = [], br = broken(day), off = list.filter(x => stopOff(x.p)), pr0 = pr.get()[day], pa = pr0 && typeof pr0 === 'object' ? pr0.at : pr0;
   const late = ABS.filter(x => x.d === day && !x.cancel && absLate(x));
@@ -398,8 +422,8 @@ function drawList(lab){
       ${ms.length ? `<div class="m">빠짐: ${ms.map(([d, m]) => `${B.md(d)} ${esc(why(m))}`).join(', ')}</div>` : ''}${v.memo ? `<div class="m">메모: ${esc(v.memo)}</div>` : ''}</div>`;
   }).join('') + (canceled.length ? `<div class="it" style="color:#6b7280"><b>취소된 신청</b>: ${canceled.map(v => `${esc(v.n)}(${fmt(v.t)})`).join(', ')}</div>` : '') || '<div class="it" style="color:#6b7280">아직 신청이 없어요</div>';
 }
-$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b){ day = b.dataset.d; draw(); } };
-const step = n => { const i = OPEN.indexOf(day) + n; if (OPEN[i]){ day = OPEN[i]; draw.scrolled = 0; draw(); } };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b){ day = b.dataset.d; draw(); drawSp(); } };
+const step = n => { const i = OPEN.indexOf(day) + n; if (OPEN[i]){ day = OPEN[i]; draw.scrolled = 0; draw(); drawSp(); } };
 $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
 $('#q').oninput = () => drawList(labels());
 $('#list').onclick = async e => { const id = e.target.dataset.x; if (!id) return; const v = all.find(x => x.id === id);
@@ -409,7 +433,10 @@ $('#list').onclick = async e => { const id = e.target.dataset.x; if (!id) return
     if (r === 'changed'){ alert('그사이 부모님이 신청을 바꾸셨어요. 새로 불러올게요. 다시 확인하고 지워 주세요'); sig = ''; load(); return; }
   } catch(er){ return alert('지우지 못했어요. 다시 눌러 주세요'); }
   const back = bk.get(); delete back[id]; bk.set(back); sig = ''; load(); };
-$('#print').onclick = () => { const at = Date.now(); print(); setTimeout(() => { if (confirm('종이로 뽑았어요? (뽑았으면 그 뒤에 명단이 달라지면 알려 줘요)')){ const o = pr.get(); o[day] = { at, s: snap(day) }; pr.set(o); draw(); } }, 300); };
+$('#print').onclick = () => {
+  if (Date.now() - (load.okAt || 0) > 60000 && !confirm('최근 1분 안에 새 명단을 못 불러왔어요(인터넷 확인). 그래도 인쇄할까요?')) return;
+  const at = Date.now(), d0 = day, s0 = snap(day);   // 인쇄하는 그 순간의 명단을 기억
+  print(); setTimeout(() => { if (confirm('종이로 뽑았어요? (뽑았으면 그 뒤에 명단이 달라지면 알려 줘요)')){ const o = pr.get(); o[d0] = { at, s: s0 }; pr.set(o); if (JSON.stringify(pr.get()[d0] || {}) !== JSON.stringify(o[d0])) alert('인쇄 기록을 저장하지 못했어요. 이 브라우저 저장 공간을 확인해 주세요'); draw(); } }, 300); };
 $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(APPLY); $('#copy').textContent = '복사했어요'; } catch(e){ prompt('이 주소를 복사하세요', APPLY); } setTimeout(() => $('#copy').textContent = '부모님 신청 주소 복사', 2000); };
 })();
 </script>

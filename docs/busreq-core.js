@@ -39,6 +39,10 @@ window.BUSREQ = {
   HOLI: { '2026-12-25': '성탄절', '2027-01-01': '신정', '2027-01-04': '도장 방학', '2027-01-05': '도장 방학', '2027-01-06': '도장 방학', '2027-02-08': '설 연휴', '2027-02-09': '설 대체공휴일' },
   /* 등원 차량이 가지 않는 곳 (부모님 화면 등원 차량 칸 위에 안내) */
   PHONE: '010-8334-5800',
+  /* 12/21 겨울방학 뉴스포츠 특강 (포스터 그대로). 정원은 원장 PC에서 정해요(spConf/main.cap) */
+  SP: { name: '겨울방학 뉴스포츠 특강', from: '2027-01-07', to: '2027-02-26', time: '1:30~2:20', one: 9000,
+        pack: { '2027-01': 135000, '2027-02': 145000 }, sports: '피구 · 패드민턴 · 사격 · 뉴스포츠(프리즈비·배구 등)',
+        bank: '우리은행', acct: '1002-563-403894', holder: '정지윤' },
   NOINBUS: { places: ['당왕동 영무예다음(금호어울림 쪽)'], text: '당왕동 영무예다음(금호어울림 쪽)은 등원 차량이 가지 않아요. 하원 차량만 이용 가능합니다. 이 아파트에 사시는 분은 도장으로 전화 부탁드려요.' },
   /* 빠지는 날 이유 */
   MISS: [['w3', '주3회 다녀요'], ['w2', '주2회 다녀요'], ['etc', '기타']],
@@ -107,6 +111,16 @@ window.BUSREQ = {
   B.planOf = (v, s) => (v.fix && v.fix[s]) || (v.mode === 'each' ? (v.plans || {})[B.wd(s)] : (v.plans || {}).all);
   /* 변경 마감: 그날 정오(12시)가 지나면 그날 일정은 부모님 화면에서 못 바꿈 */
   B.DEADLINE_H = 12;
+  B.spOpen = s => { const w = B.parse(s).getDay(); return w >= 1 && w <= 5 && !B.HOLI[s] && s >= B.SP.from && s <= B.SP.to; };
+  B.spDays = m => { const out = []; for (let d = B.parse(B.SP.from); B.ymd(d) <= B.SP.to; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (B.spOpen(k) && (!m || k.slice(0, 7) === m)) out.push(k); } return out; };
+  /* 특강비: 그 달 특강 날을 전부 고르면 한 달 할인가, 아니면 1회 9,000원 × 날 수 */
+  B.spPrice = dates => { const by = {}; dates.forEach(d => (by[d.slice(0, 7)] ||= []).push(d)); let sum = 0; const rows = [];
+    for (const [m, ds] of Object.entries(by).sort()){ const full = B.spDays(m).length, pk = B.SP.pack[m], won = ds.length === full && pk ? pk : ds.length * B.SP.one;
+      sum += won; rows.push({ m, n: ds.length, full: ds.length === full && !!pk, won }); } return { sum, rows }; };
+  B.spMonths = () => [...new Set(B.spDays().map(d => d.slice(0, 7)))];
+  /* 특강은 달 단위 신청. 그 달 첫 특강 날 정오가 지나면 그 달은 바꿀 수 없음 */
+  B.spMonthLocked = (m, now) => B.locked(B.spDays(m)[0], now);
+  B.spMonthPrice = m => B.SP.pack[m] || B.spDays(m).length * B.SP.one;
   B.locked = (s, now) => { now = now || new Date(); const t = B.ymd(now); return s < t || (s === t && now.getHours() >= B.DEADLINE_H); };
   B.pickText = pk => pk ? [pk.c, pk.a ? '방과후 ' + pk.a : ''].filter(Boolean).join(' · ') : '';
   /* 조건부 저장: 읽은 뒤 그사이 누가 바꿨으면 저장 안 됨(412) */
