@@ -118,13 +118,23 @@ const P = Object.fromEntries(B.PARTS.map(p => [p.id, p]));
 const LS = 'jd2-busreq-pw';
 const APPLY = location.href.replace(/bus-list\.html.*$/, 'bus-apply.html');
 const BK = 'jd2-busreq-backup-' + B.SEASON;
-let priv = null, all = [], day = null, sig = '', bad = [];
+let priv = null, all = [], day = null, sig = '', bad = [], canceled = [];
+const PK = 'jd2-busreq-print-' + B.SEASON;   // 날짜별 마지막 인쇄 시각
+const pr = { get: () => { try { return JSON.parse(ls.get(PK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(PK, JSON.stringify(o)) };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ls = { get: k => { try { return localStorage.getItem(k); } catch(e){ return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch(e){} } };
 const bk = { get: () => { try { return JSON.parse(ls.get(BK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(BK, JSON.stringify(o)) };
 const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const OPEN = (() => { const o = []; for (let d = B.parse(B.FROM); B.ymd(d) <= B.TO; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (B.open(k)) o.push(k); } return o; })();
-const TODAY = B.ymd(new Date());
+let TODAY = B.ymd(new Date());
+const TOMORROW = () => { const d = new Date(); d.setDate(d.getDate() + 1); return B.ymd(d); };
+/* 신청 한 줄 요약 (바뀌기 전/후 비교용) */
+function brief(v){
+  if (v.cancel) return '취소';
+  const plans = (v.mode === 'same' ? [['all', '']] : B.DAYS.filter(d => v.plans && v.plans[d[0]]).map(([k, n]) => [k, n + ' '])).map(([k, n]) => { const p = v.plans[k], pp = P[p && p.p]; if (!pp) return n + '?';
+    return n + pp.name + ' ' + (p.k === 'pick' ? `픽업 ${p.pk.t} ${B.pickText(p.pk)}` : `등원 ${p.i >= 0 ? (p.il || '') : '직접'}`) + ` 하원 ${p.o >= 0 ? (p.ol || '') : '안 탐'}`; });
+  return `${(v.dates || []).length}일 · ` + plans.join(' / ');
+}
 
 async function unlock(pw, quiet){
   try { priv = await B.adminKey(pw); ls.set(LS, pw); $('#lock').classList.add('hide'); $('#app').classList.remove('hide'); start(); }
@@ -144,46 +154,80 @@ async function load(){
     const r = await fetch(B.url(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
     const o = (await r.json()) || {};
     const s = JSON.stringify(o); if (s === sig){ stamp(); return; } sig = s;
-    const out = [], back = bk.get(), nb = {}; bad = [];
+    const out = [], back = bk.get(), nb = {}, canceledNow = []; bad = [];
     for (const [id, e] of Object.entries(o)){
       try { const v = await B.openAdmin(e, priv); if (v.v !== 2) throw 0; v.id = id; v.t = e.t || v.at;
         const old = back[id] && !back[id].lost ? back[id] : (back[id] ? { ...back[id], t: -1 } : null);
-        if (!old){ v.chg = 'new'; v.chgAt = Date.now(); }
-        else if (old.t !== v.t){ v.chg = 'chg'; v.chgAt = Date.now(); }
-        else { v.chg = old.chg || ''; v.chgAt = old.chgAt || 0; }
-        out.push(v); nb[id] = { e, n: v.n, t: v.t, chg: v.chg, chgAt: v.chgAt }; }
+        const sum = brief(v);
+        if (!old){ v.chg = 'new'; v.chgAt = Date.now(); v.prev = ''; }
+        else if (old.t !== v.t){ v.chg = v.cancel ? 'cancel' : 'chg'; v.chgAt = Date.now(); v.prev = old.sum || ''; v.prevDates = old.dates || []; }
+        else { v.chg = old.chg || ''; v.chgAt = old.chgAt || 0; v.prev = old.prev || ''; v.prevDates = old.prevDates || []; }
+        v.ack = old && old.t === v.t ? old.ack : 0;
+        nb[id] = { e, n: v.n, t: v.t, chg: v.chg, chgAt: v.chgAt, sum, prev: v.prev, prevDates: v.prevDates, dates: v.dates || [], ack: v.ack, cancel: v.cancel ? 1 : 0 };
+        if (v.cancel) canceledNow.push(v); else out.push(v); }
       catch(err){ bad.push(id); }
     }
-    const lost = Object.entries(back).filter(([id]) => !nb[id] || bad.includes(id)).map(([id, x]) => ({ id, ...x }));
+    const lost = Object.entries(back).filter(([id, x]) => (!nb[id] || bad.includes(id)) && !x.cancel).map(([id, x]) => ({ id, ...x }));
     lost.forEach(x => nb[x.id] = { ...back[x.id], lost: 1 });
     bk.set(nb);
     out.sort((a, b) => (a.t || 0) - (b.t || 0));
-    all = out; drawWarn(lost); draw(); stamp();
+    all = out; canceled = canceledNow; drawWarn(lost); draw(); stamp();
   } catch(e){ $('#st').textContent = '불러오기 실패 — 인터넷 확인 (15초 뒤 다시 시도)'; }
 }
 function stamp(){ const d = new Date(); $('#st').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} 기준 · 15초마다 새로고침`; }
 function drawWarn(lost){
+  drawWarn.lost = lost;
   const extra = bad.filter(id => !lost.some(x => x.id === id)).length;
   $('#warn').innerHTML = (lost.length ? `<div class="warn"><b>사라진 신청 ${lost.length}건 — 원장님이 지운 게 아니에요. 확인하세요</b>${lost.map(x => `<div>${esc(x.n)} (마지막 저장 ${fmt(x.t)}) <button data-r="${x.id}">다시 넣기</button><button class="g" data-f="${x.id}">버려도 됨</button></div>`).join('')}</div>` : '')
-    + (extra ? `<div class="warn"><b>열 수 없는 신청 ${extra}건</b> — 이 화면에서 만들어진 신청이 아니에요. 부모님께 다시 신청해 달라고 해 주세요.</div>` : '');
+    + (extra ? `<div class="warn"><b>열 수 없는 신청 ${extra}건</b> — 이 화면에서 만들어진 신청이 아니에요. 부모님께 다시 신청해 달라고 해 주세요.</div>` : '')
+    + unackHtml();
+}
+/* 원장님이 '확인'을 누를 때까지 남는 새 신청·변경·취소 목록. 오늘·내일에 걸린 것은 급함 */
+function unack(){ return [...all, ...canceled].filter(v => v.chg && v.ack !== v.t); }
+function unackHtml(){
+  const xs = unack(); if (!xs.length) return '';
+  const td = TODAY, tm = TOMORROW();
+  const near = v => [...(v.dates || []), ...(v.prevDates || [])].some(d => d === td || d === tm);
+  xs.sort((a, b) => near(b) - near(a));
+  const lab = { new: '새 신청', chg: '바뀜', cancel: '취소' };
+  return `<div class="warn" style="background:#fff7d6;border-color:#b45309;color:#5b3a00"><b>확인 안 한 신청·변경 ${xs.length}건</b> <button data-ackall="1" style="background:#b45309">모두 확인</button>${xs.map(v => `<div style="margin-top:4px">${near(v) ? '<b style="color:#b91c1c">[급함·오늘/내일]</b> ' : ''}<b>${esc(v.n)}</b> ${lab[v.chg]} (${fmt(v.t)})${v.chg === 'chg' && v.prev ? `<br><span style="font-size:12.5px">전: ${esc(v.prev)}<br>지금: ${esc(brief(v))}</span>` : ''} <button data-ack="${v.id}">확인</button></div>`).join('')}</div>`;
 }
 $('#warn').onclick = async e => {
   const r = e.target.dataset.r, f = e.target.dataset.f, back = bk.get();
+  if (e.target.dataset.ack || e.target.dataset.ackall){ const ids = e.target.dataset.ackall ? unack().map(v => v.id) : [e.target.dataset.ack];
+    ids.forEach(id => { const v = [...all, ...canceled].find(x => x.id === id); if (v){ v.ack = v.t; if (back[id]) back[id].ack = v.t; } }); bk.set(back); drawWarn(drawWarn.lost || []); draw(); return; }
   if (f){ delete back[f]; bk.set(back); sig = ''; load(); return; }
   if (!r || !back[r]) return;
+  const now = await fetch(B.url(r), { cache: 'no-store' }).then(x => x.json()).catch(() => undefined);
+  if (now === undefined) return alert('인터넷 확인 후 다시 눌러 주세요');
+  if (now !== null && !bad.includes(r)){ delete back[r].lost; bk.set(back); sig = ''; load(); return alert('그사이 새 신청이 들어와 있어서 예전 것으로 덮지 않았어요'); }
   const x = await fetch(B.url(r), { method: 'PUT', body: JSON.stringify(back[r].e) }).catch(() => null);
   if (!x || !x.ok) return alert('다시 넣지 못했어요. 인터넷 확인 후 다시 눌러 주세요');
   delete back[r].lost; bk.set(back); sig = ''; load();
 };
 
-const isNew = v => v.chg && Date.now() - (v.chgAt || v.t || 0) < 24 * 3600e3;
+const isNew = v => v.chg && v.ack !== v.t;
 function labels(){ const c = {}; all.forEach(v => c[v.n] = (c[v.n] || 0) + 1); return v => c[v.n] > 1 ? `${v.n}(${v.ph})` : v.n; }
 /* 그 날짜에 오는 아이와 계획 */
 const comes = d => all.filter(v => (v.dates || []).includes(d)).map(v => ({ v, p: B.planOf(v, d) })).filter(x => x.p && P[x.p.p]);
+const broken = d => all.filter(v => (v.dates || []).includes(d)).filter(v => { const p = B.planOf(v, d); return !p || !P[p.p]; });
+/* 정류장 시간표가 바뀌어 신청 때 고른 곳과 지금 칸이 다르면 */
+const stopOff = (p) => { const pp = P[p.p]; if (!pp) return false;
+  if (p.k === 'bus' && p.i >= 0 && p.il && `${pp.rows[p.i][0]} ${pp.rows[p.i][1]}` !== p.il) return true;
+  if (p.o >= 0 && p.ol && `${pp.rows[p.o][2]} ${pp.rows[p.o][3]}` !== p.ol) return true; return false; };
 const misses = d => all.filter(v => v.miss && v.miss[d]).map(v => ({ v, m: v.miss[d] }));
 const why = m => m.r === 'etc' ? `기타: ${m.t}` : B.MISS.find(x => x[0] === m.r)[1].replace(' 다녀요', '');
 
+function issuesHtml(list){
+  const out = [], br = broken(day), off = list.filter(x => stopOff(x.p)), pa = pr.get()[day];
+  if (br.length) out.push(`확인 필요 ${br.length}명 (계획을 읽지 못함): ${br.map(v => esc(v.n)).join(', ')}`);
+  if (off.length) out.push(`시간표가 바뀌어 타는 곳 다시 확인: ${off.map(x => esc(x.v.n)).join(', ')}`);
+  if (bad.length) out.push(`열 수 없는 신청 ${bad.length}건이 있어 이 표에 빠졌을 수 있어요`);
+  if (pa){ const ch = [...all, ...canceled].filter(v => (v.chgAt || 0) > pa && [...(v.dates || []), ...(v.prevDates || [])].includes(day)); if (ch.length) out.push(`인쇄(${fmt(pa)}) 뒤에 바뀐 신청 ${ch.length}건: ${ch.map(v => esc(v.n)).join(', ')} — 다시 인쇄하세요`); }
+  return out.length ? `<div class="sumrow" style="color:#b91c1c;border-color:#000">${out.map(x => `<span>${x}</span>`).join('')}</div>` : '';
+}
 function draw(){
+  TODAY = B.ymd(new Date());
   const lab = labels();
   // 날짜 줄
   let strip = '', lastWk = null;
@@ -206,6 +250,7 @@ function draw(){
   const ms = misses(day);
   let h = `<table class="t"><colgroup><col style="width:8.8%"><col style="width:14.1%"><col style="width:20.8%"><col style="width:9.7%"><col style="width:16.1%"><col style="width:30.5%"></colgroup>
     <tr><td class="ttl" colspan="6">${esc(B.TITLE)} · ${B.md(day)} <span style="font-size:12px;color:#555">${fmt(Date.now())} 기준</span></td></tr></table>
+    ${issuesHtml(list)}
     <div class="sumrow"><span>오는 아이 <b>${list.length}</b>명</span>${B.PARTS.map(x => byPart[x.id] ? `<span>${x.name} <b>${byPart[x.id]}</b></span>` : '').join('')}<span>등원 차량 <b>${cnt.bi}</b></span><span>돌봄·늘봄 픽업 <b>${cnt.pk}</b></span><span>직접 등원 <b>${cnt.self}</b></span><span>하원 차량 <b>${cnt.bo}</b></span><span>빠짐 <b>${ms.length}</b></span></div>
     <table class="t"><colgroup><col style="width:8.8%"><col style="width:14.1%"><col style="width:20.8%"><col style="width:9.7%"><col style="width:16.1%"><col style="width:30.5%"></colgroup>`;
   B.PARTS.forEach(p => {
@@ -216,32 +261,34 @@ function draw(){
   // 픽업 표
   const picks = list.filter(x => x.p.k === 'pick').sort((a, b) => (B.PARTS.findIndex(x => x.id === a.p.p) - B.PARTS.findIndex(x => x.id === b.p.p)) || a.p.pk.t.localeCompare(b.p.pk.t) || B.pickText(a.p.pk).localeCompare(B.pickText(b.p.pk)));
   h += `<h3 class="sh">${esc(B.SCHOOL)} 돌봄·늘봄 픽업 (${picks.length}명)</h3><table class="t2"><tr><th style="width:12%">픽업</th><th style="width:30%">반 · 방과후</th><th>이름</th><th style="width:12%">수업</th><th style="width:20%">하원 차량</th></tr>`;
-  const groups = {}; picks.forEach(x => { const k = `${x.p.pk.t}|${B.pickText(x.p.pk)}|${x.p.p}`; (groups[k] ||= []).push(x); });
-  h += Object.entries(groups).map(([k, xs]) => { const [t, c, pp] = k.split('|');
-    return `<tr><td>${esc(t)}</td><td>${esc(c)}</td><td class="l">${xs.map(x => span(x.v)).join('')}</td><td>${P[pp].name}</td><td>${xs.map(x => x.p.o >= 0 ? esc(P[pp].rows[x.p.o][2] + ' ' + P[pp].rows[x.p.o][3]) : '안 탐').join('<br>')}</td></tr>`; }).join('') || '<tr><td colspan="5">없음</td></tr>';
+  h += picks.map(x => { const pp = P[x.p.p];
+    return `<tr><td>${esc(x.p.pk.t)}</td><td>${esc(B.pickText(x.p.pk))}</td><td class="l">${span(x.v)}</td><td>${pp.name}</td><td>${x.p.o >= 0 ? esc(pp.rows[x.p.o][2] + ' ' + pp.rows[x.p.o][3]) : '안 탐'}</td></tr>`; }).join('') || '<tr><td colspan="5">없음</td></tr>';
   h += '</table>';
   // 직접 등원
   const self = list.filter(x => x.p.k === 'bus' && x.p.i < 0);
   if (self.length) h += `<h3 class="sh">직접 등원 (${self.length}명)</h3><table class="t2"><tr><th style="width:12%">수업</th><th>이름</th></tr>${B.PARTS.map(pp => { const xs = self.filter(x => x.p.p === pp.id); return xs.length ? `<tr><td>${pp.name}</td><td class="l">${xs.map(x => span(x.v)).join('')}</td></tr>` : ''; }).join('')}</table>`;
   // 빠지는 아이
   h += `<h3 class="sh">이날 안 오는 아이 (${ms.length}명)</h3><table class="t2 miss"><tr><th style="width:30%">이름</th><th>이유</th></tr>${ms.map(x => `<tr><td class="l">${span(x.v)}</td><td>${esc(why(x.m))}</td></tr>`).join('') || '<tr><td colspan="2">없음</td></tr>'}</table>`;
+  const memos = list.filter(x => x.v.memo);
+  if (memos.length) h += `<h3 class="sh">메모 (${memos.length})</h3><table class="t2"><tr><th style="width:30%">이름</th><th>남긴 말</th></tr>${memos.map(x => `<tr><td class="l">${span(x.v)}</td><td style="text-align:left">${esc(x.v.memo)}</td></tr>`).join('')}</table>`;
   $('#sheet').innerHTML = h;
   drawList(lab);
 }
 function drawList(lab){
   const q = $('#q').value.replace(/\s+/g, '');
   const items = all.filter(v => !q || v.n.includes(q)).slice().reverse();
-  $('#cnt').textContent = `${all.length}명`;
+  $('#cnt').textContent = `${all.length}명${canceled.length ? ` · 취소 ${canceled.length}` : ''}`;
   $('#list').innerHTML = items.map(v => {
     const plans = (v.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => v.plans && v.plans[d[0]])).map(([k, n]) => { const p = v.plans[k], pp = P[p.p];
       const o = p.o >= 0 ? `${pp.rows[p.o][2]} ${pp.rows[p.o][3]}` : '안 탐';
       const i = p.k === 'pick' ? `픽업 ${p.pk.t} ${B.pickText(p.pk)}` : `등원 ${p.i >= 0 ? pp.rows[p.i][0] + ' ' + pp.rows[p.i][1] : '직접'}`;
       return `<div class="d"><b>${n}</b> ${pp.name} · ${esc(i.replace(/\n/g, ' '))} · 하원 ${esc(o)}</div>`; }).join('');
     const ms = Object.entries(v.miss || {});
-    return `<div class="it"><button data-x="${v.id}">지우기</button><div class="n">${esc(v.n)}<small>${v.kind === 'pick' ? '픽업' : '차량'} · 번호 ${esc(v.ph)} · ${fmt(v.t || v.at)}</small>${isNew(v) ? (v.chg === 'chg' ? '<span class="tg chg">고침</span>' : '<span class="tg">새로</span>') : ''}${lab(v) !== v.n ? '<span class="tg dup">같은 이름</span>' : ''}</div>
+    const ks = [...new Set(Object.values(v.plans || {}).map(p => p.k))];
+    return `<div class="it"><button data-x="${v.id}">지우기</button><div class="n">${esc(v.n)}<small>${ks.length > 1 ? '차량·픽업' : ks[0] === 'pick' ? '픽업' : '차량'} · 번호 ${esc(v.ph)} · ${fmt(v.t || v.at)}</small>${isNew(v) ? (v.chg === 'chg' ? '<span class="tg chg">고침</span>' : '<span class="tg">새로</span>') : ''}${lab(v) !== v.n ? '<span class="tg dup">같은 이름</span>' : ''}</div>
       <div class="d">날짜 ${(v.dates || []).length}일: ${(v.dates || []).map(B.md).join(', ')}</div>${plans}
       ${ms.length ? `<div class="m">빠짐: ${ms.map(([d, m]) => `${B.md(d)} ${esc(why(m))}`).join(', ')}</div>` : ''}${v.memo ? `<div class="m">메모: ${esc(v.memo)}</div>` : ''}</div>`;
-  }).join('') || '<div class="it" style="color:#6b7280">아직 신청이 없어요</div>';
+  }).join('') + (canceled.length ? `<div class="it" style="color:#6b7280"><b>취소된 신청</b>: ${canceled.map(v => `${esc(v.n)}(${fmt(v.t)})`).join(', ')}</div>` : '') || '<div class="it" style="color:#6b7280">아직 신청이 없어요</div>';
 }
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b){ day = b.dataset.d; draw(); } };
 const step = n => { const i = OPEN.indexOf(day) + n; if (OPEN[i]){ day = OPEN[i]; draw.scrolled = 0; draw(); } };
@@ -252,7 +299,7 @@ $('#list').onclick = async e => { const id = e.target.dataset.x; if (!id) return
   const r = await fetch(B.url(id), { method: 'DELETE' }).catch(() => null);
   if (!r || !r.ok) return alert('지우지 못했어요. 다시 눌러 주세요');
   const back = bk.get(); delete back[id]; bk.set(back); sig = ''; load(); };
-$('#print').onclick = () => print();
+$('#print').onclick = () => { const o = pr.get(); o[day] = Date.now(); pr.set(o); draw(); setTimeout(() => print(), 50); };
 $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(APPLY); $('#copy').textContent = '복사했어요'; } catch(e){ prompt('이 주소를 복사하세요', APPLY); } setTimeout(() => $('#copy').textContent = '부모님 신청 주소 복사', 2000); };
 })();
 </script>
