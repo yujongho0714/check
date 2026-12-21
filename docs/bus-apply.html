@@ -21,6 +21,7 @@
 :root{--bg:#f1f4fa;--navy:#0c1428;--navy2:#1b2a4e;--gold:#f5c518;--ink:#111827;--sub:#6b7280;--line:#dfe3ea;--ok:#15803d;--bad:#b91c1c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',system-ui,sans-serif}
+html,body{overflow-x:hidden;max-width:100%}
 header{background:var(--navy);color:#fff;padding:max(18px,env(safe-area-inset-top)) 18px 34px}
 header small{color:#c9d3ee;font-size:13px;font-weight:700}
 header h1{margin:4px 0 6px;font-size:23px;font-weight:900;letter-spacing:-.4px}
@@ -122,7 +123,8 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </style>
 </head>
 <body>
-<header>
+<header style="position:relative">
+  <button id="helpBtn" type="button" style="position:absolute;right:16px;top:max(16px,env(safe-area-inset-top));border:1.5px solid #c9d3ee;background:transparent;color:#fff;border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;font-weight:800">도움말</button>
   <small>용인대 정도 태권도 2관</small>
   <h1>학부모 홈</h1>
   <p>차량·픽업, 특강, 결석 등록을 한곳에서 해요. 수련생 이름과 보호자 번호 뒤 4자리로 들어오시면 돼요.</p>
@@ -176,6 +178,8 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       <div class="kinds" id="kinds">
         <button data-k="bus"><b>차량</b><i>집 근처에서 차량으로 등원·하원</i></button>
         <button data-k="pick"><b>돌봄·늘봄 픽업</b><i>${SCHOOL} 돌봄·늘봄·방과후 교실에서 데리고 와요</i></button>
+        <button data-go="sp" id="goSp"><b>특강 신청</b><i>겨울방학 뉴스포츠 특강 1월·2월</i></button>
+        <button data-go="abs"><b>결석 등록</b><i>병결·여행은 결석계·영수증·사진을 올려요</i></button>
       </div>
       <p class="noin" id="noin0" style="margin:10px 0 0"></p>
     </section>
@@ -413,7 +417,7 @@ async function openMain(){
 }
 const seasonOver = () => B.ymd(new Date()) > B.TO;          // 방학 차량 기간(12/21~2/26)이 끝남 → 학기 중 모드
 const spOver = () => B.ymd(new Date()) > B.SP.to;            // 특강 기간 끝 → 특강 탭 숨김 (원장 PC엔 기록 남음)
-function tabsFit(){ const sp = document.querySelector('#tabsBar [data-t=sp]'); sp.classList.toggle('hide', spOver()); document.querySelector('#tabsBar [data-t=bus]').textContent = seasonOver() ? '학기 중' : '차량·픽업';
+function tabsFit(){ const sp = document.querySelector('#tabsBar [data-t=sp]'); sp.classList.toggle('hide', spOver()); $('#goSp').classList.toggle('hide', spOver()); document.querySelector('#tabsBar [data-t=bus]').textContent = seasonOver() ? '학기 중' : '차량·픽업';
   $('#tabsBar').style.setProperty('--tn', [...document.querySelectorAll('#tabsBar button')].filter(b => !b.classList.contains('hide')).length); }
 function vidOpen(){ const f = $('#vidFrame');
   if (f.dataset.kid === me.kid) return; f.dataset.kid = me.kid; f.src = '/movie/vault/index.html';
@@ -446,7 +450,7 @@ async function loadBus(){
 
 /* 2. 차량 / 픽업 */
 function setKind(v, k){ if (!v || (v.k || st.kind) === k && v.k) return; delete v.i; delete v.pk; delete v.ride; delete v.o; if (k === 'pick' && v.p && !(B.PICK[v.p] || []).length) delete v.p; v.k = k; }
-$('#kinds').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+$('#kinds').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.go){ setTab(b.dataset.go); return; }
   Object.values(st.plans).forEach(v => { if (v && (v.k || st.kind) !== b.dataset.k) setKind(v, b.dataset.k); else if (v) v.k = b.dataset.k; });
   st.kind = b.dataset.k; draw(); };
 
@@ -903,6 +907,30 @@ $('#meWithdraw').onclick = async () => {
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; document.querySelectorAll('.inst').forEach(b => b.classList.remove('hide')); });
   document.addEventListener('click', async e => { if (!e.target.classList.contains('inst') || !ev) return; ev.prompt(); try { await ev.userChoice; } catch(x){} ev = null; document.querySelectorAll('.inst').forEach(b => b.classList.add('hide')); });
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !/CriOS|KAKAOTALK|NAVER/.test(navigator.userAgent)) { const n = document.getElementById('instIos'); if (n) n.classList.remove('hide'); }
+})();
+</script>
+<div id="help" class="hide" style="position:fixed;inset:0;z-index:50;background:rgba(8,12,24,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px">
+  <img id="helpImg" alt="사용 방법" style="max-width:100%;max-height:calc(100vh - 140px);border-radius:14px">
+  <div style="display:flex;gap:10px;align-items:center;margin-top:14px;color:#cbd5e1;font-weight:800">
+    <button id="helpPrev" type="button" style="border:0;border-radius:12px;padding:12px 18px;font:inherit;font-weight:900;background:#1b2a4e;color:#fff">이전</button>
+    <span id="helpNo" style="min-width:56px;text-align:center"></span>
+    <button id="helpNext" type="button" style="border:0;border-radius:12px;padding:12px 18px;font:inherit;font-weight:900;background:#f5c518;color:#0c1428">다음</button>
+    <button id="helpX" type="button" style="border:1.5px solid #64748b;border-radius:12px;padding:11px 16px;font:inherit;font-weight:900;background:transparent;color:#fff">닫기</button>
+  </div>
+</div>
+<script>
+/* 도움말: 사용 방법 그림 7장 (표지·들어가기·동의·차량·특강·결석·잘못 접수했을 때) */
+(() => {
+  const N = 7, $h = id => document.getElementById(id); let i = 0, x0 = null;
+  const show = k => { i = Math.max(0, Math.min(N - 1, k)); $h('helpImg').src = `help/help_${i}.jpg?v=20261221`; $h('helpNo').textContent = `${i + 1} / ${N}`; $h('helpPrev').disabled = i === 0; $h('helpNext').textContent = i === N - 1 ? '처음으로' : '다음'; };
+  const open = () => { $h('help').classList.remove('hide'); show(0); try { localStorage.setItem('jd2-help-seen', '1'); } catch(e){} };
+  $h('helpBtn').onclick = open;
+  $h('helpPrev').onclick = () => show(i - 1);
+  $h('helpNext').onclick = () => show(i === N - 1 ? 0 : i + 1);
+  $h('helpX').onclick = () => $h('help').classList.add('hide');
+  $h('help').addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+  $h('help').addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
+  try { if (!localStorage.getItem('jd2-help-seen') && !navigator.webdriver) setTimeout(open, 600); } catch(e){}   // 처음 온 분께 한 번 자동으로
 })();
 </script>
 </body>
