@@ -184,7 +184,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
   </section>
 
-  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sch">일정</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid" class="hide" data-later="1">영상함</button><button data-t="me">내 정보</button></nav>
+  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sch" class="hide" data-later="1">일정</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid" class="hide" data-later="1">영상함</button><button data-t="me">내 정보</button></nav>
 
   <div id="rest" class="hide">
     <section class="card">
@@ -192,7 +192,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       <div class="kinds" id="kinds">
         <button data-k="bus"><b>차량</b><i>집 근처에서 차량으로 등원·하원</i></button>
         <button data-k="pick"><b>돌봄·늘봄 픽업</b><i>${SCHOOL} 돌봄·늘봄·방과후 교실에서 데리고 와요</i></button>
-        <button data-go="sch" style="grid-column:1/-1;min-height:70px"><b>우리 아이 일정 보기</b><i>정규 수업 차량·결석을 달력으로 보고 바로 고쳐요</i></button>
+        <button data-go="sch" class="hide" style="grid-column:1/-1;min-height:70px"><b>우리 아이 일정 보기</b><i>정규 수업 차량·결석을 달력으로 보고 바로 고쳐요</i></button>
         <button data-go="sp" id="goSp"><b>특강 신청</b><i>겨울방학 뉴스포츠 특강 1월·2월</i></button>
         <button data-go="abs"><b>결석 등록</b><i>병결·여행은 결석계·영수증·사진을 올려요</i></button>
       </div>
@@ -453,7 +453,7 @@ function vidOpen(){ const f = $('#vidFrame');
     else if (n && p && g) setTimeout(login, 400); } catch(e){} }; }
 function setTab(t){
   if (t === 'sp' && spOver()) t = 'abs';
-  if (t === 'vid' && document.querySelector('#tabsBar [data-t=vid]').dataset.later) t = 'bus';   // 영상함은 나중에 열기로 (12/21)
+  if ((t === 'vid' || t === 'sch') && document.querySelector(`#tabsBar [data-t=${t}]`).dataset.later) t = 'bus';   // 영상함·일정은 나중에 (12/21)   // 영상함은 나중에 열기로 (12/21)
   document.querySelectorAll('#tabsBar button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   tabsFit(); const so = seasonOver();
   show('#rest', t === 'bus' && !so); show('#semTab', t === 'bus' && so); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp'); show('#vidTab', t === 'vid'); show('#schTab', t === 'sch');
