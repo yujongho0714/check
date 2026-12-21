@@ -627,7 +627,7 @@ function showDone(b){
   $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${kept ? `<tr><td>마감돼서<br>그대로</td><td>${kept}</td></tr>` : ''}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
   const td = today, tm = B.ymd(new Date(Date.now() + 864e5));
   const soon = b.dates.includes(td) || b.dates.includes(tm) || Object.keys(b.miss).some(d => d === td || d === tm);
-  $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? '<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장(${telA()})에 전화나 문자로도 꼭 알려 주세요.</b>' : ''}</p>`);
+  $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? `<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장(${telA()})에 전화나 문자로도 꼭 알려 주세요.</b>` : ''}</p>`);
   $('#done').classList.remove('hide'); scrollTo(0, 0);
 }
 $('#edit').onclick = () => setTab('bus');

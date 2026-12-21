@@ -167,6 +167,9 @@ fbInit().then(() => FB.A.onAuthStateChanged(FB.auth, async u => {
 function start(){
   day = OPEN.find(d => d >= TODAY) || OPEN[0];
   load(); setInterval(load, 30000);
+  /* 실시간: 신청·결석·인정·특강이 바뀌면 바로 다시 불러옴 (30초 새로고침은 예비) */
+  const { F, db } = FB; let t0 = 0; const kick = () => { clearTimeout(t0); t0 = setTimeout(() => load(), 600); };
+  [F.collection(db, 'busreq'), F.collectionGroup(db, 'abs'), F.collectionGroup(db, 'ok'), F.collection(db, 'spreq')].forEach(q => { try { F.onSnapshot(q, kick, e => console.log('live', e)); } catch(e){} });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   syncParents(); setInterval(syncParents, 10 * 60000);
 }
@@ -456,7 +459,7 @@ function draw(){
   list.forEach(({ p }) => { byPart[p.p] = (byPart[p.p] || 0) + 1; if (p.k === 'bus' && p.i >= 0) cnt.bi++; if (p.o >= 0) cnt.bo++; if (p.k === 'pick') cnt.pk++; if (p.k === 'bus' && p.i < 0) cnt.self++; });
   const ms = misses(day);
   let h = `<table class="t"><colgroup><col style="width:8.8%"><col style="width:14.1%"><col style="width:20.8%"><col style="width:9.7%"><col style="width:16.1%"><col style="width:30.5%"></colgroup>
-    <tr><td class="ttl" colspan="6">${esc(B.TITLE)} · ${B.md(day)} <span style="font-size:12px;color:#555">${fmt(Date.now())} 기준</span></td></tr></table>
+    <tr><td class="ttl" colspan="6"><span style="font-size:1.35em">${+day.slice(5, 7)}월 ${+day.slice(8)}일(${B.wd ? '' : ''}${'일월화수목금토'[B.parse(day).getDay()]}) 차량운행표</span> · ${esc(B.TITLE)} <span style="font-size:12px;color:#555">${fmt(load.okAt || Date.now())} 기준 · 신청이 바뀌면 바로 다시 그려져요</span></td></tr></table>
     ${issuesHtml(list)}
     <div class="sumrow"><span>오는 아이 <b>${list.length}</b>명</span>${B.PARTS.map(x => byPart[x.id] ? `<span>${x.name} <b>${byPart[x.id]}</b></span>` : '').join('')}<span>등원 차량 <b>${cnt.bi}</b></span><span>돌봄·늘봄 픽업 <b>${cnt.pk}</b></span><span>직접 등원 <b>${cnt.self}</b></span><span>하원 차량 <b>${cnt.bo}</b></span><span>빠짐 <b>${ms.length}</b></span></div>
     <table class="t"><colgroup><col style="width:8.8%"><col style="width:14.1%"><col style="width:20.8%"><col style="width:9.7%"><col style="width:16.1%"><col style="width:30.5%"></colgroup>`;
