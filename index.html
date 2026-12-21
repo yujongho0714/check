@@ -2097,7 +2097,7 @@ function rFee(p){
       <div class="grow"></div>
       <button class="btn ghost small" id="tuX1">📥 이번 달 엑셀</button>
       <button class="btn ghost small" id="tuXA">📥 전체 달 엑셀</button>
-      <button class="btn small" id="tuReg">원비 등록</button><button class="btn ghost small" id="tuBook">수련비 장부(쓰던 양식)</button><button class="btn ghost small" id="tuRp">회신 엑셀 올리기</button><button class="btn small" id="tuAdd">+ 이 달에 원생 넣기</button>
+      <button class="btn small" id="tuReg">원비 등록</button><button class="btn ghost small" id="tuBook">수련비 장부(쓰던 양식)</button><button class="btn ghost small" id="tuRp">회신 엑셀 올리기</button><button class="btn small" id="tuBank">통장 입금 넣기</button><button class="btn small" id="tuAdd">+ 이 달에 원생 넣기</button>
       <button class="btn ghost small" id="tuImp">📤 엑셀 가져오기</button>
       <button class="btn ghost small" id="tuOld">↪ 예전 수련비 앱 자료</button>
       <button class="btn ghost small" id="tuCfg">⚙️ 설정</button>
@@ -2177,7 +2177,7 @@ function rFee(p){
   $('#tuXA').onclick = () => { exportBook([...months.filter(x => x <= thisMonth() || TU.docs[x]).reverse().map(x => tuSheet(x, C)), unpaidSheet(tuUnpaid(C, true))], `tuition_all_${today().replace(/-/g, '')}.xlsx`); };
   $('#tuImp').onclick = () => tuImportXlsx(m);
   p.querySelectorAll('[data-miss]').forEach(b => b.onclick = () => { const k = S.students.find(x => x.id === b.dataset.miss); if (k) tuAddModal(k, b.dataset.mf, m); });
-  $('#tuReg').onclick = feeRegModal; $('#tuBook').onclick = tuBookXlsx; $('#tuRp').onclick = replyImport;
+  $('#tuReg').onclick = feeRegModal; $('#tuBook').onclick = tuBookXlsx; $('#tuRp').onclick = replyImport; $('#tuBank').onclick = bankImport;
   $('#tuOld').onclick = tuImportOld;
   $('#tuCfg').onclick = tuCfgModal;
 }
@@ -2419,6 +2419,208 @@ function replyModal(items, fname){
     catch(e){ toast('저장 못 했어요: ' + (e.code || e.message)); } };
 }
 
+/* 12/21 통장 입금 넣기: 은행 거래내역 엑셀(우리은행 등)에서 수련생 · 부모님 이름으로 들어온 입금만 골라
+   날짜 · 입금자명 순으로 보여 주고, 태권도수련비는 그 달 수련비에 납부로 기록해요.
+   원비와 금액이 다르면 「확인필요」. 항목(특강비 · 동복비 · 대회비 …)은 따로 저장(config/bank)하고 HTML로 내려받거나 카톡 · 문자로 보내요. */
+const BK_CATS = ['태권도수련비', '특강비', '수련비+특강비', '동복비', '대회비', '기타'], BK_CHECK = '확인필요';
+// 겨울방학 뉴스포츠 특강: 1회 9,000원 · 한 달 할인가 1월 135,000원(17회) · 2월 145,000원(18회). 설정은 config/tuition.special 로 바꿀 수 있어요
+const bkSp = () => ({ per: 9000, packs: [135000, 145000], labels: ['1월분', '2월분'], maxN: 18, ...((TU.cfg && TU.cfg.special) || {}) });
+// 한 달치 · 두 달치 한 번에 · 형제는 아이마다 몇 달치든: 각 달 할인가 × (0~형제 수) 조합
+function bkSpMatch(a, kids){ const sp = bkSp(), P = sp.packs; if (!(a > 0)) return ''; kids = Math.max(1, kids);
+  const cnt = P.map(() => 0); let hit = null;
+  const go = (i, sum) => { if (hit) return; if (i === P.length){ if (sum === a && cnt.some(c => c)) hit = cnt.slice(); return; }
+    for (let c = 0; c <= kids && sum + P[i] * c <= a; c++){ cnt[i] = c; go(i + 1, sum + P[i] * c); } cnt[i] = 0; };
+  go(0, 0);
+  if (hit) return '특강 ' + hit.map((c, i) => c ? `${(sp.labels || [])[i] ? sp.labels[i] + ' ' : ''}${won(P[i])}원${c > 1 ? ` × ${c}명` : ''}` : '').filter(Boolean).join(' + ');
+  if (sp.per > 0 && a % sp.per === 0 && a / sp.per <= sp.maxN * kids * Math.max(1, P.length)) return `특강 ${a / sp.per}회분`;
+  return ''; }
+const BK = { deps: [], store: {}, rows: [], unk: [], f: '전체' };
+const bkN = s => String(s || '').replace(/\s+/g, '');
+const bkKey = d => `${d.dstr}_${d.time.replace(':', '')}_${d.amt}_${d.bal}_${bkN(d.name)}`.replace(/[^0-9A-Za-z가-힣_]/g, '');
+function bkHeader(rows){
+  for (let r = 0; r < Math.min(rows.length, 40); r++){
+    const row = rows[r].map(bkN); let d = -1, i = -1, n = -1, j = -1, m = -1, b = -1;
+    row.forEach((c, ci) => {
+      if (d < 0 && /거래일|일자|일시|날짜/.test(c)) d = ci;
+      if (i < 0 && /입금|맡기신|받은금액/.test(c) && !/입금자|후잔액/.test(c)) i = ci;
+      if (n < 0 && /기재내용|입금자|보낸분|의뢰인|받는분|거래내용/.test(c)) n = ci;
+      if (j < 0 && /적요/.test(c)) j = ci;
+      if (m < 0 && /메모|비고/.test(c)) m = ci;
+      if (b < 0 && /잔액/.test(c)) b = ci; });
+    if (d >= 0 && i >= 0){ if (n < 0) n = j; if (n >= 0) return { r, d, i, n, j: j === n ? -1 : j, m, b }; }
+  }
+  return null;
+}
+function bkDate(v){
+  if (v instanceof Date) return v;
+  if (typeof v === 'number' && v > 20000 && v < 80000){ const d = new Date(Math.round((v - 25569) * 86400000)); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()); }
+  const s = String(v || '').trim(); const m = s.match(/(\d{4})[.\-\/년 ]\s*(\d{1,2})[.\-\/월 ]\s*(\d{1,2})(?:[^\d]+(\d{1,2}):(\d{2}))?/) || s.match(/^(\d{4})(\d{2})(\d{2})(?:\s*(\d{2}):?(\d{2}))?/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
+}
+const bkNum = v => typeof v === 'number' ? v : (parseFloat(String(v || '').replace(/[,\s원]/g, '')) || 0);
+async function bkRead(file){
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, codepage: 949 }); const out = []; let found = false;
+  wb.SheetNames.forEach(sn => { const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' }); const h = bkHeader(rows); if (!h) return; found = true;
+    for (let r = h.r + 1; r < rows.length; r++){ const row = rows[r], amt = bkNum(row[h.i]); if (!(amt > 0)) continue; const dt = bkDate(row[h.d]); if (!dt) continue;
+      const d = { dstr: `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`, time: `${pad(dt.getHours())}:${pad(dt.getMinutes())}`, name: String(row[h.n] || '').trim(),
+        extra: [h.j >= 0 ? row[h.j] : '', h.m >= 0 ? row[h.m] : ''].map(x => String(x || '').trim()).filter(Boolean).join(' '), amt, bal: h.b >= 0 ? bkNum(row[h.b]) : '' };
+      d.key = bkKey(d); out.push(d); } });
+  if (!found) throw new Error('거래일자 · 입금 · 내용 칸을 못 찾았어요');
+  return out;
+}
+const bkClean = s => bkN(s).replace(/\(.*?\)|[0-9.\-_,·]/g, '').replace(/태권도|정도|원비|수련비|2관|이관|교육비|학원/g, '');
+function bkAnalyze(){
+  const C = tuCalc(), pool = S.students.filter(s => !isStaff(s) && (s.status !== 'LEFT' || BK.deps.some(d => tuShown(s, d.dstr.slice(0, 7)))));
+  const fams = familyGroups(pool), famOf = new Map(); fams.forEach(g => g.forEach(k => famOf.set(k.id, g)));
+  const fam = k => famOf.get(k.id) || [k];
+  const alias = (TU.cfg && TU.cfg.bankAlias) || {};
+  BK.rows = []; BK.unk = [];
+  BK.deps.forEach(d => {
+    const st = BK.store[d.key] || {}, c = bkClean(d.name), txt = c + bkClean(d.extra);
+    let kids = [], by = '';
+    if (st.kid && pool.find(k => k.id === st.kid)){ kids = [pool.find(k => k.id === st.kid)]; by = '직접 고름'; }
+    else if (alias[bkN(d.name)] && pool.find(k => k.id === alias[bkN(d.name)])){ kids = [pool.find(k => k.id === alias[bkN(d.name)])]; by = '연결해 둔 이름'; }
+    else { kids = pool.filter(k => k.name === c); by = '수련생 이름으로 찾음';
+      if (!kids.length) kids = pool.filter(k => k.name.length >= 2 && txt.includes(k.name));
+      if (!kids.length){ kids = pool.filter(k => [k.mom, k.dad].some(p => p && p.length >= 2 && (c === p || txt.includes(p)))); by = '부모님 성함으로 찾음'; } }
+    if (!kids.length){ BK.unk.push(d); return; }
+    const gs = [...new Map(kids.map(k => [fam(k)[0].id, fam(k)])).values()];
+    const ym = st.ym || d.dstr.slice(0, 7);
+    const r = { d, ym, by, cands: kids, amb: gs.length > 1, fam: gs.length === 1 ? gs[0] : null, memo: st.memo || '' };
+    let cat = '', note = '', ok = '';
+    if (r.amb){ cat = BK_CHECK; ok = 'who'; note = '같은 이름이 여러 집에 있어요 · 수련생을 골라 주세요'; }
+    else {
+      const xs = r.fam.map(k => C.get(k.id + '|' + ym)).filter(x => x && x.shown && !x.skip);
+      r.paidAlready = xs.filter(x => x.paid && !x.coveredBy).map(x => x.s.name);
+      const dues = xs.filter(x => !x.paid).map(x => x.due), fees = xs.map(x => x.fee);
+      r.expect = xs.length && xs.every(x => !x.paid) ? dues.reduce((a, b) => a + b, 0) : fees.reduce((a, b) => a + b, 0);
+      r.xs = xs;
+      const t = bkN(d.name + d.extra);
+      const auto = /동복|도복|겨울복/.test(t) ? '동복비' : /대회/.test(t) ? '대회비' : /특강|방학특/.test(t) ? '특강비' : '';
+      const per = xs.map(x => x.paid ? x.fee : x.due), sums = [0]; per.forEach(f => { const n = sums.length; for (let i = 0; i < n; i++) sums.push(sums[i] + f); });
+      const mult = r.expect > 0 ? [2, 3, 4, 5, 6].find(n => d.amt === r.expect * n) : 0;
+      if (auto){ cat = auto; ok = 'ok'; note = `적요에 ${auto.replace('비', '')} 표시`; }
+      else if (!xs.length){ cat = BK_CHECK; ok = 'diff'; note = `${+ym.slice(5)}월 수련비 명단에 없어요(휴관 · 면제 등)`; }
+      else if (d.amt === r.expect){ cat = '태권도수련비'; ok = 'ok'; note = `${+ym.slice(5)}월 낼 금액과 같아요`; }
+      else if (xs.length > 1 && sums.includes(d.amt)){ cat = '태권도수련비'; ok = 'part'; note = `형제 중 일부 금액이에요 (집 전체 ${won(r.expect)}원)`; }
+      else if (mult){ cat = '태권도수련비'; ok = 'part'; note = `${mult}개월분 금액이에요 · 몇 월분인지 확인`; }
+      else if (bkSpMatch(d.amt, xs.length)){ cat = '특강비'; ok = 'ok'; note = bkSpMatch(d.amt, xs.length) + '과 같아요'; }
+      else if (sums.some(x => x > 0 && bkSpMatch(d.amt - x, xs.length))){ const tx = sums.find(x => x > 0 && bkSpMatch(d.amt - x, xs.length));
+        cat = '수련비+특강비'; ok = 'ok'; r.tuAmt = tx; note = `원비 ${won(tx)}원 + ${bkSpMatch(d.amt - tx, xs.length)} · 납부는 원비 ${won(tx)}원만 기록`; }
+      else { cat = BK_CHECK; ok = 'diff'; const df = d.amt - r.expect; note = `${+ym.slice(5)}월 낼 금액 ${won(r.expect)}원보다 ${won(Math.abs(df))}원 ${df > 0 ? '많아요' : '적어요'}`; }
+      if (r.paidAlready.length && cat === '태권도수련비'){ ok = 'dup'; note = `${r.paidAlready.join(', ')} ${+ym.slice(5)}월 납부 기록이 이미 있어요`; }
+      if (st.saved) { ok = 'saved'; note = `${+ym.slice(5)}월 수련비에 기록함 (${st.saved})`; }
+    }
+    r.autoCat = cat; r.cat = st.cat || cat; r.ok = st.cat && st.cat !== cat && ok !== 'saved' ? 'set' : ok; r.note = note;
+    BK.rows.push(r);
+  });
+  // 같은 집 · 같은 달에 수련비가 두 번 이상: 합이 낼 금액과 같으면(형제 따로 입금) 정상, 아니면 확인
+  const g = new Map(); BK.rows.forEach(r => { if (r.cat !== '태권도수련비' || !r.fam || r.ok === 'saved') return; const k = r.fam[0].id + '|' + r.ym; if (!g.has(k)) g.set(k, []); g.get(k).push(r); });
+  g.forEach(l => { if (l.length < 2) return; const sum = l.reduce((a, r) => a + r.d.amt, 0);
+    l.forEach(r => { if (sum === r.expect){ r.ok = 'ok'; r.note = `형제 따로 입금 · 합계 ${won(sum)}원이 낼 금액과 같아요`; } else { r.ok = 'twice'; r.note = `같은 달에 ${l.length}번 입금 (합계 ${won(sum)}원 · 낼 금액 ${won(r.expect)}원)`; } }); });
+  const so = (a, b) => { a = a.d || a; b = b.d || b; return a.dstr.localeCompare(b.dstr) || a.time.localeCompare(b.time) || a.name.localeCompare(b.name, 'ko'); };
+  BK.rows.sort(so); BK.unk.sort(so);
+}
+const bkKids = r => r.fam ? r.fam.map(k => k.name + (k.demo ? '(시범단)' : '')).join(', ') : r.cands.map(k => k.name).join(' / ');
+const bkPar = r => r.fam ? [...new Set(r.fam.flatMap(k => [k.dad, k.mom]).filter(Boolean))].join(' · ') : '';
+const bkCats = () => { const l = (TU.cfg && TU.cfg.bankCats) || BK_CATS; return l.includes('태권도수련비') ? l : ['태권도수련비', ...l]; };
+async function bkSaveStore(patch){
+  Object.keys(patch).forEach(k => BK.store[k] = { ...(BK.store[k] || {}), ...patch[k] });
+  const d = {}; Object.keys(patch).forEach(k => { const r = BK.rows.find(x => x.d.key === k) || {}, dep = r.d || BK.deps.find(x => x.key === k) || {};
+    d[k] = { ...BK.store[k], date: dep.dstr || '', time: dep.time || '', name: dep.name || '', extra: dep.extra || '', amt: dep.amt || 0, kids: r.fam ? r.fam.map(x => x.name) : [], parents: r.fam ? bkPar(r) : '', cat: BK.store[k].cat || r.cat || '' }; });
+  try { await setDoc(doc(db, 'config', 'bank'), { d }, { merge: true }); } catch(e){ toast('입금 기록을 저장 못 했어요: ' + (e.code || e.message)); }
+}
+function bkReport(list, title){
+  const tot = list.reduce((a, r) => a + r.d.amt, 0), by = {}; list.forEach(r => { (by[r.cat] = by[r.cat] || { n: 0, s: 0 }); by[r.cat].n++; by[r.cat].s += r.d.amt; });
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#1d2330;margin:0;padding:16px}h1{font-size:18px;margin:0 0 4px;color:#1c2744}p{margin:0 0 12px;color:#5b6475;font-size:13px}.s{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.s div{border:1px solid #d6dae3;border-left:4px solid #1c2744;padding:6px 10px;font-size:13px}.w{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:720px}th,td{border:1px solid #d6dae3;padding:6px 8px;font-size:13px;text-align:left}th{background:#1c2744;color:#fff;font-size:12px}td.n{text-align:right;white-space:nowrap}tr.c td{background:#fff3e2}</style></head><body><h1>${esc(title)}</h1><p>용인대 정도 태권도 2관 · 정리 ${today()} · 날짜 · 입금자명 순</p><div class="s"><div>입금 ${list.length}건 · ${won(tot)}원</div>${Object.keys(by).map(c => `<div>${esc(c)} ${by[c].n}건 · ${won(by[c].s)}원</div>`).join('')}</div><div class="w"><table><tr><th>번호</th><th>날짜</th><th>입금자명</th><th>금액</th><th>수련생</th><th>부모님 성함</th><th>항목</th><th>확인 내용</th></tr>${list.map((r, i) => `<tr${r.cat === BK_CHECK ? ' class="c"' : ''}><td>${i + 1}</td><td>${r.d.dstr} ${r.d.time}</td><td><b>${esc(r.d.name)}</b></td><td class="n">${won(r.d.amt)}</td><td>${esc(bkKids(r))}</td><td>${esc(bkPar(r))}</td><td>${esc(r.cat)}</td><td>${esc([r.ok !== 'ok' ? r.note : '', r.memo].filter(Boolean).join(' · '))}</td></tr>`).join('')}</table></div></body></html>`;
+}
+function bkSummary(){
+  const ym = BK.rows.length ? BK.rows.map(r => r.ym).sort().pop() : thisMonth();
+  const L = [`[정도2관 ${+ym.slice(0, 4)}년 ${+ym.slice(5)}월 수련생 입금 확인]`, ''];
+  BK.rows.forEach(r => L.push(`${+r.d.dstr.slice(5, 7)}/${+r.d.dstr.slice(8)} ${r.d.name} ${won(r.d.amt)}원 · ${bkKids(r)}${bkPar(r) ? '(' + bkPar(r) + ')' : ''} · ${r.cat}${r.cat === BK_CHECK ? ' - ' + r.note : ''}${r.memo ? ' · ' + r.memo : ''}`));
+  const by = {}; BK.rows.forEach(r => { (by[r.cat] = by[r.cat] || { n: 0, s: 0 }); by[r.cat].n++; by[r.cat].s += r.d.amt; });
+  L.push(''); Object.keys(by).forEach(c => L.push(`${c} ${by[c].n}건 ${won(by[c].s)}원`)); L.push(`합계 ${BK.rows.length}건 ${won(BK.rows.reduce((a, r) => a + r.d.amt, 0))}원`);
+  return L.join('\n');
+}
+function bkDownload(name, blob){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+const BK_EN = { '태권도수련비': 'tuition', '특강비': 'special', '수련비+특강비': 'tuition_special', '동복비': 'winter_uniform', '대회비': 'competition', '기타': 'etc', '확인필요': 'check' };
+function bankImport(){
+  BK.store = {}; getDoc(doc(db, 'config', 'bank')).then(d => { BK.store = (d.exists() && d.get('d')) || {}; if (BK.deps.length) draw(); }).catch(() => {});
+  const r = modal(`<h2>통장 입금 넣기</h2><p class="muted" style="margin-top:0">인터넷뱅킹에서 받은 거래내역 엑셀(xls · xlsx · csv)을 넣으면 수련생 · 부모님 이름으로 들어온 입금만 골라요. 원비와 금액이 다르면 확인필요로 보여 줘요. 같은 파일을 다시 넣어도 두 번 잡히지 않아요.</p>
+    <div class="row" style="gap:6px;margin-bottom:8px"><label class="btn small">거래내역 엑셀 고르기<input type="file" id="bkF" accept=".xls,.xlsx,.csv,.htm,.html" multiple hidden></label><span class="muted" id="bkMsg"></span></div>
+    <div class="row" style="gap:6px;margin-bottom:8px" id="bkFl"></div>
+    <div class="scroll" style="max-height:48vh"><table id="bkT"></table></div>
+    <details style="margin-top:8px"><summary class="muted" id="bkUs">명단에 없는 입금</summary><div class="muted" style="margin:4px 0">우리 수련생 입금이면 수련생을 골라 주세요. 다음부터 같은 입금자명은 자동으로 연결돼요.</div><div class="scroll" style="max-height:30vh"><table id="bkU"></table></div></details>
+    <div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap"><span class="muted" id="bkN"></span><div class="grow"></div>
+      <button class="btn ghost small" id="bkHtml">입금 내역 저장</button><button class="btn ghost small" id="bkCat">항목별 저장</button>
+      <button class="btn ghost small" id="bkKakao">카톡으로 보내기</button><button class="btn ghost small" id="bkCopy">요약 복사</button><button class="btn ghost small" id="bkSms">문자로 보내기</button>
+      <button class="btn ghost" id="bkC">닫기</button><button class="btn" id="bkGo">수련비에 납부 기록</button></div>`);
+  { const bx = r.querySelector('.box'); bx.style.width = '96vw'; bx.style.maxWidth = '1320px'; }
+  const draw = () => {
+    bkAnalyze(); const cats = bkCats();
+    const fl = ['전체', BK_CHECK, ...cats];
+    r.querySelector('#bkFl').innerHTML = fl.map(f => `<button class="pill ${BK.f === f ? 'on' : ''}" data-bf="${esc(f)}">${esc(f)} ${f === '전체' ? BK.rows.length : BK.rows.filter(x => x.cat === f).length}</button>`).join('');
+    const tag = x => ({ ok: '<span class="tag t-ok">정상</span>', part: '<span class="tag t-wait">형제 일부</span>', dup: '<span class="tag t-gray">이미 납부</span>', twice: '<span class="tag t-wait">같은 달 두 번</span>', saved: '<span class="tag t-ok">기록함</span>', set: '<span class="tag t-gray">직접 정함</span>', who: '<span class="tag t-bad">누구인지 확인</span>', diff: '<span class="tag t-wait">확인필요</span>' })[x.ok] || '';
+    const vis = BK.rows.filter(x => BK.f === '전체' || x.cat === BK.f);
+    r.querySelector('#bkT').innerHTML = `<tr style="white-space:nowrap"><th>기록</th><th>날짜</th><th>입금자명</th><th>금액</th><th>수련생</th><th>부모님</th><th>항목</th><th>몇 월분</th><th>상태</th><th>메모</th></tr>` + vis.map(x => { const i = BK.rows.indexOf(x), d = x.d;
+      const can = (x.cat === '태권도수련비' || x.cat === '수련비+특강비') && x.fam && x.ok !== 'saved' && x.ok !== 'dup';
+      const who = x.amb ? `<select data-bk="${i}"><option value="">수련생 고르기</option>${x.cands.map(k => `<option value="${k.id}">${esc(k.name)} (${esc([k.dad, k.mom].filter(Boolean).join(' '))})</option>`).join('')}</select>` : `<b>${esc(bkKids(x))}</b><div class="muted" style="font-size:11px">${esc(x.by)}${BK.store[d.key] && BK.store[d.key].kid ? ` · <a href="#" data-bkun="${i}">다시 고르기</a>` : ''}</div>`;
+      const ms = [-1, 0, 1].map(n => monthAdd(d.dstr.slice(0, 7), n));
+      return `<tr style="${x.cat === BK_CHECK ? 'background:#fff7ed' : ''}"><td><input type="checkbox" class="bkk" data-i="${i}" ${can && (x.ok === 'ok' || x.ok === 'set') ? 'checked' : ''} ${can ? '' : 'disabled'}></td><td class="muted" style="white-space:nowrap">${d.dstr.slice(5)} ${d.time}</td><td style="white-space:nowrap"><b>${esc(d.name)}</b>${d.extra ? `<div class="muted" style="font-size:11px">${esc(d.extra)}</div>` : ''}</td><td class="num">${won(d.amt)}</td><td>${who}</td><td class="muted" style="font-size:12px;white-space:nowrap">${esc(bkPar(x))}</td>
+        <td><select data-bc="${i}">${[BK_CHECK, ...cats].map(c => `<option ${c === x.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
+        <td><select data-bm="${i}">${ms.map(m => `<option value="${m}" ${m === x.ym ? 'selected' : ''}>${+m.slice(5)}월</option>`).join('')}</select></td>
+        <td>${tag(x)}<div class="muted" style="font-size:11px">${esc(x.note)}</div></td><td><input type="text" data-bmemo="${i}" value="${esc(x.memo)}" placeholder="메모" style="width:110px"></td></tr>`; }).join('');
+    r.querySelector('#bkUs').textContent = `명단에 없는 입금 ${BK.unk.length}건`;
+    const opts = '<option value="">우리 수련생 아님</option>' + S.students.filter(k => !isStaff(k) && k.status !== 'LEFT').sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(k => `<option value="${k.id}">${esc(k.name)} (${esc([k.dad, k.mom].filter(Boolean).join(' '))})</option>`).join('');
+    r.querySelector('#bkU').innerHTML = `<tr><th>날짜</th><th>입금자명</th><th>금액</th><th>적요</th><th>수련생 연결</th></tr>` + BK.unk.map((d, i) => `<tr><td class="muted">${d.dstr.slice(5)} ${d.time}</td><td><b>${esc(d.name)}</b></td><td class="num">${won(d.amt)}</td><td class="muted">${esc(d.extra)}</td><td><select data-bu="${i}">${opts}</select></td></tr>`).join('');
+    const nChk = BK.rows.filter(x => x.cat === BK_CHECK).length;
+    r.querySelector('#bkN').textContent = `수련생 입금 ${BK.rows.length}건 · 확인필요 ${nChk}건 · 기록할 것 ${r.querySelectorAll('.bkk:checked').length}건`;
+  };
+  r.querySelector('#bkF').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; const msg = r.querySelector('#bkMsg');
+    try { const all = (await Promise.all(fs.map(bkRead))).flat(); const have = new Set(BK.deps.map(d => d.key)); let add = 0; all.forEach(d => { if (!have.has(d.key)){ have.add(d.key); BK.deps.push(d); add++; } });
+      draw(); msg.textContent = `입금 ${add}건 읽음${all.length - add ? ` (이미 넣은 ${all.length - add}건 건너뜀)` : ''}`;
+      const nw = {}; BK.rows.forEach(x => { if (!BK.store[x.d.key]) nw[x.d.key] = { first: today() }; }); if (Object.keys(nw).length) bkSaveStore(nw);
+    } catch(err){ msg.textContent = '못 읽었어요: ' + err.message + ' · 하나도 반영하지 않았어요'; } };
+  r.addEventListener('change', e => { const t = e.target, ds = t.dataset;
+    if (ds.bc !== undefined){ const x = BK.rows[+ds.bc]; bkSaveStore({ [x.d.key]: { cat: t.value } }); draw(); }
+    else if (ds.bm !== undefined){ const x = BK.rows[+ds.bm]; bkSaveStore({ [x.d.key]: { ym: t.value } }); draw(); }
+    else if (ds.bk !== undefined){ const x = BK.rows[+ds.bk]; bkSaveStore({ [x.d.key]: { kid: t.value } }); draw(); }
+    else if (ds.bmemo !== undefined){ const x = BK.rows[+ds.bmemo]; bkSaveStore({ [x.d.key]: { memo: t.value } }); }
+    else if (ds.bu !== undefined && t.value){ const d = BK.unk[+ds.bu]; const al = { ...((TU.cfg && TU.cfg.bankAlias) || {}), [bkN(d.name)]: t.value }; TU.cfg = { ...TU.cfg, bankAlias: al };
+      setDoc(doc(db, 'config', 'tuition'), { bankAlias: al }, { merge: true }).catch(() => {}); toast(`${d.name} → 연결했어요`); draw(); }
+    else if (t.classList.contains('bkk')) r.querySelector('#bkN').textContent = `기록할 것 ${r.querySelectorAll('.bkk:checked').length}건`; });
+  r.addEventListener('click', e => { const b = e.target.closest('[data-bf]'); if (b){ BK.f = b.dataset.bf; draw(); return; }
+    const u = e.target.closest('[data-bkun]'); if (u){ e.preventDefault(); const x = BK.rows[+u.dataset.bkun]; bkSaveStore({ [x.d.key]: { kid: '' } }); draw(); } });
+  r.querySelector('#bkC').onclick = closeModal;
+  const ymOf = () => BK.rows.length ? BK.rows.map(x => x.ym).sort().pop() : thisMonth();
+  const file = () => new File([bkReport(BK.rows, `정도2관 ${+ymOf().slice(5)}월 수련생 입금 내역`)], `jungdo2_deposits_${ymOf()}.html`, { type: 'text/html' });
+  r.querySelector('#bkHtml').onclick = () => { if (!BK.rows.length) return toast('거래내역을 먼저 넣어 주세요'); bkDownload(file().name, file()); };
+  r.querySelector('#bkCat').onclick = () => { if (!BK.rows.length) return toast('거래내역을 먼저 넣어 주세요');
+    [BK_CHECK, ...bkCats()].forEach((c, i) => { const l = BK.rows.filter(x => x.cat === c); if (l.length) setTimeout(() => bkDownload(`jungdo2_${BK_EN[c] || 'cat' + i}_${ymOf()}.html`, new Blob([bkReport(l, `정도2관 ${+ymOf().slice(5)}월 ${c} 입금`)], { type: 'text/html' })), i * 400); }); };
+  const copy = () => navigator.clipboard.writeText(bkSummary()).then(() => toast('요약을 복사했어요 · 카톡이나 문자에 붙여넣으세요'), () => toast('복사 못 했어요'));
+  r.querySelector('#bkCopy').onclick = () => { if (!BK.rows.length) return toast('거래내역을 먼저 넣어 주세요'); copy(); };
+  r.querySelector('#bkKakao').onclick = () => { if (!BK.rows.length) return toast('거래내역을 먼저 넣어 주세요'); const f = file();
+    if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ title: '정도2관 입금 내역', text: bkSummary(), files: [f] }).catch(() => {});
+    else { copy(); bkDownload(f.name, f); toast('PC라 공유 창이 없어요 · 요약은 복사, 파일은 내려받았어요. PC 카톡에 붙여넣고 파일을 끌어다 놓으세요'); } };
+  r.querySelector('#bkSms').onclick = () => { if (!BK.rows.length) return toast('거래내역을 먼저 넣어 주세요');
+    let tel = (TU.cfg && TU.cfg.bossTel) || ''; if (!tel){ tel = (prompt('총관장님 번호를 적어 주세요 (한 번만 물어봐요)') || '').replace(/\D/g, ''); if (!tel) return; TU.cfg = { ...TU.cfg, bossTel: tel }; setDoc(doc(db, 'config', 'tuition'), { bossTel: tel }, { merge: true }).catch(() => {}); }
+    if (!/Android|iPhone|iPad/i.test(navigator.userAgent)){ copy(); return toast('PC에서는 문자를 바로 못 보내요 · 요약을 복사했어요. 도장폰 문자에 붙여넣으세요'); }
+    location.href = `sms:${tel}${/iPhone|iPad/i.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(bkSummary())}`; };
+  r.querySelector('#bkGo').onclick = async () => {
+    const pick = [...r.querySelectorAll('.bkk:checked')].map(c => BK.rows[+c.dataset.i]); if (!pick.length) return toast('기록할 입금이 없어요');
+    const C = tuCalc(), byM = new Map(), st = {};
+    pick.forEach(x => { const xs = x.fam.map(k => C.get(k.id + '|' + x.ym)).filter(y => y && y.shown && !y.skip && !y.paid);
+      const payer = (x.cands.length === 1 && xs.find(y => y.s.id === x.cands[0].id)) || xs[0]; if (!payer) return;
+      if (!byM.has(x.ym)) byM.set(x.ym, {}); const rows = byM.get(x.ym), prev = rows[payer.s.id];
+      rows[payer.s.id] = { paid: x.d.dstr, amount: (prev ? prev.amount : 0) + (x.cat === '수련비+특강비' && x.tuAmt ? x.tuAmt : x.d.amt), fee: payer.fee, method: '계좌', note: [payer.r.note, `통장 입금(${x.d.name}${x.ok === 'part' ? ' · 형제 일부' : ''}${x.cat === '수련비+특강비' ? ` · 특강비 ${won(x.d.amt - (x.tuAmt || 0))}원 같이 입금` : ''})`].filter(Boolean).join(' · ') };
+      st[x.d.key] = { saved: today(), cat: x.cat, ym: x.ym }; });
+    if (!byM.size) return toast('기록할 수 있는 아이가 없어요(이미 납부 · 면제)');
+    if (!confirm(`${[...byM.values()].reduce((a, o) => a + Object.keys(o).length, 0)}명을 납부로 기록할까요?\n형제는 한 명에게 기록하면 나머지도 납부로 보여요.`)) return;
+    try { for (const [m, rows] of byM) await setDoc(doc(db, 'tuition', m), { rows }, { merge: true }); await bkSaveStore(st); toast('수련비에 납부로 기록했어요'); draw(); }
+    catch(e){ toast('저장 못 했어요: ' + (e.code || e.message)); } };
+  if (BK.deps.length) draw();
+}
+
 /* 원비 등록: 아이마다 수업(주5·주3) · 시범단 · 직접 원비. 비워 두면 규칙대로 자동 계산 */
 function feeRegModal(){
   const C0 = () => { const fams = familyGroups(S.students.filter(s => s.status !== 'LEFT')); return new Set(fams.flatMap(g => g.map(k => k.id))); };
@@ -2572,7 +2774,7 @@ function rUnpaid(p){
   const cnt = n => U0.filter(u => n === '3' ? u.ms.length >= 3 : u.ms.length === +n).length;
   keepScroll(p, () => { p.innerHTML = `
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0">미납자 관리</h2><span class="muted">${TU.withNow ? `${+now.slice(5)}월(이번 달)까지` : `${+prev.slice(5)}월까지 마감 기준`} · 수련비 시트와 같은 자료</span><div class="grow"></div>
-      <button class="btn small" id="unM">월별 미납 엑셀</button><button class="btn ghost small" id="unR">회신 엑셀 올리기</button><button class="btn ghost small" id="unX">📥 미납정리 엑셀</button><button class="btn ghost small" id="unFee">💰 수련비 시트 ›</button></div>
+      <button class="btn small" id="unBank">통장 입금 넣기</button><button class="btn small" id="unM">월별 미납 엑셀</button><button class="btn ghost small" id="unR">회신 엑셀 올리기</button><button class="btn ghost small" id="unX">📥 미납정리 엑셀</button><button class="btn ghost small" id="unFee">💰 수련비 시트 ›</button></div>
     ${TU.docs[prev] ? `<div class="card" style="background:#fff7ed;border-color:#fed7aa;margin-bottom:12px"><b>📌 ${+now.slice(5)}월이 시작됐어요.</b> ${+prev.slice(5)}월 미납 <b style="color:var(--bad)">${prevU}명</b> · 밀린 달 있는 원생 모두 <b>${tuUnpaid(C, false).length}명</b>을 정리했어요. 아래에서 골라 안내 문자를 보내세요.</div>` : ''}
     <div class="row" style="margin-bottom:10px">
       ${[['all', `전체 ${U0.length}`], ['1', `1개월 ${cnt('1')}`], ['2', `2개월 ${cnt('2')}`], ['3', `3개월 이상 ${cnt('3')}`]].map(([k, t]) => `<button class="pill ${TU.uf === k ? 'on' : ''}" data-uf="${k}">${t}명</button>`).join('')}
@@ -2601,7 +2803,7 @@ function rUnpaid(p){
   $('#unFrom').onchange = e => { TU.cfg = { ...TU.cfg, unpaidFrom: e.target.value }; setDoc(doc(db, 'config', 'tuition'), { unpaidFrom: e.target.value }, { merge: true }).catch(() => {}); render(); };
   $('#unFee').onclick = () => { location.hash = 'fee'; };
   $('#unX').onclick = () => unpaidXlsx(U);
-  $('#unM').onclick = unpaidMonthModal; $('#unR').onclick = replyImport;
+  $('#unM').onclick = unpaidMonthModal; $('#unR').onclick = replyImport; $('#unBank').onclick = bankImport;
   $('#unAll').onclick = () => { const all = U.length && U.every(u => TU.sel.has(u.s.id)); U.forEach(u => all ? TU.sel.delete(u.s.id) : TU.sel.add(u.s.id)); render(); };
   p.querySelectorAll('.unc').forEach(c => c.onchange = () => { const id = c.closest('tr').dataset.id; c.checked ? TU.sel.add(id) : TU.sel.delete(id); render(); });
   $('#unSms').onclick = () => unpaidSmsModal(U.filter(u => TU.sel.has(u.s.id)));
