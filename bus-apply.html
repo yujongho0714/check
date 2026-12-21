@@ -97,6 +97,10 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .kinds button.on{border-color:var(--navy);background:var(--navy)}.kinds button.on b{color:var(--gold)}.kinds button.on i{color:#c9d3ee}
 .mon{margin-top:14px}.mt{font-weight:900;font-size:15px;margin-bottom:6px}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.grid5{grid-template-columns:repeat(5,1fr)}.cd.hol{background:#e5e7eb;border-color:#e5e7eb;color:#9ca3af;cursor:default}.cd.miss{background:#fde2e2;border-color:#fca5a5;color:#b91c1c}.cd.lock{outline:2px solid var(--gold)}
+.sleg{display:flex;flex-wrap:wrap;gap:10px;font-size:12.5px;color:var(--sub);margin:4px 0 4px}.sleg span{display:flex;align-items:center;gap:4px}.k{width:12px;height:12px;border-radius:4px;display:inline-block;background:#fff;border:1.5px solid var(--line)}
+.k.on{background:var(--navy);border-color:var(--navy)}.k.sp{background:#f5c518;border-color:#f5c518}.k.ab{background:#0e7490;border-color:#0e7490}.k.miss{background:#fde2e2;border-color:#fca5a5}.k.hol{background:#e5e7eb;border-color:#e5e7eb}
+.cd .dots{display:flex;gap:3px;justify-content:center;margin-top:2px;height:6px}.cd .dots i{width:6px;height:6px;border-radius:50%;display:block}.dots .sp{background:#f5c518}.dots .ab{background:#0e7490}
+.cd.ab{background:#e0f2fe;border-color:#7dd3fc;color:#0c4a6e}.cd.pick{outline:2px solid #f5c518;outline-offset:1px}
 .grid .h{text-align:center;font-size:12px;font-weight:800;color:var(--sub);padding:2px 0}
 .grid .h.su{color:#dc2626}.grid .h.sa{color:#2563eb}
 .cd{border:1.5px solid var(--line);background:#fff;border-radius:10px;height:44px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;padding:0}
@@ -180,7 +184,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
   </section>
 
-  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid" class="hide" data-later="1">영상함</button><button data-t="me">내 정보</button></nav>
+  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sch">일정</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid" class="hide" data-later="1">영상함</button><button data-t="me">내 정보</button></nav>
 
   <div id="rest" class="hide">
     <section class="card">
@@ -188,6 +192,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       <div class="kinds" id="kinds">
         <button data-k="bus"><b>차량</b><i>집 근처에서 차량으로 등원·하원</i></button>
         <button data-k="pick"><b>돌봄·늘봄 픽업</b><i>${SCHOOL} 돌봄·늘봄·방과후 교실에서 데리고 와요</i></button>
+        <button data-go="sch" style="grid-column:1/-1;min-height:70px"><b>우리 아이 일정 보기</b><i>차량·특강·결석을 달력으로 보고 바로 고쳐요</i></button>
         <button data-go="sp" id="goSp"><b>특강 신청</b><i>겨울방학 뉴스포츠 특강 1월·2월</i></button>
         <button data-go="abs"><b>결석 등록</b><i>병결·여행은 결석계·영수증·사진을 올려요</i></button>
       </div>
@@ -245,6 +250,15 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <p class="note" id="spState" style="text-align:center"></p>
   </div>
 
+  <div id="schTab" class="hide">
+    <section class="card">
+      <div class="step"><b>1</b>우리 아이 일정</div>
+      <p class="note" style="margin:0 0 6px">날짜를 누르면 그날 일정을 보고 바로 고칠 수 있어요.</p>
+      <div class="sleg"><span><i class="k on"></i>차량·픽업</span><span><i class="k sp"></i>특강</span><span><i class="k ab"></i>결석</span><span><i class="k miss"></i>빠짐</span><span><i class="k hol"></i>쉬는 날</span></div>
+      <div id="scal2"></div>
+    </section>
+    <section class="card hide" id="sday"></section>
+  </div>
   <div id="absTab" class="hide">
     <section class="card">
       <div class="step"><b>1</b>결석하는 날</div>
@@ -442,9 +456,9 @@ function setTab(t){
   if (t === 'vid' && document.querySelector('#tabsBar [data-t=vid]').dataset.later) t = 'bus';   // 영상함은 나중에 열기로 (12/21)
   document.querySelectorAll('#tabsBar button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   tabsFit(); const so = seasonOver();
-  show('#rest', t === 'bus' && !so); show('#semTab', t === 'bus' && so); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp'); show('#vidTab', t === 'vid');
+  show('#rest', t === 'bus' && !so); show('#semTab', t === 'bus' && so); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp'); show('#vidTab', t === 'vid'); show('#schTab', t === 'sch');
   $('#dock').classList.toggle('hide', !(t === 'bus' && st.kind && !so));
-  if (t === 'bus' && !so) draw(); if (t === 'abs') absOpen(); if (t === 'me') meDraw(); if (t === 'sp') spOpen(); if (t === 'vid') vidOpen();
+  if (t === 'bus' && !so) draw(); if (t === 'sch') schOpen(); if (t === 'abs') absOpen(); if (t === 'me') meDraw(); if (t === 'sp') spOpen(); if (t === 'vid') vidOpen();
   scrollTo(0, 0);
 }
 $('#tabsBar').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
@@ -707,7 +721,7 @@ async function logout(keepD4){
   me = null; st = empty(); sess++; const vf = $('#vidFrame'); if (vf){ vf.src = 'about:blank'; delete vf.dataset.kid; } SPX.sel = new Set(); SPX.mine = []; SPX.at = null; show('#spTab', false);
   AB.dates.clear(); AB.type = ''; AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; $('#anote').value = ''; $('#alist').innerHTML = ''; $('#pn').value = ''; if ($('#prel')) $('#prel').selectedIndex = 0;
   document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal();
-  ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock', '#vidTab', '#semTab'].forEach(id => show(id, false));
+  ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock', '#vidTab', '#semTab', '#schTab'].forEach(id => show(id, false));
   show('#c1', true); $('#nm').value = ''; $('#ph').value = ''; scrollTo(0, 0);
 }
 $('#del2').onclick = () => $('#del').onclick();
@@ -891,6 +905,66 @@ $('#spSend').onclick = async () => {
   } catch(e){ console.log(e); toast('저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
+
+/* ── 우리 아이 일정: 차량·특강·결석을 한 달력에, 날짜 눌러 바로 고치기 ── */
+const SCH = { abs: {}, sp: [], pick: '' };
+async function schOpen(){
+  $('#scal2').innerHTML = '<p class="note">불러오는 중…</p>'; const my = sess;
+  try { const { F, db } = FB; const [a, sp] = await Promise.all([F.getDocs(F.collection(db, 'absences', me.kid, 'abs')), F.getDoc(F.doc(db, 'spreq', me.kid))]);
+    if (my !== sess) return; await loadBus();
+    SCH.abs = {}; a.docs.forEach(d => { const x = d.data(); if (!x.cancel) SCH.abs[d.id] = x; });
+    const m = sp.exists() ? sp.data() : null; SCH.sp = m && !m.cancel ? (m.dates || []) : []; SCH.pick = ''; schDraw();
+  } catch(e){ console.log(e); $('#scal2').innerHTML = '<p class="note bad">불러오지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.</p>'; }
+}
+function schDraw(){
+  const v = me.prev, dset = new Set((v && v.dates) || []), miss = (v && v.miss) || {}, spset = new Set(SCH.sp);
+  const ms = [...new Set([B.FROM.slice(0, 7), B.ymd(new Date()).slice(0, 7), B.TO.slice(0, 7), ...SCH.sp.map(d => d.slice(0, 7))])].sort();
+  const all = []; for (let d = B.parse(ms[0] + '-01'); B.ymd(d).slice(0, 7) <= ms[ms.length - 1]; d.setMonth(d.getMonth() + 1)) all.push([d.getFullYear(), d.getMonth()]);
+  $('#scal2').innerHTML = all.map(([y, m]) => wkCal(y, m, (k, d) => { const h = B.HOLI[k];
+    if (h) return `<span class="cd hol">${d}${holTag(h)}</span>`;
+    const ab = SCH.abs[k], cls = ab ? 'ab' : dset.has(k) ? 'on' : miss[k] ? 'miss' : 'off';
+    const dots = `${spset.has(k) ? '<i class="sp"></i>' : ''}${ab && dset.has(k) ? '<i class="ab"></i>' : ''}`;
+    return `<button class="cd ${cls} ${SCH.pick === k ? 'pick' : ''}" data-s="${k}">${d}${k === B.ymd(new Date()) ? '<small>오늘</small>' : ''}<span class="dots">${dots}</span></button>`; })).join('');
+}
+$('#scal2').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; SCH.pick = b.dataset.s; schDraw(); schDay(SCH.pick); };
+function schDay(k){
+  const v = me.prev, on = !!(v && (v.dates || []).includes(k)), p = on ? B.planOf(v, k) : null, mi = v && v.miss && v.miss[k], ab = SCH.abs[k], sp = SCH.sp.includes(k), lk = B.locked(k), canBus = pickable(k) && !lk;
+  const rows = [];
+  rows.push(`<tr><td>차량·픽업</td><td>${on && p ? planText(p) : mi ? `안 와요 (${esc(mi.r === 'etc' ? mi.t : (B.MISS.find(x => x[0] === mi.r) || [, ''])[1])})` : '신청 없음'}</td></tr>`);
+  if (B.spOpen(k)) rows.push(`<tr><td>특강</td><td>${sp ? `신청함 · ${B.SP.time}` : '신청 안 함'}</td></tr>`);
+  rows.push(`<tr><td>결석</td><td>${ab ? `${({ sick: '병결', travel: '여행', etc: '기타' })[ab.type]} 등록${(ab.files || []).length ? ` · 사진 ${ab.files.length}장` : ''}` : '없음'}</td></tr>`);
+  const acts = [];
+  if (canBus && on) acts.push(`<button class="btn line" data-a="off">이 날 차량·픽업 빼기</button>`);
+  if (canBus && !on && v && Object.keys(v.plans || {}).length) acts.push(`<button class="btn line" data-a="on">이 날도 같은 일정으로 타기</button>`);
+  if (!ab) acts.push(`<button class="btn line" data-a="abs">이 날 결석 등록</button>`);
+  if (B.spOpen(k)) acts.push(`<button class="btn line" data-a="sp">특강 신청·변경</button>`);
+  acts.push(`<button class="btn line" data-a="edit">차량·픽업 전체 고치기</button>`);
+  $('#sday').innerHTML = `<div class="step"><b>2</b>${B.md(k)} 일정</div><table class="sum">${rows.join('')}</table>
+    ${lk ? '<p class="note bad" style="margin:8px 0 0">이 날은 바꿀 수 있는 시간(그날 낮 12시)이 지났어요. 도장으로 전화 주세요.</p>' : ''}
+    <div class="sacts" style="display:grid;gap:8px;margin-top:12px">${acts.join('')}</div>
+    <div id="sreason" class="hide" style="margin-top:10px"><div class="sub" style="margin-top:0">빠지는 이유</div><div class="r3 r5">${B.MISS.map(([r, n]) => `<button class="rb" data-r="${r}">${n.replace(' 다녀요', '')}</button>`).join('')}</div>
+      <input type="text" class="why hide" id="sreasonT" maxlength="40" placeholder="이유 (예: 가족 행사)" style="margin-top:6px"></div>`;
+  show('#sday', true); $('#sday').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('#sday').onclick = async e => { const b = e.target.closest('button'); if (!b) return; const k = SCH.pick, a = b.dataset.a;
+  if (a === 'abs'){ setTab('abs'); AB.dates.clear(); AB.dates.add(k); absCal(); return; }
+  if (a === 'sp') return setTab('sp');
+  if (a === 'edit') return setTab('bus');
+  if (a === 'off'){ $('#sreason').classList.remove('hide'); return; }
+  if (b.dataset.r){ const r = b.dataset.r, t = $('#sreasonT');
+    if (r === 'etc' && !t.value.trim()){ t.classList.remove('hide'); t.focus(); return toast('이유를 적고 다시 눌러 주세요'); }
+    st.dates = st.dates.filter(x => x !== k); st.miss[k] = { r, t: r === 'etc' ? t.value.trim() : '' }; await schSave(); return; }
+  if (a === 'on'){ if (!st.dates.includes(k)) st.dates = [...st.dates, k].sort(); delete st.miss[k]; await schSave(); }
+};
+async function schSave(){
+  const bad = check(); if (bad){ toast(bad + ' — [차량·픽업 전체 고치기]에서 확인해 주세요'); return; }
+  const body = clean(); if (!body.dates.length) return toast('남는 날짜가 없어요. 전체 취소는 [차량·픽업 전체 고치기]에서 해 주세요');
+  busy(true);
+  try { const r = await txSave(body); if (r.conflict){ fresh(r.cur); busy(false); return; }
+    st.memo = body.memo; me.loadedAt = body.at; me.saved = true; me.prev = JSON.parse(JSON.stringify(body)); toast('바꾼 일정을 저장했어요'); schDraw(); schDay(SCH.pick);
+  } catch(e){ console.log(e); toast('저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
+  busy(false);
+}
 
 /* ── 내 정보 ── */
 function meDraw(){
