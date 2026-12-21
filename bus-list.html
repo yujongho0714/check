@@ -8,6 +8,10 @@
   Maintenance and edits requested by the copyright holder (유종호) are permitted.
 -->
 <meta name="robots" content="noindex, noai, noimageai">
+<link rel="manifest" href="bus-list-manifest.json">
+<link rel="apple-touch-icon" href="bus-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="차량 명단">
 <title>겨울방학 차량 · 픽업 명단 · 정도 2관</title>
 <style>
 @page{size:A4 portrait;margin:8mm}
@@ -519,5 +523,6 @@ $('#print').onclick = () => {
 $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(APPLY); $('#copy').textContent = '복사했어요'; } catch(e){ prompt('이 주소를 복사하세요', APPLY); } setTimeout(() => $('#copy').textContent = '부모님 신청 주소 복사', 2000); };
 })();
 </script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('bus-list-sw.js', { scope: 'bus-list.html' }).catch(() => {});</script>
 </body>
 </html>
