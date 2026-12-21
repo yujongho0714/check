@@ -278,7 +278,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221j"></script>
+<script src="busreq-core.js?v=20261221k"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -302,7 +302,7 @@ const telA = () => B.PHONE ? `<a href="tel:${B.PHONE.replace(/-/g, '')}" style="
 if (B.NOINBUS) $('#noin0').innerHTML = esc(B.NOINBUS.text) + ' ' + telA(); else $('#noin0').remove();
 
 /* ── Firebase (학부모 영상함과 같은 계정) ── 부모 화면은 따로 이름 붙인 앱이라 원장 로그인과 안 섞여요 */
-const CONSENT_VER = 'v1-20261221';
+const CONSENT_VER = 'v2-20261221';   // 특강 안내를 더해서 올림 (영상함 parent-consent.js 와 같게)
 const FB = {};
 async function fbInit(){
   if (FB.ready) return;
@@ -789,7 +789,7 @@ function spDraw(){
   $('#spPrice').innerHTML = ms.length ? `<table class="sum">${ms.map(m => `<tr><td>${+m.slice(5)}월</td><td>${B.spDays(m).length}회 · <b>${won(B.spMonthPrice(m))}</b></td></tr>`).join('')}<tr><td>합계</td><td><b style="font-size:18px">${won(sum)}</b></td></tr></table>` : '<p class="note">달을 고르면 금액이 나와요</p>';
   $('#spBank').textContent = `${S2.bank} ${S2.acct}`; $('#spHolder').textContent = `예금주 ${S2.holder}`;
   const same = ms.join() === [...SPX.mine].sort().join();
-  $('#spSend').disabled = same || !SPX.cap; $('#spSend').textContent = SPX.mine.length ? (same ? '신청한 그대로예요' : '바꾼 내용 저장') : '특강 신청 저장';
+  $('#spSend').disabled = same || (!SPX.cap && !SPX.mine.length); $('#spSend').textContent = SPX.mine.length ? (same ? '신청한 그대로예요' : !ms.length ? '특강 신청 전체 취소' : '바꾼 내용 저장') : '특강 신청 저장';
   $('#spState').innerHTML = SPX.mine.length ? `지금 신청: ${SPX.mine.map(m => +m.slice(5) + '월').join(', ')} · ${won(SPX.mine.reduce((t, m) => t + B.spMonthPrice(m), 0))}` : '';
 }
 async function spOpen(){ $('#scal').innerHTML = '<p class="note">불러오는 중…</p>'; try { if (await spLoad()) spDraw(); } catch(e){ console.log(e); $('#scal').innerHTML = '<p class="note bad">불러오지 못했어요. 인터넷을 확인하고 탭을 다시 눌러 주세요.</p>'; } }
@@ -818,8 +818,9 @@ $('#spSend').onclick = async () => {
       add.forEach(m => cnt[m] = (cnt[m] || 0) + 1); del.forEach(m => cnt[m] = Math.max(0, (cnt[m] || 0) - 1));
       if (add.length || del.length) tx.set(cref, { d: cnt });
       const months = cur.filter(m => !del.includes(m)).concat(add).sort(), dates = months.flatMap(m => B.spDays(m));
-      tx.set(mref, months.length ? { months, dates, price: months.reduce((t, m) => t + B.spMonthPrice(m), 0), at: now, by: me.pid, n: me.name } : { months: [], dates: [], price: 0, at: now, by: me.pid, n: me.name, cancel: true });
-      return { months, late };
+      const hist = ((ms.exists() && ms.data().hist) || []).concat([{ at: now, m: months }]).slice(-30);   // 바뀐 기록(환불 확인용)
+      tx.set(mref, months.length ? { months, dates, price: months.reduce((t, m) => t + B.spMonthPrice(m), 0), at: now, by: me.pid, n: me.name, hist } : { months: [], dates: [], price: 0, at: now, by: me.pid, n: me.name, cancel: true, hist });
+      return { months };
     });
     if (my !== sess) return;
     if (r.stale) toast('그사이 다른 기기에서 특강 신청이 바뀌었어요. 다시 불러왔으니 확인하고 저장해 주세요');
