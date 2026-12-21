@@ -22,6 +22,16 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',system-ui,sans-serif}
 html,body{overflow-x:hidden;max-width:100%}
+/* 화면 바뀔 때 살짝 떠오르기 · 누를 때 눌리는 느낌 */
+@keyframes fi{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.fadein{animation:fi .24s ease-out}
+@media (prefers-reduced-motion:reduce){.fadein{animation:none}}
+button{transition:transform .08s ease,box-shadow .12s ease,background-color .15s ease,color .15s ease;-webkit-tap-highlight-color:transparent}
+button:not(:disabled):active{transform:scale(.965)}
+.btn{box-shadow:0 4px 0 rgba(12,20,40,.22)}.btn:not(:disabled):active{transform:translateY(3px);box-shadow:0 1px 0 rgba(12,20,40,.22)}
+.btn.gold{box-shadow:0 4px 0 #b88f06}.btn.gold:not(:disabled):active{box-shadow:0 1px 0 #b88f06}
+.kinds button,.spm button{box-shadow:0 3px 0 var(--line)}.kinds button:active,.spm button:not(:disabled):active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
+#help{transition:opacity .2s ease}#help.hide{display:flex!important;opacity:0;pointer-events:none}#helpImg{transition:opacity .18s ease}
 header{background:var(--navy);color:#fff;padding:max(18px,env(safe-area-inset-top)) 18px 34px}
 header small{color:#c9d3ee;font-size:13px;font-weight:700}
 header h1{margin:4px 0 6px;font-size:23px;font-weight:900;letter-spacing:-.4px}
@@ -274,6 +284,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
         <button class="btn line" id="meHealth"></button>
         <a class="btn line" href="privacy.html" target="_blank" style="text-align:center;text-decoration:none">개인정보 수집·이용 안내 보기</a>
         <button class="btn line hide inst">휴대폰에 앱으로 설치</button>
+        <button class="btn line" id="meSound" type="button">누를 때 소리 끄기/켜기</button>
         <button class="btn line" id="meOut">나가기 (다른 아이로 들어가기)</button>
         <button class="btn red" id="meWithdraw">동의 거두기</button>
       </div>
@@ -342,7 +353,7 @@ drawSaved();
 /* 1. 들어가기 */
 $('#ph').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4));
 function msg1(t, bad){ const m = $('#m1'); m.textContent = t; m.className = 'note' + (t ? (bad ? ' bad' : ' ok') : ''); }
-const show = (id, on) => $(id).classList.toggle('hide', !on);
+const show = (id, on) => { const el = $(id), was = el.classList.contains('hide'); el.classList.toggle('hide', !on); if (on && was){ el.classList.remove('fadein'); void el.offsetWidth; el.classList.add('fadein'); } };
 $('#go').onclick = async () => {
   const d4 = $('#ph').value;
   if (B.normName($('#nm').value).length < 2) return msg1('수련생 이름을 적어 주세요', 1);
@@ -933,5 +944,25 @@ $('#meWithdraw').onclick = async () => {
   try { if (!localStorage.getItem('jd2-help-seen') && !navigator.webdriver) setTimeout(open, 600); } catch(e){}   // 처음 온 분께 한 번 자동으로
 })();
 </script>
+<script>
+/* 누를 때 '톡' 소리 (짧고 작게). 내 정보 탭에서 끌 수 있음 */
+(() => {
+  let ac = null; const off = () => { try { return localStorage.getItem('jd2-sound') === 'off'; } catch(e){ return false; } };
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest('button, .cd, .rb, .chip, label.chk'); if (!b || b.disabled || off()) return;
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
+      const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), big = b.classList.contains('btn');
+      o.type = 'sine'; o.frequency.setValueAtTime(big ? 660 : 880, t); o.frequency.exponentialRampToValueAtTime(big ? 440 : 620, t + .06);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + .008); g.gain.exponentialRampToValueAtTime(0.0001, t + .09);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .1); } catch(err){}
+  }, { passive: true });
+  window.__soundToggle = () => { try { localStorage.setItem('jd2-sound', off() ? 'on' : 'off'); } catch(e){} return !off(); };
+})();
+/* 도움말 그림 넘길 때 부드럽게 */
+(() => { const img = document.getElementById('helpImg'); if (!img) return; const set = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  img.addEventListener('load', () => img.style.opacity = 1); new MutationObserver(() => {}).observe(img, { attributes: true });
+  const orig = set.set; Object.defineProperty(img, 'src', { set(v){ img.style.opacity = 0; setTimeout(() => orig.call(img, v), 120); }, get(){ return set.get.call(img); } }); })();
+</script>
+<script>document.getElementById('meSound').onclick = () => { const on = window.__soundToggle(); document.getElementById('meSound').textContent = on ? '누를 때 소리 끄기' : '누를 때 소리 켜기'; };</script>
 </body>
 </html>
