@@ -147,8 +147,8 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <div class="step"><b>!</b>개인정보 수집·이용 동의</div>
     <p class="note" style="margin-top:0">차량·픽업 운행표를 만들고 결석을 확인하려고 아래 정보를 받아요. <a href="privacy.html" target="_blank" style="color:var(--navy2);font-weight:800">전체 안내 보기</a></p>
     <table class="sum ctab">
-      <tr><td>받는 것</td><td>보호자 성함, 번호 뒤 4자리, 수련생 이름, 차량·픽업 일정, 결석 날짜·사유, 메모</td></tr>
-      <tr><td>쓰는 곳</td><td>차량 운행표·픽업 명단, 하원 확인, 결석 확인·수련비 차감, 보호자 연락</td></tr>
+      <tr><td>받는 것</td><td>보호자 성함, 번호 뒤 4자리, 수련생 이름, 차량·픽업 일정, 특강 신청 내역, 결석 날짜·사유, 메모</td></tr>
+      <tr><td>쓰는 곳</td><td>차량 운행표·픽업 명단, 특강 명단·특강비 안내, 하원 확인, 결석 확인·수련비 차감, 보호자 연락</td></tr>
       <tr><td>보관</td><td>퇴관 후 1년 뒤 지워요 (결석 증빙 사진은 결석한 날에서 3달 뒤)</td></tr>
       <tr><td>거부하면</td><td>이 화면 대신 전화로 신청하실 수 있어요</td></tr>
     </table>
@@ -163,7 +163,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <p class="note" style="margin-top:0">도장 명단에 보호자 성함이 없어서 한 번만 여쭤봐요.</p>
     <div class="row2">
       <div><label class="f" for="pn">보호자 성함</label><input type="text" id="pn" maxlength="20" autocomplete="name" placeholder="예: 김영희"></div>
-      <div><label class="f" for="prel">수련생과의 관계</label><select id="prel" class="sel"><option>엄마</option><option>아빠</option><option>할머니</option><option>할아버지</option><option>기타</option></select></div>
+      <div><label class="f" for="prel">수련생과의 관계</label><select id="prel" class="sel"><option value="">골라 주세요</option><option>엄마</option><option>아빠</option><option>할머니</option><option>할아버지</option><option>기타</option></select></div>
     </div>
     <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
   </section>
@@ -217,8 +217,9 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       <div class="step"><b>3</b>특강비 · 입금 계좌</div>
       <div id="spPrice"></div>
       <div class="acct"><div><b id="spBank"></b><br><span id="spHolder"></span></div></div>
+      <label class="chk" style="margin:0 0 8px"><input type="checkbox" id="cpDash"> <span>하이픈(-) 넣어서 복사</span></label>
       <div class="two"><button class="btn line" id="cpAll">은행명까지 복사</button><button class="btn line" id="cpNum">계좌번호만 복사</button></div>
-      <p class="note">입금은 수련생 이름으로 해 주시면 확인이 빨라요. 1부 특강 등·하원 차량은 [차량 · 픽업] 탭에서 '특강'을 골라 따로 신청해 주세요.</p>
+      <p class="note">특강 신청을 저장해서 '신청 완료'가 뜬 뒤에 입금해 주세요. 이미 입금한 달이 있으면 새로 고른 달 금액만 보내 주세요. 입금은 수련생 이름으로 해 주시면 확인이 빨라요. 특강 차량은 따로 신청이에요: [차량·픽업] 탭에서 '특강'을 골라 주세요.</p>
     </section>
     <button class="btn gold" id="spSend">특강 신청 저장</button>
     <p class="note" id="spState" style="text-align:center"></p>
@@ -277,7 +278,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221i"></script>
+<script src="busreq-core.js?v=20261221j"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -386,6 +387,7 @@ async function afterConsent(){
 $('#pnOk').onclick = async () => {
   const name = $('#pn').value.replace(/\s+/g, '').trim();
   if (name.length < 2) return toast('보호자 성함을 적어 주세요');
+  if (!$('#prel').value) return toast('수련생과의 관계를 골라 주세요');
   busy(true);
   try { const rec = { kid: me.kid, name, rel: $('#prel').value, at: Date.now() }; await FB.F.setDoc(FB.F.doc(FB.db, 'parentReq', me.pid), rec); me.req = rec; show('#nameCard', false); await openMain(); }
   catch(e){ console.log(e); toast('저장하지 못했어요. 다시 눌러 주세요'); }
@@ -682,6 +684,7 @@ function absCal(){
 $('#acal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.d) return; AB.dates.has(b.dataset.d) ? AB.dates.delete(b.dataset.d) : AB.dates.add(b.dataset.d); absCal(); };
 $('#atype').onclick = e => { const b = e.target.closest('button'); if (!b) return; const was = AB.type; AB.type = b.dataset.a; document.querySelectorAll('#atype .rb').forEach(x => x.classList.toggle('on', x === b));
   if (AB.type === 'etc' || (was === 'sick' && !me.health)){ AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; if (was === 'sick') $('#anote').value = ''; drawThumbs(); }
+  drawThumbs();
   if (AB.type === 'sick' && !me.health) healthAsk(); };
 function healthAsk(){
   if (confirm('병결 증빙(진료비 영수증·약 봉투 등)에는 건강 정보가 들어 있어요. 건강 정보를 받는 것에 따로 동의하시겠어요?\n\n동의하지 않으시면 병결로는 등록할 수 없고, \'기타\' 결석으로만 적을 수 있어요(차감 없음).'))
@@ -777,9 +780,9 @@ const spFull = m => !SPX.mine.includes(m) && (SPX.cnt[m] || 0) >= SPX.cap;
 function spDraw(){
   const S2 = B.SP; $('#spTitle').textContent = S2.name;
   $('#spInfo').innerHTML = `<tr><td>종목</td><td>${S2.sports}</td></tr><tr><td>기간</td><td>${B.md(S2.from)} ~ ${B.md(S2.to)} · 매주 월~금</td></tr><tr><td>시간</td><td>${S2.time} (50분)</td></tr><tr><td>쉬는 날</td><td>1/4~1/6 도장 방학, 2/8~2/9 설 연휴</td></tr><tr><td>특강비</td><td>${B.spMonths().map(m => `${+m.slice(5)}월 ${won(B.spMonthPrice(m))} (${B.spDays(m).length}회)`).join('<br>')}</td></tr>`;
-  $('#scal').innerHTML = !SPX.cap ? '<p class="note bad" style="grid-column:1/-1">아직 접수를 시작하지 않았어요. 도장 안내를 기다려 주세요.</p>' : B.spMonths().map(m => {
+  $('#scal').innerHTML = !SPX.cap ? `<p class="note bad" style="grid-column:1/-1">${SPX.mine.length ? `지금은 접수를 잠시 멈췄어요. 신청하신 ${SPX.mine.map(m => +m.slice(5) + '월').join(', ')} 특강은 그대로예요.` : '아직 접수를 시작하지 않았어요. 도장 안내를 기다려 주세요.'}</p>` : B.spMonths().map(m => {
     const lk = B.spMonthLocked(m), on = SPX.sel.has(m), full = spFull(m), dis = lk || (full && !on);
-    const sub = lk ? (SPX.mine.includes(m) ? '신청 완료 · 변경 마감' : '접수 마감') : full && !on ? '정원 마감' : on ? '신청' : `${B.spDays(m).length}회 · ${won(B.spMonthPrice(m))}`;
+    const saved = SPX.mine.includes(m), sub = lk ? (saved ? '신청 완료 · 변경 마감' : '접수 마감') : full && !on ? '정원 마감' : on ? (saved ? '신청 완료' : '선택됨 · 저장 전') : saved ? '취소 예정 · 저장 전' : `${B.spDays(m).length}회 · ${won(B.spMonthPrice(m))}`;
     return `<button data-m="${m}" class="${on ? 'on' : ''}" ${dis ? 'disabled' : ''}><b>${+m.slice(5)}월 특강</b><span>${sub}</span></button>`; }).join('');
   const ms = [...SPX.sel].sort(), sum = ms.reduce((t, m) => t + B.spMonthPrice(m), 0);
   $('#scnt').textContent = ms.length ? `${ms.map(m => +m.slice(5) + '월').join(', ')} 골랐어요` : '들을 달을 눌러 주세요. 그 달 첫 특강 날 정오까지 바꿀 수 있어요.';
@@ -793,10 +796,13 @@ async function spOpen(){ $('#scal').innerHTML = '<p class="note">불러오는 �
 $('#scal').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled || !b.dataset.m) return; const m = b.dataset.m; SPX.sel.has(m) ? SPX.sel.delete(m) : SPX.sel.add(m); spDraw(); };
 async function copyText(t, label){ try { await navigator.clipboard.writeText(t); toast(`${label} 복사했어요`); }
   catch(e){ const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, 99); let ok = false; try { ok = document.execCommand('copy'); } catch(x){} ta.remove(); toast(ok ? `${label} 복사했어요` : `복사가 안 돼요. 길게 눌러 복사해 주세요: ${t}`); } }
-$('#cpAll').onclick = () => copyText(`${B.SP.bank} ${B.SP.acct.replace(/-/g, '')}`, '은행·계좌번호를');
-$('#cpNum').onclick = () => copyText(B.SP.acct.replace(/-/g, ''), '계좌번호를');
+const acctTxt = () => $('#cpDash').checked ? B.SP.acct : B.SP.acct.replace(/-/g, '');
+$('#cpAll').onclick = () => copyText(`${B.SP.bank} ${acctTxt()}`, '은행·계좌번호를');
+$('#cpNum').onclick = () => copyText(acctTxt(), '계좌번호를');
 $('#spSend').onclick = async () => {
-  const want = new Set(SPX.sel), my = sess; busy(true);
+  const want = new Set(SPX.sel), my = sess;
+  if (!want.size && SPX.mine.length && !confirm('특강 신청을 모두 취소할까요? 취소한 자리는 다른 수련생이 신청할 수 있어요.')) return;
+  busy(true);
   try {
     const { F, db } = FB;
     const r = await F.runTransaction(db, async tx => {
@@ -805,7 +811,8 @@ $('#spSend').onclick = async () => {
       if ((ms.exists() ? ms.data().at : null) !== SPX.at) return { stale: 1 };
       const cur = ms.exists() && !ms.data().cancel ? (ms.data().months || []) : [], cnt = (cs.exists() && cs.data().d) || {};
       const add = [...want].filter(m => !cur.includes(m) && !B.spMonthLocked(m)), del = cur.filter(m => !want.has(m) && !B.spMonthLocked(m));
-      const late = [...want].filter(m => !cur.includes(m) && B.spMonthLocked(m));
+      const late = [...new Set([...want, ...cur])].filter(m => want.has(m) !== cur.includes(m) && B.spMonthLocked(m));
+      if (late.length) return { late };
       const full = add.filter(m => (cnt[m] || 0) >= cap);
       if (!cap || full.length) return { full };
       add.forEach(m => cnt[m] = (cnt[m] || 0) + 1); del.forEach(m => cnt[m] = Math.max(0, (cnt[m] || 0) - 1));
@@ -817,7 +824,8 @@ $('#spSend').onclick = async () => {
     if (my !== sess) return;
     if (r.stale) toast('그사이 다른 기기에서 특강 신청이 바뀌었어요. 다시 불러왔으니 확인하고 저장해 주세요');
     else if (r.full) toast(r.full.length ? `${r.full.map(m => +m.slice(5) + '월').join(', ')} 특강은 정원이 마감됐어요` : '아직 접수를 시작하지 않았어요');
-    else toast(r.late.length ? '접수가 마감된 달은 신청되지 않았어요. 도장으로 문의해 주세요' : r.months.length ? `특강 신청을 저장했어요 · ${won(r.months.reduce((t, m) => t + B.spMonthPrice(m), 0))}` : '특강 신청을 모두 뺐어요');
+    else if (r.late) toast(`${r.late.map(m => +m.slice(5) + '월').join(', ')} 특강은 변경이 마감됐어요. 기존 신청은 그대로예요. 도장으로 문의해 주세요`);
+    else toast(r.months.length ? `특강 신청을 저장했어요 · ${won(r.months.reduce((t, m) => t + B.spMonthPrice(m), 0))}` : '특강 신청을 모두 뺐어요');
     await spOpen();
   } catch(e){ console.log(e); toast('저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
   busy(false);
