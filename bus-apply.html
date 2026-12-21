@@ -109,7 +109,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .cd.off{background:#f3f4f6;border-color:#f3f4f6;color:#b8bec9;cursor:default}
 .cd.su{color:#dc2626}.cd.sa{color:#2563eb}.cd.off.su,.cd.off.sa{opacity:.6}
 .cd.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
-.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r5{grid-template-columns:repeat(5,1fr)}.rng{margin-top:14px;padding:12px;border:1.5px dashed var(--line);border-radius:14px;background:#fafbfd}.rrow{display:flex;align-items:center;gap:6px;font-weight:800}.rrow .sel{flex:1;min-width:0;font-size:14.5px;padding-left:8px;padding-right:4px}.r3.r2{grid-template-columns:1fr 1fr}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r5{grid-template-columns:repeat(5,1fr)}.rng{margin-top:14px;padding:12px;border:1.5px dashed var(--line);border-radius:14px;background:#fafbfd}.rrow{display:flex;align-items:center;gap:6px;font-weight:800}.rrow .sel{flex:1;min-width:0;font-size:14.5px;padding-left:8px;padding-right:4px}.r3.r2{grid-template-columns:1fr 1fr}.rpb{flex:1;min-width:0;font:inherit;font-size:15px;font-weight:800;padding:12px 6px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}.rpb.empty{color:var(--sub);font-weight:700}.rpb.act{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}#rpick{position:fixed;inset:0;z-index:40;background:rgba(12,20,40,.5);display:flex;align-items:flex-end}#rpick.hide{display:none}#rpick .rps{background:#fff;width:100%;max-height:86vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 14px max(16px,env(safe-area-inset-bottom));animation:fi .2s}#rpick .rph{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:17px}#rpick .rph button{font:inherit;font-weight:800;border:0;background:#eef1f6;border-radius:10px;padding:8px 12px}.cd.rin{background:#fde2e2;border-color:#fca5a5;color:#b91c1c}.cd.rend{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .rb{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;color:#374151}
 .rb.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
 .r3.sm .rb{padding:7px 2px;font-size:13px}
@@ -205,11 +205,12 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
         <div id="cal"></div>
         <div class="rng" id="rng">
           <div class="sub" style="margin-top:0">여행·병결로 며칠 빠지면 (기간으로 한 번에 빼기)</div>
-          <div class="rrow"><select id="rFrom" class="sel"></select><span>부터</span><select id="rTo" class="sel"></select><span>까지</span></div>
+          <input type="hidden" id="rFrom"><input type="hidden" id="rTo"><div class="rrow"><button type="button" class="rpb" id="rFromB" data-rp="f">날짜 고르기</button><span>부터</span><button type="button" class="rpb" id="rToB" data-rp="t">날짜 고르기</button><span>까지</span></div>
           <div class="r3 r2" style="margin-top:6px"><button class="rb" data-rg="trip">여행으로 빼기</button><button class="rb" data-rg="sick">병결로 빼기</button></div>
           <p class="note" style="margin:6px 0 0">차량에서만 빠져요. 수련비 차감은 [결석 등록] 탭에서 사진과 함께 올려 주세요.</p>
         </div>
         <p class="note" id="calcnt"></p>
+        <div id="rpick" class="hide"><div class="rps"><div class="rph"><span id="rpT"></span><button type="button" id="rpX">닫기</button></div><div id="rpC"></div></div></div>
       </section>
       <section class="card hide" id="misscard">
         <div class="step"><b>!</b>빠지는 날 이유</div>
@@ -513,12 +514,33 @@ $('#cal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.da
   sel.has(b.dataset.d) ? sel.delete(b.dataset.d) : sel.add(b.dataset.d); setDates([...sel]); };
 
 /* 빠지는 날 이유 */
+/* 기간 빼기: 누르면 달력이 떠요 (12/21) */
+const rOk = d => allOpen.includes(d) && !B.locked(d);
 function drawRange(){
-  const o = allOpen.filter(d => !B.locked(d)).map(d => `<option value="${d}">${B.md(d)}</option>`).join('');
-  const f = $('#rFrom').value, t = $('#rTo').value; $('#rFrom').innerHTML = o; $('#rTo').innerHTML = o;
-  if (f) $('#rFrom').value = f; if (t) $('#rTo').value = t;
+  ['f', 't'].forEach(w => { const i = $(w === 'f' ? '#rFrom' : '#rTo'), b = $(w === 'f' ? '#rFromB' : '#rToB');
+    if (i.value && !rOk(i.value)) i.value = '';
+    b.textContent = i.value ? B.md(i.value) : '날짜 고르기'; b.classList.toggle('empty', !i.value); });
 }
-$('#rng').onclick = e => { const r = e.target.dataset.rg; if (!r) return; let a = $('#rFrom').value, b = $('#rTo').value; if (!a || !b) return; if (a > b) [a, b] = [b, a];
+let rpW = 'f';
+function rpDraw(){
+  const f = $('#rFrom').value, t = $('#rTo').value;
+  $('#rpT').textContent = rpW === 'f' ? '언제부터 빠지나요?' : '언제까지 빠지나요?';
+  $('#rpC').innerHTML = months.map(([y, m]) => wkCal(y, m, (k, d) => {
+    if (k < B.FROM || k > B.TO) return '<span></span>';
+    const h = B.HOLI[k]; if (h) return `<button class="cd hol" disabled>${d}${holTag(h)}</button>`;
+    if (!rOk(k)) return `<button class="cd off" disabled>${d}</button>`;
+    const end = k === f || k === t, inn = f && t && k > f && k < t;
+    return `<button class="cd ${end ? 'rend' : inn ? 'rin' : ''}" data-rd="${k}">${d}</button>`;
+  })).join('');
+}
+function rpOpen(w){ rpW = w; rpDraw(); $('#rpick').classList.remove('hide'); }
+function rpClose(){ $('#rpick').classList.add('hide'); drawRange(); }
+$('#rpick').onclick = e => { if (e.target.id === 'rpick' || e.target.id === 'rpX') return rpClose();
+  const b = e.target.closest('[data-rd]'); if (!b) return; const k = b.dataset.rd;
+  if (rpW === 'f'){ $('#rFrom').value = k; if (!$('#rTo').value || $('#rTo').value < k) $('#rTo').value = k; rpW = 't'; rpDraw(); drawRange(); }
+  else { if ($('#rFrom').value && k < $('#rFrom').value){ $('#rTo').value = $('#rFrom').value; $('#rFrom').value = k; } else $('#rTo').value = k; if (!$('#rFrom').value) $('#rFrom').value = k; rpClose(); } };
+$('#rng').onclick = e => { const p = e.target.closest('[data-rp]'); if (p) return rpOpen(p.dataset.rp);
+  const r = e.target.dataset.rg; if (!r) return; if (!$('#rFrom').value || !$('#rTo').value) return toast('빠지는 기간을 먼저 골라 주세요'); let a = $('#rFrom').value, b = $('#rTo').value; if (!a || !b) return; if (a > b) [a, b] = [b, a];
   const ds = allOpen.filter(d => d >= a && d <= b && !B.locked(d)); if (!ds.length) return;
   ds.forEach(d => { st.dates = st.dates.filter(x => x !== d); st.miss[d] = { r, t: '' }; });
   toast(`${B.md(a)}~${B.md(b)} ${ds.length}일을 ${r === 'trip' ? '여행' : '병결'}으로 뺐어요`); draw(); };
