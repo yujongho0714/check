@@ -86,7 +86,8 @@ table.t2.miss td.l{color:#7f1d1d}
 <body>
 <div class="lock" id="lock">
   <h2>차량 신청 명단 열기</h2>
-  <input type="password" id="pw" placeholder="원장님 비밀번호">
+  <input type="email" id="em" placeholder="도장 계정 이메일" autocomplete="username">
+  <input type="password" id="pw" placeholder="도장 계정 비밀번호" autocomplete="current-password">
   <button id="open">열기</button>
   <p id="lm"></p>
 </div>
@@ -98,9 +99,12 @@ table.t2.miss td.l{color:#7f1d1d}
     <span class="st" id="st"></span>
     <button class="b" id="copy">부모님 신청 주소 복사</button>
     <button class="b" id="print">이 날 인쇄</button>
+    <button class="b" id="logout">로그아웃</button>
   </div>
   <div class="dstrip" id="tabs"></div>
   <div id="warn"></div>
+  <div id="parents"></div>
+  <div id="absq"></div>
   <div class="main">
     <div class="sheet" id="sheet"></div>
     <div class="side">
@@ -115,10 +119,9 @@ table.t2.miss td.l{color:#7f1d1d}
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
 const P = Object.fromEntries(B.PARTS.map(p => [p.id, p]));
-const LS = 'jd2-busreq-pw';
 const APPLY = location.href.replace(/bus-list\.html.*$/, 'bus-apply.html');
-const BK = 'jd2-busreq-backup-' + B.SEASON;
-let priv = null, all = [], day = null, sig = '', bad = [], canceled = [];
+const BK = 'jd2-busreq-backup3-' + B.SEASON;
+let all = [], day = null, sig = '', bad = [], canceled = [];
 const PK = 'jd2-busreq-print-' + B.SEASON;   // 날짜별 마지막 인쇄 시각
 const pr = { get: () => { try { return JSON.parse(ls.get(PK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(PK, JSON.stringify(o)) };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -136,46 +139,66 @@ function brief(v){
   return `${(v.dates || []).length}일 · ` + plans.join(' / ');
 }
 
-async function unlock(pw, quiet){
-  try { priv = await B.adminKey(pw); ls.set(LS, pw); $('#lock').classList.add('hide'); $('#app').classList.remove('hide'); start(); }
-  catch(e){ if (!quiet) $('#lm').textContent = '비밀번호가 달라요'; }
+/* 12/21 v3: 학부모가 영상함과 같은 계정으로 저장 → 도장 계정(Firebase)으로 로그인해서 읽어요 */
+const FB = {};
+async function fbInit(){
+  if (FB.db) return FB;
+  const C = await import('/movie/vault/common.js');
+  const [{ initializeApp, getApps }, A, F, S] = await Promise.all([C.fb('app'), C.fb('auth'), C.fb('firestore'), C.fb('storage')]);
+  const app = getApps().find(x => x.name === 'buslist') || initializeApp(C.CFG, 'buslist');
+  Object.assign(FB, { C, A, F, S, auth: A.getAuth(app), db: F.getFirestore(app), st: S.getStorage(app) });
+  return FB;
 }
-$('#open').onclick = () => unlock($('#pw').value);
-$('#pw').onkeydown = e => { if (e.key === 'Enter') unlock($('#pw').value); };
-const saved = ls.get(LS); if (saved) unlock(saved, true);
+async function unlock(){
+  $('#lm').textContent = '';
+  try { await fbInit(); await FB.A.signInWithEmailAndPassword(FB.auth, $('#em').value.trim(), $('#pw').value); }
+  catch(e){ $('#lm').textContent = '로그인 실패: ' + (e.code || e.message); }
+}
+$('#open').onclick = unlock;
+$('#pw').onkeydown = e => { if (e.key === 'Enter') unlock(); };
+$('#logout').onclick = () => FB.A && FB.A.signOut(FB.auth).then(() => location.reload());
+fbInit().then(() => FB.A.onAuthStateChanged(FB.auth, async u => {
+  if (!u) return;
+  if (/@jungdo\.parent$/.test(u.email || '')){ await FB.A.signOut(FB.auth); $('#lm').textContent = '학부모 계정으로는 열 수 없어요. 도장 계정으로 로그인해 주세요.'; return; }
+  $('#lock').classList.add('hide'); $('#app').classList.remove('hide'); if (!start.on){ start.on = 1; start(); }
+})).catch(e => $('#lm').textContent = '연결 실패: ' + (e.message || e));
 
 function start(){
   day = OPEN.find(d => d >= TODAY) || OPEN[0];
-  load(); setInterval(load, 15000);
+  load(); setInterval(load, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  syncParents(); setInterval(syncParents, 10 * 60000);
 }
+let ABS = [], OKS = {}, KIDS = {}, PREQ = [];
 async function load(){
+  const { F, db } = FB;
   try {
-    const r = await fetch(B.url(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
-    const o = (await r.json()) || {};
-    const s = JSON.stringify(o); if (s === sig){ stamp(); return; } sig = s;
+    const [rq, ab, ok] = await Promise.all([F.getDocs(F.collection(db, 'busreq')), F.getDocs(F.collectionGroup(db, 'abs')), F.getDocs(F.collectionGroup(db, 'ok'))]);
+    const o = {}; rq.docs.forEach(d => o[d.id] = d.data());
+    const absNow = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ kid: d.ref.parent.parent.id, d: d.id, ...d.data() }));
+    const okNow = {}; ok.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absApprove').forEach(d => okNow[d.ref.parent.parent.id + '|' + d.id] = d.data());
+    const s = JSON.stringify([o, absNow, okNow]); if (s === sig){ stamp(); return; } sig = s;
+    ABS = absNow; OKS = okNow;
     const out = [], back = bk.get(), nb = {}, canceledNow = []; bad = [];
     for (const [id, e] of Object.entries(o)){
-      try { const v = await B.openAdmin(e, priv); if (v.v !== 2) throw 0; v.id = id; v.t = e.t || v.at;
-        const old = back[id] && !back[id].lost ? back[id] : (back[id] ? { ...back[id], t: -1 } : null);
+      try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2) throw 0; v.id = id; v.t = v.at; v.ph = (KIDS[id] && KIDS[id].d4s) || id.slice(0, 4);
+        const old = back[id] || null;
         const sum = brief(v);
         if (!old){ v.chg = v.cancel ? '' : 'new'; v.chgAt = v.cancel ? 0 : Date.now(); v.prev = ''; }
         else if (old.t !== v.t){ v.chg = v.cancel ? 'cancel' : 'chg'; v.chgAt = Date.now(); v.prev = old.sum || ''; v.prevDates = old.dates || []; }
         else { v.chg = old.chg || ''; v.chgAt = old.chgAt || 0; v.prev = old.prev || ''; v.prevDates = old.prevDates || []; }
         v.ack = old && old.t === v.t ? old.ack : 0;
         v.ackSum = old ? old.ackSum || '' : ''; v.ackDates = old ? old.ackDates || [] : [];
-        nb[id] = { e, n: v.n, t: v.t, chg: v.chg, chgAt: v.chgAt, sum, prev: v.prev, prevDates: v.prevDates, dates: v.dates || [], ack: v.ack, ackSum: v.ackSum, ackDates: v.ackDates, cancel: v.cancel ? 1 : 0 };
+        nb[id] = { n: v.n, t: v.t, chg: v.chg, chgAt: v.chgAt, sum, prev: v.prev, prevDates: v.prevDates, dates: v.dates || [], ack: v.ack, ackSum: v.ackSum, ackDates: v.ackDates, cancel: v.cancel ? 1 : 0 };
         if (v.cancel) canceledNow.push(v); else out.push(v); }
       catch(err){ bad.push(id); }
     }
-    const lost = Object.entries(back).filter(([id, x]) => (!nb[id] || bad.includes(id)) && !x.cancel).map(([id, x]) => ({ id, ...x }));
-    lost.forEach(x => nb[x.id] = { ...back[x.id], lost: 1 });
     bk.set(nb);
     out.sort((a, b) => (a.t || 0) - (b.t || 0));
-    all = out; canceled = canceledNow; drawWarn(lost); draw(); stamp();
-  } catch(e){ $('#st').textContent = '불러오기 실패 — 인터넷 확인 (15초 뒤 다시 시도)'; }
+    all = out; canceled = canceledNow; drawWarn([]); drawAbs(); draw(); stamp();
+  } catch(e){ console.log(e); $('#st').textContent = '불러오기 실패 — ' + (e.code === 'permission-denied' ? '도장 계정이 맞는지 확인' : '인터넷 확인') + ' (30초 뒤 다시 시도)'; }
 }
-function stamp(){ const d = new Date(); $('#st').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} 기준 · 15초마다 새로고침`; }
+function stamp(){ const d = new Date(); $('#st').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} 기준 · 30초마다 새로고침`; }
 function drawWarn(lost){
   drawWarn.lost = lost;
   const extra = bad.filter(id => !lost.some(x => x.id === id)).length;
@@ -196,32 +219,99 @@ function unackHtml(){
   return `<div class="warn" style="background:#fff7d6;border-color:#b45309;color:#5b3a00"><b>확인 안 한 신청·변경 ${xs.length}건</b> <button data-ackall="1" style="background:#b45309">모두 확인</button>${xs.map(v => `<div style="margin-top:4px">${near(v) ? '<b style="color:#b91c1c">[급함·오늘/내일]</b> ' : ''}<b>${esc(v.n)}</b> ${lab[v.chg]} (${fmt(v.t)})${v.chg !== 'new' && (v.ackSum || v.prev) ? `<br><span style="font-size:12.5px">확인했던 것: ${esc(v.ackSum || v.prev)}<br>지금: ${esc(brief(v))}${esc(v.ackSum ? ddiff(v) : '')}</span>` : ''} <button data-ack="${v.id}">확인</button></div>`).join('')}</div>`;
 }
 $('#warn').onclick = async e => {
-  const r = e.target.dataset.r, f = e.target.dataset.f, back = bk.get();
+  const back = bk.get();
   if (e.target.dataset.ack || e.target.dataset.ackall){ const ids = e.target.dataset.ackall ? unack().map(v => v.id) : [e.target.dataset.ack];
     ids.forEach(id => { const v = [...all, ...canceled].find(x => x.id === id); if (v){ v.ack = v.t; v.ackSum = brief(v); v.ackDates = v.dates || []; if (back[id]){ back[id].ack = v.t; back[id].ackSum = v.ackSum; back[id].ackDates = v.ackDates; } } }); bk.set(back); drawWarn(drawWarn.lost || []); draw(); return; }
-  if (f){ delete back[f]; bk.set(back); sig = ''; load(); return; }
-  if (!r || !back[r]) return;
-  const g = await B.getE(r).catch(() => null);
-  if (!g) return alert('인터넷 확인 후 다시 눌러 주세요');
-  let readable = false; if (g.val !== null){ try { await B.openAdmin(g.val, priv); readable = true; } catch(e){} }
-  if (readable){ delete back[r].lost; bk.set(back); sig = ''; load(); return alert('그사이 새 신청이 들어와 있어서 예전 것으로 덮지 않았어요'); }
-  const x = await B.putIf(r, back[r].e, g.etag).catch(() => null);
-  if (x === 'conflict') return alert('그사이 바뀌었어요. 화면이 새로 고쳐지면 다시 확인해 주세요');
-  if (x !== 'ok') return alert('다시 넣지 못했어요. 인터넷 확인 후 다시 눌러 주세요');
-  delete back[r].lost; bk.set(back); sig = ''; load();
 };
+
+
+/* ── 결석 사진 확인 (인정해야 수련비 차감) ── */
+function drawAbs(){
+  const xs = ABS.filter(x => !x.cancel && x.type !== 'etc' && (x.files || []).length && !(o => o && o.at === x.at)(OKS[x.kid + '|' + x.d])).sort((a, b) => a.d.localeCompare(b.d));
+  $('#absq').innerHTML = xs.length ? `<div class="warn" style="background:#eef6ff;border-color:#1d4ed8;color:#0b2b66"><b>결석 사진 확인 ${xs.length}건</b> — 사진을 보고 인정하면 수련비 차감 대상이 돼요${xs.map(x => `<div style="margin-top:6px"><b>${esc(kidName(x.kid))}</b> ${B.md(x.d)} ${ATYPE[x.type]} ${esc(x.note || '')} <button data-pv="${x.kid}|${x.d}">사진 ${x.files.length}장 보기</button> <button data-ok="${x.kid}|${x.d}">인정</button> <button class="g" data-no="${x.kid}|${x.d}">인정 안 함</button><div class="pv" id="pv-${x.kid}-${x.d}"></div></div>`).join('')}</div>` : '';
+}
+$('#absq').onclick = async e => {
+  const t = e.target.dataset, key = t.pv || t.ok || t.no; if (!key) return;
+  const [kid, d] = key.split('|'), x = ABS.find(y => y.kid === kid && y.d === d); if (!x) return;
+  if (t.pv){ const box = document.getElementById(`pv-${kid}-${d}`); box.innerHTML = '불러오는 중…';
+    try { const urls = await Promise.all(x.files.map(p => FB.S.getDownloadURL(FB.S.ref(FB.st, p))));
+      box.innerHTML = urls.map(u => `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" style="height:160px;margin:4px;border:1px solid #999"></a>`).join(''); }
+    catch(er){ box.textContent = '사진을 열지 못했어요: ' + (er.code || er.message); } return; }
+  const ok = !!t.ok, memo = ok ? '' : (prompt('인정 안 하는 이유 (부모님 화면에 보여요)', '사진으로 확인이 어려워요') || '').slice(0, 100);
+  try { await FB.F.setDoc(FB.F.doc(FB.db, 'absApprove', kid, 'ok', d), { ok, at: x.at, memo, when: Date.now() }); sig = ''; load(); }
+  catch(er){ alert('저장하지 못했어요: ' + (er.code || er.message)); }
+};
+
+/* ── 보호자 성함: 학부모가 적은 성함을 올인원(students) 빈칸에 넣기 ── */
+const relOf = L => /어머|엄마|^모/.test(L || '') ? '엄마' : /아버|아빠|^부/.test(L || '') ? '아빠' : '';
+async function syncParents(){
+  const { F, db, C } = FB;
+  try {
+    const [acc, stu, rq] = await Promise.all([F.getDoc(F.doc(db, 'vault', 'accounts')), F.getDocs(F.collection(db, 'students')), F.getDocs(F.collection(db, 'parentReq'))]);
+    const S = {}; stu.docs.forEach(d => S[d.id] = { id: d.id, ...d.data() });
+    const list = (acc.exists() && acc.data().list) || {};
+    const byPid = {}; KIDS = {};
+    for (const [email, a] of Object.entries(list)){
+      const pid = email.replace(/@jungdo\.parent$/, ''), s = S[a.sid]; if (!s) continue;
+      const i = (s.phones || []).findIndex(p => C.last4(p) === a.d4), label = (s.phoneLabels || [])[i] || '', rel = relOf(label);
+      byPid[pid] = { sid: a.sid, kid: a.kid, rel, label, s };
+      KIDS[a.kid] = { name: s.name, d4s: [...(KIDS[a.kid] ? [KIDS[a.kid].d4s] : []), a.d4].join('/') };
+    }
+    // 1) 학부모 요청을 빈칸에만 넣기 (이미 적힌 성함은 안 바꿈)
+    PREQ = [];
+    for (const d of rq.docs){
+      const r = d.data(), p = byPid[d.id]; if (!p){ PREQ.push({ pid: d.id, r, why: '계정 확인 필요' }); continue; }
+      const f = r.rel === '엄마' ? 'mom' : r.rel === '아빠' ? 'dad' : '';
+      const s = S[p.sid];
+      if (f && !String(s[f] || '').trim()){ await F.setDoc(F.doc(db, 'students', p.sid), { [f]: r.name }, { merge: true }); s[f] = r.name; }
+      else if (f && String(s[f]).trim() !== r.name) PREQ.push({ pid: d.id, r, sid: p.sid, why: `올인원에 이미 '${s[f]}'(으)로 있음` });
+      else if (!f && ![s.mom, s.dad].map(x => String(x || '').trim()).includes(r.name)) PREQ.push({ pid: d.id, r, sid: p.sid, why: `관계가 '${r.rel}'라 직접 확인` });
+    }
+    // 2) 부모님 화면이 성함을 물을지 알려 주기
+    for (const [pid, p] of Object.entries(byPid)){
+      const s = S[p.sid], named = p.rel === '엄마' ? !!String(s.mom || '').trim() : p.rel === '아빠' ? !!String(s.dad || '').trim() : false;
+      const want = { named, label: p.label || '' };
+      const cur = await F.getDoc(F.doc(db, 'parentInfo', pid));
+      if (!cur.exists() || cur.data().named !== want.named || cur.data().label !== want.label) await F.setDoc(F.doc(db, 'parentInfo', pid), { ...want, at: Date.now() });
+    }
+    drawParents(S); await purgePhotos(); sig = ''; load();
+  } catch(e){ console.log(e); $('#parents').innerHTML = `<div class="warn">보호자 성함 맞추기 실패: ${esc(e.code || e.message)}</div>`; }
+}
+/* 결석 증빙 사진: 결석한 날로부터 3달이 지나면 지움 (인정 기록은 남음) — 개인정보 안내와 같음 */
+async function purgePhotos(){
+  const { F, S, db, st } = FB, cut = (d => { d.setMonth(d.getMonth() - 3); return B.ymd(d); })(new Date());
+  for (const x of ABS.filter(y => y.d < cut && (y.files || []).length && !y.purged)){
+    try { for (const p of x.files) await S.deleteObject(S.ref(st, p)).catch(er => { if (er.code !== 'storage/object-not-found') throw er; });
+      await F.setDoc(F.doc(db, 'absences', x.kid, 'abs', x.d), { purged: Date.now() }, { merge: true }); } catch(er){ console.log('purge', er); }
+  }
+}
+function drawParents(S){
+  $('#parents').innerHTML = PREQ.length ? `<div class="warn" style="background:#f4f4f5;border-color:#52525b;color:#27272a"><b>보호자 성함 확인 ${PREQ.length}건</b>${PREQ.map(x => `<div style="margin-top:4px"><b>${esc(S[x.sid] ? S[x.sid].name : '?')}</b> · ${esc(x.r.rel)} ${esc(x.r.name)} — ${esc(x.why)}${x.sid ? ` <button data-pm="${x.sid}|mom|${esc(x.r.name)}">어머님 칸에 넣기</button> <button data-pm="${x.sid}|dad|${esc(x.r.name)}">아버님 칸에 넣기</button>` : ''}</div>`).join('')}</div>` : '';
+}
+$('#parents').onclick = async e => { const k = e.target.dataset.pm; if (!k) return; const [sid, f, name] = k.split('|');
+  if (!confirm(`올인원 ${f === 'mom' ? '어머님' : '아버님'} 성함을 '${name}'(으)로 넣을까요?`)) return;
+  try { await FB.F.setDoc(FB.F.doc(FB.db, 'students', sid), { [f]: name }, { merge: true }); syncParents(); } catch(er){ alert('저장 실패: ' + (er.code || er.message)); } };
 
 const isNew = v => v.chg && v.ack !== v.t;
 function labels(){ const c = {}; all.forEach(v => c[v.n] = (c[v.n] || 0) + 1); return v => c[v.n] > 1 ? `${v.n}(${v.ph})` : v.n; }
 /* 그 날짜에 오는 아이와 계획 */
-const comes = d => all.filter(v => (v.dates || []).includes(d)).map(v => ({ v, p: B.planOf(v, d) })).filter(x => x.p && P[x.p.p]);
+const absOn = (kid, d) => ABS.some(x => x.kid === kid && x.d === d && !x.cancel);
+const comes = d => all.filter(v => (v.dates || []).includes(d) && !absOn(v.id, d)).map(v => ({ v, p: B.planOf(v, d) })).filter(x => x.p && P[x.p.p]);
 const broken = d => all.filter(v => (v.dates || []).includes(d)).filter(v => { const p = B.planOf(v, d); return !p || !P[p.p]; });
 /* 정류장 시간표가 바뀌어 신청 때 고른 곳과 지금 칸이 다르면 */
 const stopOff = (p) => { const pp = P[p.p]; if (!pp) return false;
   if (p.k === 'bus' && p.i >= 0 && p.il && `${pp.rows[p.i][0]} ${pp.rows[p.i][1]}` !== p.il) return true;
   if (p.o >= 0 && p.ol && `${pp.rows[p.o][2]} ${pp.rows[p.o][3]}` !== p.ol) return true; return false; };
-const misses = d => all.filter(v => v.miss && v.miss[d]).map(v => ({ v, m: v.miss[d] }));
-const why = m => m.r === 'etc' ? `기타: ${m.t}` : B.MISS.find(x => x[0] === m.r)[1].replace(' 다녀요', '');
+const ATYPE = { sick: '병결', travel: '여행', etc: '기타 결석' };
+const absState = x => x.type === 'etc' ? '차감 없음' : !(x.files || []).length ? '사진 없음' : (o => o && o.at === x.at ? (o.ok ? '인정' : '인정 안 함') : '사진 확인 필요')(OKS[x.kid + '|' + x.d]);
+const kidName = kid => (KIDS[kid] && KIDS[kid].name) || (all.concat(canceled).find(v => v.id === kid) || {}).n || '(이름 확인 필요)';
+const misses = d => {
+  const xs = all.filter(v => v.miss && v.miss[d]).map(v => ({ v, m: v.miss[d] }));
+  ABS.filter(x => x.d === d && !x.cancel).forEach(x => { const v = all.find(y => y.id === x.kid) || { id: x.kid, n: kidName(x.kid), ph: '' };
+    const i = xs.findIndex(y => y.v.id === x.kid), m = { r: 'abs', t: `${ATYPE[x.type]}${x.note ? ': ' + x.note : ''} (${absState(x)})` };
+    if (i >= 0) xs[i] = { v, m }; else xs.push({ v, m }); });
+  return xs; };
+const why = m => m.r === 'abs' ? m.t : m.r === 'etc' ? `기타: ${m.t}` : B.MISS.find(x => x[0] === m.r)[1].replace(' 다녀요', '');
 
 function issuesHtml(list){
   const out = [], br = broken(day), off = list.filter(x => stopOff(x.p)), pa = pr.get()[day];
@@ -301,8 +391,7 @@ $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
 $('#q').oninput = () => drawList(labels());
 $('#list').onclick = async e => { const id = e.target.dataset.x; if (!id) return; const v = all.find(x => x.id === id);
   if (!confirm(`${v.n} 신청을 지울까요? 부모님 화면에서도 없어져요.`)) return;
-  const r = await fetch(B.url(id), { method: 'DELETE' }).catch(() => null);
-  if (!r || !r.ok) return alert('지우지 못했어요. 다시 눌러 주세요');
+  try { await FB.F.deleteDoc(FB.F.doc(FB.db, 'busreq', id)); } catch(er){ return alert('지우지 못했어요. 다시 눌러 주세요'); }
   const back = bk.get(); delete back[id]; bk.set(back); sig = ''; load(); };
 $('#print').onclick = () => { const at = Date.now(); print(); setTimeout(() => { if (confirm('종이로 뽑았어요? (뽑았으면 이 시각 뒤에 바뀐 신청만 따로 알려 줘요)')){ const o = pr.get(); o[day] = at; pr.set(o); draw(); } }, 300); };
 $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(APPLY); $('#copy').textContent = '복사했어요'; } catch(e){ prompt('이 주소를 복사하세요', APPLY); } setTimeout(() => $('#copy').textContent = '부모님 신청 주소 복사', 2000); };

@@ -10,6 +10,10 @@
 -->
 <meta name="robots" content="noindex, noai, noimageai">
 <meta name="theme-color" content="#0c1428">
+<link rel="manifest" href="bus-manifest.json">
+<link rel="apple-touch-icon" href="bus-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="정도 차량">
 <title>겨울방학 차량 · 픽업 신청 · 정도 2관</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
@@ -99,6 +103,19 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .ch.wide{grid-column:span 3}
 .ch.on{background:#f3f6ff;border-color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--navy);color:var(--navy)}
 .part.dis{opacity:.4;cursor:default}
+.saved{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.saved button{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.chk{display:flex;gap:9px;align-items:flex-start;margin-top:12px;font-size:14.5px;line-height:1.5;cursor:pointer}.chk input{width:20px;height:20px;margin-top:2px;flex:none}
+.ctab td{font-size:13.5px}.ctab td:first-child{width:64px}
+.sel{width:100%;font:inherit;font-size:16px;padding:12px;border:1.5px solid var(--line);border-radius:12px;background:#fafbfd}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#eef1f6;border-radius:14px;padding:4px;margin-bottom:14px}
+.tabs button{border:0;background:none;padding:12px 4px;border-radius:11px;font:inherit;font-size:15px;font-weight:900;color:var(--sub);cursor:pointer}
+.tabs button.on{background:var(--navy);color:var(--gold)}
+.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.thumbs div{position:relative}.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+.thumbs button{position:absolute;top:3px;right:3px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(12,20,40,.75);color:#fff;font-weight:900;cursor:pointer}
+.ab{border-top:1px solid var(--line);padding:10px 0;font-size:14.5px;line-height:1.5}.ab:first-child{border-top:0}
+.ab .tg{display:inline-block;border-radius:7px;padding:1px 8px;font-size:12.5px;font-weight:800;margin-left:6px}
+.tg.ok{background:#dcfce7;color:#15803d}.tg.no{background:#fde2e2;color:#b91c1c}.tg.wait{background:#fff7d6;color:#92400e}.tg.none{background:#eef1f6;color:#4b5563}
+.ab button{float:right;border:1px solid #f1c4c4;background:#fff;color:#b91c1c;border-radius:8px;font:inherit;font-size:12.5px;font-weight:800;padding:3px 9px;cursor:pointer}
 .noin{margin:0 0 8px;padding:9px 11px;border-radius:10px;background:#fff7d6;border:1px solid #f0d58a;color:#5b3a00;font-size:13.5px;font-weight:700;line-height:1.5}
 .sum td:first-child{width:48px}
 </style>
@@ -106,20 +123,50 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 <body>
 <header>
   <small>용인대 정도 태권도 2관</small>
-  <h1>겨울방학 차량 · 픽업 신청</h1>
-  <p>오는 날짜와 수업 시간, 차량이나 돌봄·늘봄 픽업을 골라 주세요. 보낸 뒤에도 같은 이름과 번호로 들어오면 고칠 수 있어요.</p>
+  <h1>차량 · 픽업 · 결석 신청</h1>
+  <p>겨울방학 차량과 돌봄·늘봄 픽업, 결석을 여기서 신청해요. 학부모 영상함과 같은 이름·번호로 들어오시면 돼요.</p>
 </header>
 <div class="wrap">
   <section class="card" id="c1">
-    <div class="step"><b>1</b>아이 확인</div>
+    <div class="step"><b>1</b>들어가기</div>
     <div class="row2">
       <div><label class="f" for="nm">수련생 이름</label><input type="text" id="nm" autocomplete="off" placeholder="예: 홍길동"></div>
-      <div><label class="f" for="ph">부모님 번호 뒤 4자리</label><input type="tel" id="ph" inputmode="numeric" maxlength="4" placeholder="1234"></div>
+      <div><label class="f" for="ph">보호자 번호 뒤 4자리</label><input type="tel" id="ph" inputmode="numeric" maxlength="4" placeholder="1234"></div>
     </div>
-    <p class="note">번호 뒤 4자리는 나중에 신청을 고칠 때 본인 확인용으로만 써요.</p>
-    <button class="btn" id="go" style="margin-top:12px">다음</button>
+    <p class="note">도장에 등록된 어머님 또는 아버님 휴대폰 번호의 뒤 4자리예요. 학부모 영상함과 같아요.</p>
+    <div id="saved" class="saved"></div>
+    <button class="btn" id="go" style="margin-top:12px">들어가기</button>
+    <button class="btn line hide inst" style="margin-top:9px">휴대폰에 앱으로 설치</button>
+    <p class="note hide" id="instIos" style="margin-top:8px">아이폰: 아래 공유 버튼 → '홈 화면에 추가'를 누르면 앱처럼 쓸 수 있어요.</p>
     <p class="note" id="m1"></p>
   </section>
+
+  <section class="card hide" id="gate">
+    <div class="step"><b>!</b>개인정보 수집·이용 동의</div>
+    <p class="note" style="margin-top:0">차량·픽업 운행표를 만들고 결석을 확인하려고 아래 정보를 받아요. <a href="privacy.html" target="_blank" style="color:var(--navy2);font-weight:800">전체 안내 보기</a></p>
+    <table class="sum ctab">
+      <tr><td>받는 것</td><td>보호자 성함, 번호 뒤 4자리, 수련생 이름, 차량·픽업 일정, 결석 날짜·사유, 메모</td></tr>
+      <tr><td>쓰는 곳</td><td>차량 운행표·픽업 명단, 하원 확인, 결석 확인·수련비 차감, 보호자 연락</td></tr>
+      <tr><td>보관</td><td>퇴관 후 1년 뒤 지워요 (결석 증빙 사진은 결석한 날에서 3달 뒤)</td></tr>
+      <tr><td>거부하면</td><td>이 화면 대신 전화로 신청하실 수 있어요</td></tr>
+    </table>
+    <label class="chk"><input type="checkbox" id="cGuard"> <span><b>[필수]</b> 수련생의 보호자(법정대리인)입니다.</span></label>
+    <label class="chk"><input type="checkbox" id="cGen"> <span><b>[필수]</b> 위 개인정보 수집·이용에 동의합니다.</span></label>
+    <label class="chk"><input type="checkbox" id="cHealth"> <span><b>[선택]</b> 병결 인정을 위해 결석계·진료비 영수증·약 봉투 사진에 담긴 <b>건강 정보</b>를 받는 것에 따로 동의합니다. 동의하지 않아도 다른 신청은 다 할 수 있고, 병결 차감만 안 돼요.</span></label>
+    <button class="btn gold" id="cOk" style="margin-top:12px">동의하고 시작</button>
+  </section>
+
+  <section class="card hide" id="nameCard">
+    <div class="step"><b>!</b>보호자 성함</div>
+    <p class="note" style="margin-top:0">도장 명단에 보호자 성함이 없어서 한 번만 여쭤봐요.</p>
+    <div class="row2">
+      <div><label class="f" for="pn">보호자 성함</label><input type="text" id="pn" maxlength="20" autocomplete="name" placeholder="예: 김영희"></div>
+      <div><label class="f" for="prel">수련생과의 관계</label><select id="prel" class="sel"><option>엄마</option><option>아빠</option><option>할머니</option><option>할아버지</option><option>기타</option></select></div>
+    </div>
+    <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
+  </section>
+
+  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량 · 픽업</button><button data-t="abs">결석 등록</button><button data-t="me">내 정보</button></nav>
 
   <div id="rest" class="hide">
     <section class="card">
@@ -154,6 +201,46 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       </section>
       <button class="btn red hide" id="del2" style="margin-bottom:14px">이 아이 신청 취소</button>
     </div>
+  </div>
+
+  <div id="absTab" class="hide">
+    <section class="card">
+      <div class="step"><b>1</b>결석하는 날</div>
+      <div id="acal"></div>
+      <p class="note" id="acnt"></p>
+    </section>
+    <section class="card">
+      <div class="step"><b>2</b>이유</div>
+      <div class="r3" id="atype"><button class="rb" data-a="sick">병결</button><button class="rb" data-a="travel">여행</button><button class="rb" data-a="etc">기타</button></div>
+      <textarea id="anote" maxlength="200" placeholder="예: 감기로 병원 다녀왔어요" style="margin-top:10px"></textarea>
+    </section>
+    <section class="card">
+      <div class="step"><b>3</b>증빙 사진 <span style="font-size:13px;color:var(--sub);font-weight:700">(병결·여행 차감에 꼭 필요해요)</span></div>
+      <p class="note" style="margin-top:0" id="ahelp">여행은 결석계나 여행 사진, 병결은 결석계·진료비 영수증·약 봉투 사진을 올려 주세요. 주민등록번호·주소·자세한 병명은 가리고 찍어 주세요. 사진은 원장님만 봐요.</p>
+      <input type="file" id="afile" accept="image/*" multiple class="hide">
+      <button class="btn line" id="aPick">사진 고르기 (최대 4장)</button>
+      <div class="thumbs" id="athumbs"></div>
+    </section>
+    <button class="btn gold" id="aSend" style="margin-bottom:14px">결석 등록하기</button>
+    <section class="card">
+      <div class="step"><b>≡</b>등록한 결석</div>
+      <div id="alist"><p class="note">불러오는 중</p></div>
+    </section>
+  </div>
+
+  <div id="meTab" class="hide">
+    <section class="card">
+      <div class="step"><b>≡</b>내 정보</div>
+      <div id="meInfo"></div>
+      <div style="display:grid;gap:9px;margin-top:14px">
+        <button class="btn line" id="meHealth"></button>
+        <a class="btn line" href="privacy.html" target="_blank" style="text-align:center;text-decoration:none">개인정보 수집·이용 안내 보기</a>
+        <button class="btn line hide inst">휴대폰에 앱으로 설치</button>
+        <button class="btn line" id="meOut">나가기 (다른 아이로 들어가기)</button>
+        <button class="btn red" id="meWithdraw">동의 거두기</button>
+      </div>
+      <p class="note">동의를 거두시면 이 화면을 더 쓰실 수 없고, 받은 정보를 지워 달라고 하시려면 도장(010-8334-5800)으로 연락 주세요.</p>
+    </section>
   </div>
 
   <section class="card hide" id="done">
@@ -191,34 +278,117 @@ $('#kinds').innerHTML = $('#kinds').innerHTML.replace('${SCHOOL}', B.SCHOOL);
 const telA = () => B.PHONE ? `<a href="tel:${B.PHONE.replace(/-/g, '')}" style="color:#0c1428;font-weight:900">${B.PHONE}</a>` : '';
 if (B.NOINBUS) $('#noin0').innerHTML = esc(B.NOINBUS.text) + ' ' + telA(); else $('#noin0').remove();
 
-/* 1. 아이 확인 */
+/* ── Firebase (학부모 영상함과 같은 계정) ── 부모 화면은 따로 이름 붙인 앱이라 원장 로그인과 안 섞여요 */
+const CONSENT_VER = 'v1-20261221';
+const FB = {};
+async function fbInit(){
+  if (FB.ready) return;
+  const C = await import('/movie/vault/common.js');
+  const [{ initializeApp, getApps }, A, F, S] = await Promise.all([C.fb('app'), C.fb('auth'), C.fb('firestore'), C.fb('storage')]);
+  const app = getApps().find(x => x.name === 'busapply') || initializeApp(C.CFG, 'busapply');
+  Object.assign(FB, { C, A, F, S, auth: A.getAuth(app), db: F.getFirestore(app), st: S.getStorage(app) });
+  await A.setPersistence(FB.auth, A.browserLocalPersistence).catch(() => {});
+  FB.ready = 1;
+}
+const SAVED = 'jd2-busapply-kids';
+const savedKids = { get: () => { try { return JSON.parse(localStorage.getItem(SAVED) || '[]'); } catch(e){ return []; } }, set: v => { try { localStorage.setItem(SAVED, JSON.stringify(v)); } catch(e){} } };
+function drawSaved(){
+  const ks = savedKids.get();
+  $('#saved').innerHTML = ks.map((k, i) => `<button data-i="${i}">${esc(k.name)}</button>`).join('');
+}
+$('#saved').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = savedKids.get()[+b.dataset.i]; $('#nm').value = k.name; $('#ph').value = k.d4; $('#go').click(); };
+drawSaved();
+
+/* 1. 들어가기 */
 $('#ph').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4));
 function msg1(t, bad){ const m = $('#m1'); m.textContent = t; m.className = 'note' + (t ? (bad ? ' bad' : ' ok') : ''); }
+const show = (id, on) => $(id).classList.toggle('hide', !on);
 $('#go').onclick = async () => {
-  const n = B.normName($('#nm').value), ph = $('#ph').value;
-  if (n.length < 2) return msg1('수련생 이름을 적어 주세요', 1);
-  if (!/^\d{4}$/.test(ph)) return msg1('번호 뒤 4자리를 숫자로 적어 주세요', 1);
+  const d4 = $('#ph').value;
+  if (B.normName($('#nm').value).length < 2) return msg1('수련생 이름을 적어 주세요', 1);
+  if (!/^\d{4}$/.test(d4)) return msg1('번호 뒤 4자리를 숫자로 적어 주세요', 1);
   busy(true);
   try {
-    me = await B.idKey(n, ph); me.name = n; me.ph = ph;
-    const r = await fetch(B.url(me.id), { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const e = await r.json();
-    const v = e && e.p ? await B.openMine(e, me.key) : null;
-    me.loadedAt = v ? v.at : null; me.saved = !!(v && !v.cancel); me.prev = v && !v.cancel ? v : null;
-    if (v && !v.cancel){
-      st = fromSaved(v);
-      msg1('지난번에 보낸 신청을 불러왔어요. 고친 뒤 다시 보내면 바뀌어요.', 0);
-    } else if (v && v.cancel && !sibCarry){ st = empty(); msg1('예전에 취소한 신청이에요. 새로 신청할 수 있어요.', 0); }
-    else if (sibCarry){ st = sibCarry; st.memo = ''; msg1('방금 고른 내용을 미리 채워 뒀어요. 맞는지 보고 보내 주세요.', 0); }
-    else { st = empty(); msg1('', 0); }
-    sibCarry = null;
-    $('#nm').value = n; $('#nm').disabled = $('#ph').disabled = true; $('#go').classList.add('hide');
-    $('#memo').value = st.memo; $('#rest').classList.remove('hide');
-    draw();
-  } catch(err){ msg1('인터넷 연결을 확인하고 다시 눌러 주세요', 1); }
+    await fbInit();
+    const name = FB.C.plainName($('#nm').value);
+    let ok = '', err = '';
+    for (const n of [1, 2, 3]){
+      const kid = await FB.C.kidKey(name, n);
+      try { await FB.A.signInWithEmailAndPassword(FB.auth, await FB.C.parentLogin(kid, d4), FB.C.parentPass(kid, d4)); ok = kid; break; }
+      catch(e){ err = e.code || ''; if (/too-many|network/.test(err)) break; }
+    }
+    if (!ok){ busy(false); return msg1(/too-many/.test(err) ? '여러 번 틀려서 잠시 막혔어요. 몇 분 뒤에 다시 해 주세요.' : /network/.test(err) ? '인터넷 연결을 확인하고 다시 눌러 주세요.' : `이름이나 번호가 맞지 않아요. 도장에 등록된 번호가 아니면 ${B.PHONE}로 연락 주세요.`, 1); }
+    me = { kid: ok, d4, name, pid: FB.auth.currentUser.email.split('@')[0] };
+    savedKids.set([{ name, d4 }, ...savedKids.get().filter(k => k.name !== name)].slice(0, 6)); drawSaved();
+    msg1('', 0);
+    await afterLogin();
+  } catch(err){ console.log(err); msg1('인터넷 연결을 확인하고 다시 눌러 주세요', 1); }
   busy(false);
 };
+async function afterLogin(){
+  const { F, db } = FB;
+  // 동의 기록 (가장 최근 것)
+  const q = await F.getDocs(F.query(F.collection(db, 'consents', me.pid, 'log'), F.orderBy('at', 'desc'), F.limit(1)));
+  const last = q.empty ? null : q.docs[0].data();
+  me.consent = last && !last.withdraw && last.ver === CONSENT_VER ? last : null;
+  me.health = !!(me.consent && me.consent.health);
+  show('#c1', false);
+  if (!me.consent){ $('#cGuard').checked = $('#cGen').checked = $('#cHealth').checked = false; show('#gate', true); scrollTo(0, 0); return; }
+  await afterConsent();
+}
+$('#cOk').onclick = async () => {
+  if (!$('#cGuard').checked || !$('#cGen').checked) return toast('필수 두 가지에 체크해 주세요');
+  busy(true);
+  try { await addConsent({ general: true, guardian: true, health: $('#cHealth').checked, withdraw: false }); show('#gate', false); await afterConsent(); }
+  catch(e){ console.log(e); toast('저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
+  busy(false);
+};
+async function addConsent(o){
+  const rec = { ver: CONSENT_VER, general: !!o.general, guardian: !!o.guardian, health: !!o.health, withdraw: !!o.withdraw, at: Date.now(), kid: me.kid, ua: navigator.userAgent.slice(0, 120) };
+  await FB.F.addDoc(FB.F.collection(FB.db, 'consents', me.pid, 'log'), rec);
+  me.consent = o.withdraw ? null : rec; me.health = !!(rec.health && !rec.withdraw);
+}
+async function afterConsent(){
+  const { F, db } = FB;
+  const [info, req] = await Promise.all([F.getDoc(F.doc(db, 'parentInfo', me.pid)), F.getDoc(F.doc(db, 'parentReq', me.pid))]);
+  me.info = info.exists() ? info.data() : null; me.req = req.exists() ? req.data() : null;
+  if (!me.req && !(me.info && me.info.named)){
+    if (me.info && me.info.label){ const o = [...$('#prel').options].find(x => x.text === me.info.label); if (o) $('#prel').value = o.text; }
+    show('#nameCard', true); scrollTo(0, 0); return;
+  }
+  await openMain();
+}
+$('#pnOk').onclick = async () => {
+  const name = $('#pn').value.replace(/\s+/g, '').trim();
+  if (name.length < 2) return toast('보호자 성함을 적어 주세요');
+  busy(true);
+  try { const rec = { kid: me.kid, name, rel: $('#prel').value, at: Date.now() }; await FB.F.setDoc(FB.F.doc(FB.db, 'parentReq', me.pid), rec); me.req = rec; show('#nameCard', false); await openMain(); }
+  catch(e){ console.log(e); toast('저장하지 못했어요. 다시 눌러 주세요'); }
+  busy(false);
+};
+async function openMain(){
+  show('#tabsBar', true);
+  await loadBus();
+  setTab('bus');
+}
+function setTab(t){
+  document.querySelectorAll('#tabsBar button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  show('#rest', t === 'bus'); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me');
+  $('#dock').classList.toggle('hide', !(t === 'bus' && st.kind));
+  if (t === 'bus') draw(); if (t === 'abs') absOpen(); if (t === 'me') meDraw();
+  scrollTo(0, 0);
+}
+$('#tabsBar').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
+async function loadBus(){
+  const s = await FB.F.getDoc(FB.F.doc(FB.db, 'busreq', me.kid));
+  const v = s.exists() ? s.data() : null;
+  me.loadedAt = v ? v.at : null; me.saved = !!(v && !v.cancel); me.prev = v && !v.cancel ? v : null;
+  if (v && !v.cancel) st = fromSaved(v);
+  else if (sibCarry){ st = sibCarry; st.memo = ''; toast('방금 고른 내용을 미리 채워 뒀어요. 맞는지 보고 보내 주세요'); }
+  else st = empty();
+  sibCarry = null;
+  $('#memo').value = st.memo;
+}
 
 /* 2. 차량 / 픽업 */
 function setKind(v, k){ if (!v || (v.k || st.kind) === k && v.k) return; delete v.i; delete v.pk; delete v.ride; delete v.o; if (k === 'pick' && v.p && !(B.PICK[v.p] || []).length) delete v.p; v.k = k; }
@@ -332,7 +502,7 @@ $('#plan').oninput = e => { if (e.target.classList.contains('axin')){ const v = 
 
 function draw(){
   document.querySelectorAll('#kinds button').forEach(b => b.classList.toggle('on', b.dataset.k === st.kind));
-  $('#after').classList.toggle('hide', !st.kind); $('#dock').classList.toggle('hide', !st.kind);
+  $('#after').classList.toggle('hide', !st.kind); $('#dock').classList.toggle('hide', !st.kind || $('#rest').classList.contains('hide'));
   if (!st.kind) return;
   ensurePlans(); drawCal(); drawMiss(); drawPlan(); $('#del2').classList.toggle('hide', !(me && me.saved));
 }
@@ -367,7 +537,7 @@ function clean(){
     plans[k] = (v.k || st.kind) === 'bus' ? { p: v.p, k: 'bus', i: v.i, o: v.o, il: v.i >= 0 ? il(v.i) : '', ol: v.o >= 0 ? ol(v.o) : '' }
       : { p: v.p, k: 'pick', pk: { c: v.pk.c, a: v.pk.a, t: v.pk.t }, ride: v.ride, o: v.ride ? v.o : -1, ol: v.ride && v.o >= 0 ? ol(v.o) : '' }; });
   const miss = {}; B.gaps(st.dates).forEach(d => miss[d] = { r: st.miss[d].r, t: st.miss[d].r === 'etc' ? String(st.miss[d].t).trim().slice(0, 40) : '' });
-  const out = { v: 2, n: me.name, ph: me.ph, kind: st.kind, mode: st.mode, dates: st.dates.slice(), miss, plans, memo: $('#memo').value.trim().slice(0, 200), at: Date.now() };
+  const out = { v: 2, n: me.name, by: me.pid, kind: st.kind, mode: st.mode, dates: st.dates.slice(), miss, plans, memo: $('#memo').value.trim().slice(0, 200), at: Date.now() };
   // 정오가 지난 오늘(과 지난 날)은 예전 신청 그대로 둠
   const pv = me.prev, fix = {}; let held = 0;
   if (pv){
@@ -388,28 +558,31 @@ $('#send').onclick = async () => {
   const bad = check(); if (bad) return toast(bad);
   const body = clean(); busy(true);
   try {
-    // 그사이 다른 분(엄마·아빠)이 먼저 고쳤는지 확인하고, 읽은 그대로일 때만 저장
-    const g = await fresh(); if (!g) return;
-    if (await B.putIf(me.id, await B.lock(body, me.key), g.etag) === 'conflict'){ await fresh(true); return; }
-    const chk = await (await fetch(B.url(me.id), { cache: 'no-store' })).json();
-    const got = chk && chk.p ? await B.openMine(chk, me.key) : null;
-    if (!got || got.at !== body.at || JSON.stringify(got.dates) !== JSON.stringify(body.dates) || JSON.stringify(got.plans) !== JSON.stringify(body.plans)) throw new Error('verify');
+    // 그사이 다른 보호자분이 먼저 고쳤으면 저장하지 않고 최신 내용을 다시 불러와요 (트랜잭션)
+    const r = await txSave(body);
+    if (r.conflict){ fresh(r.cur); busy(false); return; }
     st.memo = body.memo; me.loadedAt = body.at; me.saved = true; me.prev = body; showDone(body);
     if (clean.held) toast(`정오(12시)가 지난 날짜는 바꾸지 않고 그대로 두었어요. 오늘 바뀌는 건 도장으로 전화해 주세요 (${B.PHONE})`);
-  } catch(err){ toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
+  } catch(err){ console.log(err); toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
-/* 서버 최신본이 내가 불러온 것과 같으면 {etag} 돌려줌. 다르면 새로 불러오고 안내하고 null */
-async function fresh(force){
-  const g = await B.getE(me.id);
-  const curV = g.val && g.val.p ? await B.openMine(g.val, me.key) : null;
-  if (!force && (curV ? curV.at : null) === me.loadedAt) return g;
+async function txSave(body){
+  const { F, db } = FB, ref = F.doc(db, 'busreq', me.kid);
+  let conflict = null;
+  await F.runTransaction(db, async tx => {
+    const s = await tx.get(ref), cur = s.exists() ? s.data() : null;
+    if ((cur ? cur.at : null) !== me.loadedAt){ conflict = { cur }; return; }
+    tx.set(ref, body);
+  });
+  return conflict ? { conflict: true, cur: conflict.cur } : { ok: true };
+}
+/* 다른 보호자가 먼저 바꿨을 때: 최신 내용을 불러오고 안내 */
+function fresh(curV){
   me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel); me.prev = curV && !curV.cancel ? curV : null;
   if (curV && !curV.cancel){ st = fromSaved(curV); $('#memo').value = st.memo; toast('그사이 다른 보호자분이 먼저 고쳤어요. 새 내용을 불러왔으니 확인하고 다시 보내 주세요'); }
   else if (curV && curV.cancel){ st = empty(); $('#memo').value = ''; toast('그사이 다른 보호자분이 이 신청을 취소했어요. 새로 신청하려면 처음부터 다시 골라 주세요'); }
   else { st = empty(); $('#memo').value = ''; toast('저장된 신청이 없어요. 처음부터 다시 골라 주세요'); }
-  $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide');
-  draw(); busy(false); return null;
+  setTab('bus');
 }
 function planText(v){ const p = P[v.p]; let s = `<b>${p.name}</b> (${p.time})<br>`;
   const o = v.o >= 0 ? `${p.rows[v.o][2]} ${place(p.rows[v.o][3])}` : '안 탐';
@@ -417,7 +590,7 @@ function planText(v){ const p = P[v.p]; let s = `<b>${p.name}</b> (${p.time})<br
   else s += `픽업: ${esc(v.pk.t)} ${esc(B.SCHOOL)} ${esc(B.pickText(v.pk))}<br>하원 차량: ${esc(o)}`;
   return s; }
 function showDone(b){
-  $('#c1').classList.add('hide'); $('#rest').classList.add('hide'); $('#dock').classList.add('hide');
+  $('#rest').classList.add('hide'); $('#dock').classList.add('hide');
   const ks = [...new Set(Object.values(b.plans).map(x => x.k))]; $('#dname').textContent = `${b.n} · ${ks.length > 1 ? '차량 · 픽업' : ks[0] === 'pick' ? '돌봄·늘봄 픽업' : '차량'}`;
   const rows = (b.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => b.plans[d[0]])).map(([k, n]) => `<tr><td>${n}</td><td>${planText(b.plans[k])}</td></tr>`).join('');
   const miss = Object.entries(b.miss).map(([d, m]) => `${B.md(d)} ${m.r === 'etc' ? esc(m.t) : B.MISS.find(x => x[0] === m.r)[1]}`).join('<br>');
@@ -427,25 +600,133 @@ function showDone(b){
   $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? '<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장(${telA()})에 전화나 문자로도 꼭 알려 주세요.</b>' : ''}</p>`);
   $('#done').classList.remove('hide'); scrollTo(0, 0);
 }
-$('#edit').onclick = () => { $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide'); draw(); };
-$('#sib').onclick = () => {
-  sibCarry = JSON.parse(JSON.stringify(st)); me = null;
+$('#edit').onclick = () => setTab('bus');
+$('#sib').onclick = async () => {
+  sibCarry = JSON.parse(JSON.stringify(st));
   Object.values(sibCarry.plans).forEach(v => { if (v && (v.k || sibCarry.kind) === 'pick'){ delete v.pk; } });
-  $('#nm').value = ''; $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide');
-  msg1('형제·자매 이름을 적고 다음을 눌러 주세요. 날짜·수업·차량은 미리 채워지고, 돌봄·늘봄 반은 다시 골라야 해요.', 0);
-  $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#nm').focus();
+  await logout(true);
+  $('#ph').value = me0d4; msg1('형제·자매 이름을 적고 들어가기를 눌러 주세요. 날짜·수업·차량은 미리 채워지고, 돌봄·늘봄 반은 다시 골라야 해요.', 0); $('#nm').focus();
 };
+let me0d4 = '';
+async function logout(keepD4){
+  me0d4 = keepD4 && me ? me.d4 : '';
+  try { await FB.A.signOut(FB.auth); } catch(e){}
+  me = null; st = empty();
+  ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock'].forEach(id => show(id, false));
+  show('#c1', true); $('#nm').value = ''; $('#ph').value = ''; scrollTo(0, 0);
+}
 $('#del2').onclick = () => $('#del').onclick();
 $('#del').onclick = async () => {
-  if (!confirm(`${me.name} 신청을 취소할까요?`)) return;
+  if (!confirm(`${me.name} 차량·픽업 신청을 취소할까요?`)) return;
   busy(true);
-  try { const g = await fresh(); if (!g) return;
-    if (await B.putIf(me.id, await B.lock({ v: 2, n: me.name, ph: me.ph, cancel: true, at: Date.now() }, me.key), g.etag) === 'conflict'){ await fresh(true); return; }
-    st = empty(); me = null; $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); msg1('신청을 취소했어요.', 0);
-    $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide'); $('#nm').value = ''; $('#ph').value = '';
-  } catch(e){ toast('취소하지 못했어요. 다시 눌러 주세요'); }
+  try { const r = await txSave({ v: 2, n: me.name, cancel: true, at: Date.now(), by: me.pid, dates: [] });
+    if (r.conflict){ fresh(r.cur); busy(false); return; }
+    st = empty(); me.loadedAt = null; me.saved = false; me.prev = null; $('#memo').value = ''; toast('신청을 취소했어요'); setTab('bus');
+  } catch(e){ console.log(e); toast('취소하지 못했어요. 다시 눌러 주세요'); }
   busy(false);
 };
+
+/* ── 결석 등록 ── */
+const AB = { dates: new Set(), type: '', files: [] };
+const absOpenDay = d => { const w = B.parse(d).getDay(); return w >= 1 && w <= 5 && !B.HOLI[d]; };
+function absMonths(){ const n = new Date(), out = []; for (let k = -1; k <= 2; k++){ const d = new Date(n.getFullYear(), n.getMonth() + k, 1); out.push([d.getFullYear(), d.getMonth()]); } return out; }
+function absRange(d){ const t = new Date(); const lo = B.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 31)), hi = B.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 60)); return d >= lo && d <= hi; }
+function absCal(){
+  $('#acal').innerHTML = absMonths().map(([y, m]) => {
+    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0).getDate();
+    let cells = '<span class="h su">일</span><span class="h">월</span><span class="h">화</span><span class="h">수</span><span class="h">목</span><span class="h">금</span><span class="h sa">토</span>';
+    for (let i = 0; i < first.getDay(); i++) cells += '<span></span>';
+    for (let d = 1; d <= last; d++){ const k = B.ymd(new Date(y, m, d)), w = new Date(y, m, d).getDay(), can = absOpenDay(k) && absRange(k), h = B.HOLI[k];
+      cells += `<button class="cd ${can ? '' : 'off'} ${AB.dates.has(k) ? 'on' : ''} ${w === 0 || h ? 'su' : w === 6 ? 'sa' : ''}" ${can ? `data-d="${k}"` : 'disabled'}>${d}${k === today ? '<small>오늘</small>' : ''}</button>`; }
+    return `<div class="mon"><div class="mt">${y}년 ${m + 1}월</div><div class="grid">${cells}</div></div>`;
+  }).join('');
+  $('#acnt').textContent = AB.dates.size ? `${AB.dates.size}일 골랐어요: ${[...AB.dates].sort().map(B.md).join(', ')}` : '결석하는 날을 눌러 주세요 (지난 날도 한 달 안이면 고를 수 있어요)';
+}
+$('#acal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.d) return; AB.dates.has(b.dataset.d) ? AB.dates.delete(b.dataset.d) : AB.dates.add(b.dataset.d); absCal(); };
+$('#atype').onclick = e => { const b = e.target.closest('button'); if (!b) return; AB.type = b.dataset.a; document.querySelectorAll('#atype .rb').forEach(x => x.classList.toggle('on', x === b));
+  if (AB.type === 'sick' && !me.health) healthAsk(); };
+function healthAsk(){
+  if (confirm('병결 증빙(진료비 영수증·약 봉투 등)에는 건강 정보가 들어 있어요. 건강 정보를 받는 것에 따로 동의하시겠어요?\n\n동의하지 않으셔도 결석 등록은 되지만, 병결 차감은 안 돼요.'))
+    addConsent({ general: true, guardian: true, health: true, withdraw: false }).then(() => toast('건강 정보 동의를 저장했어요')).catch(() => toast('저장하지 못했어요'));
+}
+$('#aPick').onclick = () => $('#afile').click();
+$('#afile').onchange = async e => {
+  const fs = [...e.target.files].slice(0, 4 - AB.files.length); e.target.value = '';
+  busy(true);
+  for (const f of fs){ try { AB.files.push(await shrink(f)); } catch(er){ toast('사진을 읽지 못했어요: ' + f.name); } }
+  busy(false); drawThumbs();
+};
+/* 사진 줄이기: 긴 변 1600px JPEG. 다시 그려서 위치정보(EXIF)도 없어져요 */
+async function shrink(file){
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return { blob, url: URL.createObjectURL(blob) };
+  } finally { URL.revokeObjectURL(url); }
+}
+function drawThumbs(){ $('#athumbs').innerHTML = AB.files.map((f, i) => `<div><img src="${f.url}" alt=""><button data-x="${i}" aria-label="사진 빼기">×</button></div>`).join(''); $('#aPick').classList.toggle('hide', AB.files.length >= 4); }
+$('#athumbs').onclick = e => { const i = e.target.dataset.x; if (i == null) return; AB.files.splice(+i, 1); drawThumbs(); };
+$('#aSend').onclick = async () => {
+  if (!AB.dates.size) return toast('결석하는 날을 골라 주세요');
+  if (!AB.type) return toast('이유(병결·여행·기타)를 골라 주세요');
+  const note = $('#anote').value.trim().slice(0, 200);
+  if (AB.type === 'etc' && !note) return toast('기타 이유를 적어 주세요');
+  if (AB.type !== 'etc' && !AB.files.length && !confirm('사진이 없으면 결석으로만 적고 차감은 안 돼요. 이대로 등록할까요?')) return;
+  if (AB.type === 'sick' && AB.files.length && !me.health){ healthAsk(); return; }
+  busy(true);
+  try {
+    const { S, st: store, F, db } = FB, paths = [];
+    for (const f of AB.files){ const p = `absence/${me.kid}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.jpg`; await S.uploadBytes(S.ref(store, p), f.blob, { contentType: 'image/jpeg' }); paths.push(p); }
+    const at = Date.now();
+    for (const d of AB.dates) await F.setDoc(F.doc(db, 'absences', me.kid, 'abs', d), { type: AB.type, note, files: paths, at, by: me.pid });
+    toast(`${AB.dates.size}일 결석을 등록했어요`);
+    AB.dates.clear(); AB.type = ''; AB.files = []; $('#anote').value = ''; document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal(); absList();
+  } catch(e){ console.log(e); toast('등록하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
+  busy(false);
+};
+const ATYPE = { sick: '병결', travel: '여행', etc: '기타' };
+async function absList(){
+  const { F, db } = FB;
+  try {
+    const [a, ok] = await Promise.all([F.getDocs(F.collection(db, 'absences', me.kid, 'abs')), F.getDocs(F.collection(db, 'absApprove', me.kid, 'ok'))]);
+    const okm = Object.fromEntries(ok.docs.map(d => [d.id, d.data()]));
+    const xs = a.docs.map(d => ({ d: d.id, ...d.data() })).filter(x => !x.cancel).sort((x, y) => y.d.localeCompare(x.d));
+    $('#alist').innerHTML = xs.map(x => { const o = okm[x.d], st2 = x.type === 'etc' ? '<span class="tg none">차감 없음</span>' : !x.files.length ? '<span class="tg none">사진 없음 · 차감 안 됨</span>' : o && o.at === x.at ? (o.ok ? '<span class="tg ok">인정 · 차감</span>' : '<span class="tg no">인정 안 됨</span>') : '<span class="tg wait">확인 중</span>';
+      return `<div class="ab"><button data-c="${x.d}">취소</button><b>${B.md(x.d)}</b> ${ATYPE[x.type]}${st2}<br><span style="color:var(--sub)">${esc(x.note || '')}${x.files.length ? ` · 사진 ${x.files.length}장` : ''}</span>${o && o.at === x.at && o.memo ? `<br><span style="color:var(--sub)">도장: ${esc(o.memo)}</span>` : ''}</div>`; }).join('') || '<p class="note">아직 등록한 결석이 없어요</p>';
+  } catch(e){ console.log(e); $('#alist').innerHTML = '<p class="note bad">불러오지 못했어요</p>'; }
+}
+$('#alist').onclick = async e => { const d = e.target.dataset.c; if (!d) return; if (!confirm(`${B.md(d)} 결석 등록을 취소할까요?`)) return;
+  try { const ref = FB.F.doc(FB.db, 'absences', me.kid, 'abs', d), s = await FB.F.getDoc(ref); const { purged, ...rest } = s.data() || {}; await FB.F.setDoc(ref, { ...rest, cancel: true, at: Date.now(), by: me.pid }); absList(); } catch(er){ toast('취소하지 못했어요'); } };
+function absOpen(){ absCal(); drawThumbs(); absList(); }
+
+/* ── 내 정보 ── */
+function meDraw(){
+  const c = me.consent;
+  $('#meInfo').innerHTML = `<table class="sum"><tr><td>수련생</td><td>${esc(me.name)}</td></tr><tr><td>보호자</td><td>${me.req ? `${esc(me.req.name)} (${esc(me.req.rel)})` : me.info && me.info.named ? '도장 명단에 있음' : '-'}</td></tr>
+    <tr><td>동의</td><td>${c ? `필수 동의 ${new Date(c.at).toLocaleDateString('ko-KR')}<br>건강 정보 ${me.health ? '동의함' : '동의 안 함'}` : '-'}</td></tr></table>`;
+  $('#meHealth').textContent = me.health ? '건강 정보 동의 거두기' : '건강 정보 동의하기 (병결 차감용)';
+}
+$('#meHealth').onclick = async () => { try { await addConsent({ general: true, guardian: true, health: !me.health, withdraw: false }); toast(me.health ? '건강 정보 동의를 저장했어요' : '건강 정보 동의를 거두었어요'); meDraw(); } catch(e){ toast('저장하지 못했어요'); } };
+$('#meOut').onclick = () => logout(false);
+$('#meWithdraw').onclick = async () => {
+  if (!confirm('동의를 거두면 이 화면을 쓸 수 없어요. 받은 정보를 지우시려면 도장으로 연락 주세요. 거두시겠어요?')) return;
+  try { await addConsent({ general: false, guardian: false, health: false, withdraw: true }); toast('동의를 거두었어요'); await logout(false); } catch(e){ toast('저장하지 못했어요'); }
+};
+})();
+</script>
+<script>
+/* 앱처럼 설치 (안드로이드: 설치 버튼 / 아이폰: 홈 화면에 추가 안내) */
+(() => {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('bus-sw.js', { scope: 'bus-apply.html' }).catch(() => {});
+  if (standalone) return;
+  let ev = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; document.querySelectorAll('.inst').forEach(b => b.classList.remove('hide')); });
+  document.addEventListener('click', async e => { if (!e.target.classList.contains('inst') || !ev) return; ev.prompt(); try { await ev.userChoice; } catch(x){} ev = null; document.querySelectorAll('.inst').forEach(b => b.classList.add('hide')); });
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !/CriOS|KAKAOTALK|NAVER/.test(navigator.userAgent)) { const n = document.getElementById('instIos'); if (n) n.classList.remove('hide'); }
 })();
 </script>
 </body>
