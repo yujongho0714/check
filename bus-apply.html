@@ -222,6 +222,10 @@ $('#send').onclick = async () => {
   try {
     const r = await fetch(B.url(me.id), { method: 'PUT', body: JSON.stringify(await B.lock(body, me.key)) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    // 진짜 저장됐는지 다시 읽어서 확인
+    const chk = await (await fetch(B.url(me.id), { cache: 'no-store' })).json();
+    const got = chk && chk.p ? await B.openMine(chk, me.key) : null;
+    if (!got || got.at !== body.at || JSON.stringify(got.days) !== JSON.stringify(body.days)) throw new Error('verify');
     showDone(body);
   } catch(err){ toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
   busy(false);
