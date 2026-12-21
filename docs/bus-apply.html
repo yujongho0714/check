@@ -109,7 +109,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .cd.off{background:#f3f4f6;border-color:#f3f4f6;color:#b8bec9;cursor:default}
 .cd.su{color:#dc2626}.cd.sa{color:#2563eb}.cd.off.su,.cd.off.sa{opacity:.6}
 .cd.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
-.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r5{grid-template-columns:repeat(5,1fr)}.rng{margin-top:14px;padding:12px;border:1.5px dashed var(--line);border-radius:14px;background:#fafbfd}.rrow{display:flex;align-items:center;gap:6px;font-weight:800}.rrow .sel{flex:1;min-width:0;font-size:14.5px;padding-left:8px;padding-right:4px}.r3.r2{grid-template-columns:1fr 1fr}.rpb{flex:1;min-width:0;font:inherit;font-size:15px;font-weight:800;padding:12px 6px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}.rpb.empty{color:var(--sub);font-weight:700}.rpb.act{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}#rpick{position:fixed;inset:0;z-index:40;background:rgba(12,20,40,.5);display:flex;align-items:flex-end}#rpick.hide{display:none}#rpick .rps{background:#fff;width:100%;max-height:86vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 14px max(16px,env(safe-area-inset-bottom));animation:fi .2s}#rpick .rph{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:17px}#rpick .rph button{font:inherit;font-weight:800;border:0;background:#eef1f6;border-radius:10px;padding:8px 12px}.cd.rin{background:#fde2e2;border-color:#fca5a5;color:#b91c1c}.cd.rend{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r5{grid-template-columns:repeat(5,1fr)}.rng{margin-top:14px;padding:12px;border:1.5px dashed var(--line);border-radius:14px;background:#fafbfd}.rrow{display:flex;align-items:center;gap:6px;font-weight:800}.rrow .sel{flex:1;min-width:0;font-size:14.5px;padding-left:8px;padding-right:4px}.r3.r2{grid-template-columns:1fr 1fr}.rpb{flex:1;min-width:0;font:inherit;font-size:15px;font-weight:800;padding:12px 6px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}.rpb.empty{color:var(--sub);font-weight:700}.rpb.act{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}#rpick{position:fixed;left:0;top:0;width:100%;height:100%;z-index:40;background:rgba(12,20,40,.5);display:flex;align-items:flex-end;justify-content:center}#rpick.hide{display:none}#rpick .rps{background:#fff;width:100%;max-width:560px;box-sizing:border-box;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 14px max(16px,env(safe-area-inset-bottom));animation:fi .2s}#rpick .rph{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:17px}#rpick .rph button{white-space:nowrap;flex:none;margin-left:8px;font:inherit;font-weight:800;border:0;background:#eef1f6;border-radius:10px;padding:8px 12px}#rpC .grid5{grid-template-columns:repeat(5,minmax(0,1fr))}#rpC .cd{min-width:0;height:clamp(40px,11vw,60px);padding:0 2px;overflow:hidden;font-size:clamp(14px,4.2vw,19px)}#rpC .cd small{font-size:clamp(8.5px,2.4vw,11px);white-space:nowrap;overflow:hidden;max-width:100%}.cd.rin{background:#fde2e2;border-color:#fca5a5;color:#b91c1c}.cd.rend{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .rb{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;color:#374151}
 .rb.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
 .r3.sm .rb{padding:7px 2px;font-size:13px}
@@ -527,13 +527,19 @@ function rpDraw(){
   $('#rpT').textContent = rpW === 'f' ? '언제부터 빠지나요?' : '언제까지 빠지나요?';
   $('#rpC').innerHTML = months.map(([y, m]) => wkCal(y, m, (k, d) => {
     if (k < B.FROM || k > B.TO) return '<span></span>';
-    const h = B.HOLI[k]; if (h) return `<button class="cd hol" disabled>${d}${holTag(h)}</button>`;
+    const h = B.HOLI[k]; if (h) return `<button class="cd hol" disabled>${d}${holTag(h.replace('도장 방학', '방학'))}</button>`;
     if (!rOk(k)) return `<button class="cd off" disabled>${d}</button>`;
     const end = k === f || k === t, inn = f && t && k > f && k < t;
     return `<button class="cd ${end ? 'rend' : inn ? 'rin' : ''}" data-rd="${k}">${d}</button>`;
   })).join('');
 }
-function rpOpen(w){ rpW = w; rpDraw(); $('#rpick').classList.remove('hide'); }
+/* 화면을 손가락으로 확대해도 보이는 영역에 딱 맞게 (12/21) */
+function rpFit(){ const el = $('#rpick'), v = window.visualViewport; if (!el || el.classList.contains('hide')) return;
+  if (!v){ el.style.cssText = ''; return; }
+  el.style.left = v.offsetLeft + 'px'; el.style.top = v.offsetTop + 'px'; el.style.width = v.width + 'px'; el.style.height = v.height + 'px'; }
+if (window.visualViewport){ visualViewport.addEventListener('resize', rpFit); visualViewport.addEventListener('scroll', rpFit); }
+addEventListener('resize', rpFit);
+function rpOpen(w){ rpW = w; rpDraw(); $('#rpick').classList.remove('hide'); rpFit(); }
 function rpClose(){ $('#rpick').classList.add('hide'); drawRange(); }
 $('#rpick').onclick = e => { if (e.target.id === 'rpick' || e.target.id === 'rpX') return rpClose();
   const b = e.target.closest('[data-rd]'); if (!b) return; const k = b.dataset.rd;
