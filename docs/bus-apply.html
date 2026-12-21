@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!--
+  © 2026 유종호 (용인대 정도 태권도 2관). All rights reserved.
+  권리자의 서면 허락 없이 복제 · 수정 · 배포 · 역분석 · 학습 데이터 사용을 금지합니다.
+  Maintenance and edits requested by the copyright holder (유종호) are permitted.
+-->
+<meta name="robots" content="noindex, noai, noimageai">
+<meta name="theme-color" content="#0c1428">
+<title>겨울방학 차량 신청 · 정도 2관</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f1f4fa;--navy:#0c1428;--navy2:#1b2a4e;--gold:#f5c518;--ink:#111827;--sub:#6b7280;--line:#dfe3ea;--ok:#15803d;--bad:#b91c1c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',system-ui,sans-serif}
+header{background:var(--navy);color:#fff;padding:max(18px,env(safe-area-inset-top)) 18px 34px}
+header small{color:#c9d3ee;font-size:13px;font-weight:700}
+header h1{margin:4px 0 6px;font-size:23px;font-weight:900;letter-spacing:-.4px}
+header p{margin:0;color:#dbe3f5;font-size:14px;line-height:1.55}
+.wrap{max-width:560px;margin:-20px auto 0;padding:0 14px 120px}
+.card{background:#fff;border-radius:18px;padding:18px 16px;margin-bottom:14px;border:1px solid var(--line);box-shadow:0 6px 18px rgba(12,20,40,.06)}
+.step{display:flex;align-items:center;gap:9px;margin:0 0 12px;font-size:17px;font-weight:900}
+.step b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:var(--gold);font-size:14px}
+label.f{display:block;font-size:13px;color:var(--sub);font-weight:700;margin:10px 0 5px}
+input[type=text],input[type=tel],textarea{width:100%;font:inherit;font-size:17px;padding:12px 13px;border:1.5px solid var(--line);border-radius:12px;background:#fafbfd;outline:none}
+input:focus,textarea:focus{border-color:var(--navy2);background:#fff}
+textarea{font-size:15px;min-height:64px;resize:vertical}
+.row2{display:grid;grid-template-columns:1.3fr 1fr;gap:10px}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font:inherit;font-size:17px;font-weight:900;cursor:pointer;background:var(--navy);color:#fff}
+.btn.gold{background:var(--gold);color:var(--navy)}
+.btn.line{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+.btn.red{background:#fff;color:var(--bad);border:1.5px solid #f1c4c4}
+.btn:disabled{opacity:.45}
+.note{font-size:13.5px;color:var(--sub);line-height:1.55;margin:10px 0 0}
+.note.ok{color:var(--ok);font-weight:700}.note.bad{color:var(--bad);font-weight:700}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#eef1f6;border-radius:12px;padding:4px;gap:4px}
+.seg button{border:0;background:none;padding:11px 6px;border-radius:9px;font:inherit;font-size:15px;font-weight:800;color:var(--sub);cursor:pointer}
+.seg button.on{background:#fff;color:var(--navy);box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.days{display:grid;grid-template-columns:repeat(5,1fr) 1.3fr;gap:7px;margin-top:12px}
+.chip{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:12px 0;font:inherit;font-size:16px;font-weight:900;color:#374151;cursor:pointer}
+.chip.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
+.chip.all{font-size:14px}
+.blk{border-top:1px dashed var(--line);padding-top:14px;margin-top:14px}
+.blk:first-child{border-top:0;padding-top:0;margin-top:0}
+.dh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.dh h3{margin:0;font-size:17px;font-weight:900}
+.dh h3 span{display:inline-block;background:var(--gold);color:var(--navy);border-radius:7px;padding:1px 8px;margin-right:6px}
+.copy{border:0;background:#eef1f6;color:var(--navy2);border-radius:9px;padding:7px 10px;font:inherit;font-size:13px;font-weight:800;cursor:pointer}
+.sub{font-size:13px;color:var(--sub);font-weight:800;margin:12px 0 6px}
+.parts{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.part{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:10px 11px;text-align:left;font:inherit;cursor:pointer}
+.part b{display:block;font-size:16px;font-weight:900}
+.part i{font-style:normal;font-size:13px;color:var(--sub);font-weight:700}
+.part.on{border-color:var(--navy);background:#f3f6ff;box-shadow:inset 0 0 0 1.5px var(--navy)}
+.stops{display:grid;gap:6px}
+.stop{display:flex;align-items:center;gap:10px;border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-size:15px;font-weight:700;text-align:left;cursor:pointer;color:var(--ink)}
+.stop .t{min-width:62px;font-weight:900;color:var(--navy2);font-variant-numeric:tabular-nums}
+.stop .r{width:18px;height:18px;border-radius:50%;border:2px solid #c3c9d4;margin-left:auto;flex:none}
+.stop.on{border-color:var(--navy);background:#f3f6ff}
+.stop.on .r{border:6px solid var(--navy)}
+.stop.no{color:var(--sub)}
+.two{display:grid;gap:4px}
+@media(min-width:520px){.two{grid-template-columns:1fr 1fr;gap:12px}}
+.sum{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:6px}
+.sum td{border-bottom:1px solid var(--line);padding:9px 4px;vertical-align:top}
+.sum td:first-child{font-weight:900;width:40px;color:var(--navy2)}
+.dock{position:fixed;left:0;right:0;bottom:0;padding:10px 14px max(12px,env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(241,244,250,0),var(--bg) 35%)}
+.dock .btn{max-width:532px;margin:0 auto;box-shadow:0 8px 20px rgba(12,20,40,.25)}
+.hide{display:none!important}
+.busy{position:fixed;inset:0;background:rgba(12,20,40,.45);display:grid;place-items:center;z-index:9}
+.busy div{background:#fff;border-radius:16px;padding:20px 26px;font-weight:900}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;font-weight:700;z-index:10;max-width:90%}
+</style>
+</head>
+<body>
+<header>
+  <small>용인대 정도 태권도 2관</small>
+  <h1>겨울방학 차량 신청</h1>
+  <p>아이가 오는 요일마다 수업 시간과 차량 타는 곳을 골라 주세요. 보낸 뒤에도 같은 이름과 번호로 들어오면 고칠 수 있어요.</p>
+</header>
+<div class="wrap">
+  <section class="card" id="c1">
+    <div class="step"><b>1</b>아이 확인</div>
+    <div class="row2">
+      <div><label class="f" for="nm">아이 이름</label><input type="text" id="nm" autocomplete="off" placeholder="예: 홍길동"></div>
+      <div><label class="f" for="ph">부모님 번호 뒤 4자리</label><input type="tel" id="ph" inputmode="numeric" maxlength="4" placeholder="1234"></div>
+    </div>
+    <p class="note">번호 뒤 4자리는 나중에 신청을 고칠 때 본인 확인용으로만 써요.</p>
+    <button class="btn" id="go" style="margin-top:12px">다음</button>
+    <p class="note" id="m1"></p>
+  </section>
+
+  <div id="rest" class="hide">
+    <section class="card">
+      <div class="step"><b>2</b>오는 요일</div>
+      <div class="seg" id="mode"><button data-m="same">요일마다 같게</button><button data-m="each">요일마다 다르게</button></div>
+      <div class="days" id="days"></div>
+    </section>
+    <section class="card" id="plan"></section>
+    <section class="card">
+      <div class="step"><b>4</b>남기실 말 <span style="font-size:13px;color:var(--sub);font-weight:700">(없으면 비워 두세요)</span></div>
+      <textarea id="memo" maxlength="200" placeholder="예: 수요일은 할머니가 데리러 가요"></textarea>
+    </section>
+  </div>
+
+  <section class="card hide" id="done">
+    <div class="step"><b>✓</b>신청이 들어갔어요</div>
+    <div id="dname" style="font-size:18px;font-weight:900"></div>
+    <table class="sum" id="dsum"></table>
+    <div style="display:grid;gap:9px;margin-top:16px">
+      <button class="btn line" id="edit">내용 고치기</button>
+      <button class="btn gold" id="sib">형제·자매도 신청하기</button>
+      <button class="btn red" id="del">이 아이 신청 취소</button>
+    </div>
+  </section>
+</div>
+<div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
+
+<script src="busreq-core.js"></script>
+<script>
+(() => {
+const B = window.BUSREQ, $ = s => document.querySelector(s);
+const P = Object.fromEntries(B.PARTS.map(p => [p.id, p]));
+const DN = Object.fromEntries(B.DAYS);
+let me = null;                 // { id, key }
+let st = { mode: 'same', days: {}, memo: '' };  // days: { mon: { p, i, o } }  i/o: 줄 번호, -1 = 안 타요, undefined = 아직 안 고름
+
+const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); };
+const busy = on => { let b = $('.busy'); if (on && !b){ b = document.createElement('div'); b.className = 'busy'; b.innerHTML = '<div>잠시만요</div>'; document.body.appendChild(b); } else if (!on && b) b.remove(); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const place = s => s.replace(/\n/g, ' ');
+const sel = () => B.DAYS.map(d => d[0]).filter(k => st.days[k]);
+
+/* 1. 아이 확인 */
+$('#ph').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4));
+$('#go').onclick = async () => {
+  const n = B.normName($('#nm').value), ph = $('#ph').value;
+  if (n.length < 2) return msg1('아이 이름을 적어 주세요', 1);
+  if (!/^\d{4}$/.test(ph)) return msg1('번호 뒤 4자리를 숫자로 적어 주세요', 1);
+  busy(true);
+  try {
+    me = await B.idKey(n, ph); me.name = n; me.ph = ph;
+    const r = await fetch(B.url(me.id), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const e = await r.json();
+    if (e && e.p){
+      const v = await B.openMine(e, me.key);
+      st = { mode: v.mode || 'same', days: v.days || {}, memo: v.memo || '' };
+      msg1('지난번에 보낸 신청을 불러왔어요. 고친 뒤 다시 보내면 바뀌어요.', 0);
+    } else msg1('', 0);
+    $('#nm').value = n; $('#nm').disabled = $('#ph').disabled = true; $('#go').classList.add('hide');
+    $('#memo').value = st.memo; $('#rest').classList.remove('hide'); $('#dock').classList.remove('hide');
+    draw();
+  } catch(err){ msg1('인터넷 연결을 확인하고 다시 눌러 주세요', 1); }
+  busy(false);
+};
+function msg1(t, bad){ const m = $('#m1'); m.textContent = t; m.className = 'note' + (t ? (bad ? ' bad' : ' ok') : ''); }
+
+/* 2. 요일 */
+$('#mode').onclick = e => { const m = e.target.dataset.m; if (!m) return;
+  if (m === 'same' && st.mode === 'each'){ const f = sel()[0]; if (f) sel().forEach(k => st.days[k] = { ...st.days[f] }); }
+  st.mode = m; draw(); };
+function blankFrom(){ const f = sel()[0]; return f ? { ...st.days[f] } : {}; }
+$('#days').onclick = e => { const k = e.target.dataset.d; if (!k) return;
+  if (k === 'all'){ const allOn = B.DAYS.every(d => st.days[d[0]]); const base = blankFrom();
+    B.DAYS.forEach(d => { if (allOn) delete st.days[d[0]]; else if (!st.days[d[0]]) st.days[d[0]] = st.mode === 'same' ? { ...base } : {}; });
+  } else if (st.days[k]) delete st.days[k];
+  else st.days[k] = st.mode === 'same' ? blankFrom() : {};
+  draw(); };
+
+/* 3. 수업·차량 */
+function block(k, title){
+  const v = st.days[k] || {}, p = P[v.p];
+  const stops = (side) => {
+    if (!p) return '';
+    const ti = side === 'i' ? 0 : 2;
+    const list = p.rows.map((r, n) => [n, r[ti], r[ti + 1]]).filter(x => x[2]);
+    return `<div class="stops">${list.map(([n, t, pl]) => `<button class="stop ${v[side] === n ? 'on' : ''}" data-k="${k}" data-s="${side}" data-n="${n}"><span class="t">${esc(t)}</span>${esc(place(pl))}<span class="r"></span></button>`).join('')}
+      <button class="stop no ${v[side] === -1 ? 'on' : ''}" data-k="${k}" data-s="${side}" data-n="-1"><span class="t">-</span>차량 안 타요<span class="r"></span></button></div>`;
+  };
+  return `<div class="blk"><div class="dh"><h3>${title}</h3>${st.mode === 'each' && sel()[0] !== k ? `<button class="copy" data-copy="${k}">위 요일과 같게</button>` : ''}</div>
+    <div class="sub">수업 시간</div>
+    <div class="parts">${B.PARTS.map(x => `<button class="part ${v.p === x.id ? 'on' : ''}" data-k="${k}" data-p="${x.id}"><b>${x.name}</b><i>${x.time}</i></button>`).join('')}</div>
+    ${p ? `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${stops('i')}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stops('o')}</div></div>` : ''}</div>`;
+}
+function draw(){
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === st.mode));
+  const allOn = B.DAYS.every(d => st.days[d[0]]);
+  $('#days').innerHTML = B.DAYS.map(([k, n]) => `<button class="chip ${st.days[k] ? 'on' : ''}" data-d="${k}">${n}</button>`).join('') + `<button class="chip all ${allOn ? 'on' : ''}" data-d="all">월~금</button>`;
+  const ks = sel(), plan = $('#plan');
+  if (!ks.length){ plan.innerHTML = `<div class="step"><b>3</b>수업과 차량</div><p class="note">위에서 오는 요일을 먼저 골라 주세요.</p>`; return; }
+  if (st.mode === 'same') plan.innerHTML = `<div class="step"><b>3</b>수업과 차량</div>` + block(ks[0], `<span>${ks.map(k => DN[k]).join('·')}</span>같게`);
+  else plan.innerHTML = `<div class="step"><b>3</b>수업과 차량</div>` + ks.map(k => block(k, `<span>${DN[k]}</span>요일`)).join('');
+}
+$('#plan').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const targets = k => st.mode === 'same' ? sel() : [k];
+  if (b.dataset.copy){ const ks = sel(), i = ks.indexOf(b.dataset.copy); st.days[b.dataset.copy] = { ...st.days[ks[i - 1]] }; draw(); return; }
+  if (b.dataset.p){ targets(b.dataset.k).forEach(k => { if (st.days[k].p !== b.dataset.p) st.days[k] = { p: b.dataset.p }; }); draw(); return; }
+  if (b.dataset.s){ targets(b.dataset.k).forEach(k => st.days[k][b.dataset.s] = +b.dataset.n); draw(); }
+};
+
+/* 보내기 */
+function check(){
+  const ks = sel(); if (!ks.length) return '오는 요일을 골라 주세요';
+  for (const k of ks){ const v = st.days[k];
+    if (!v.p) return `${DN[k]}요일 수업 시간을 골라 주세요`;
+    if (v.i === undefined) return `${DN[k]}요일 등원 차량을 골라 주세요 (안 타면 '차량 안 타요')`;
+    if (v.o === undefined) return `${DN[k]}요일 하원 차량을 골라 주세요 (안 타면 '차량 안 타요')`; }
+  return '';
+}
+$('#send').onclick = async () => {
+  const bad = check(); if (bad) return toast(bad);
+  st.memo = $('#memo').value.trim().slice(0, 200);
+  const days = {}; sel().forEach(k => days[k] = { p: st.days[k].p, i: st.days[k].i, o: st.days[k].o });
+  const body = { n: me.name, ph: me.ph, mode: st.mode, days, memo: st.memo, at: Date.now() };
+  busy(true);
+  try {
+    const r = await fetch(B.url(me.id), { method: 'PUT', body: JSON.stringify(await B.lock(body, me.key)) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    showDone(body);
+  } catch(err){ toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
+  busy(false);
+};
+function sumRows(days){
+  return B.DAYS.filter(d => days[d[0]]).map(([k, n]) => { const v = days[k], p = P[v.p];
+    const s = (side, ti) => v[side] < 0 ? '안 탐' : `${p.rows[v[side]][ti]} ${place(p.rows[v[side]][ti + 1])}`;
+    return `<tr><td>${n}</td><td><b>${p.name}</b> (${p.time})<br>등원: ${esc(s('i', 0))}<br>하원: ${esc(s('o', 2))}</td></tr>`; }).join('');
+}
+function showDone(body){
+  $('#c1').classList.add('hide'); $('#rest').classList.add('hide'); $('#dock').classList.add('hide');
+  $('#dname').textContent = body.n; $('#dsum').innerHTML = sumRows(body.days) + (body.memo ? `<tr><td>메모</td><td>${esc(body.memo)}</td></tr>` : '');
+  $('#done').classList.remove('hide'); scrollTo(0, 0);
+}
+$('#edit').onclick = () => { $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide'); $('#dock').classList.remove('hide'); draw(); };
+$('#sib').onclick = () => {  // 형제: 고른 요일·시간은 그대로 두고 이름만 새로
+  me = null; $('#nm').value = ''; $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide');
+  msg1('형제·자매 이름을 적고 다음을 눌러 주세요. 방금 고른 내용이 미리 채워져 있어요.', 0);
+  $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#nm').focus();
+  sibCarry = JSON.parse(JSON.stringify(st)); sibCarry.memo = '';
+};
+let sibCarry = null;
+const goOrig = $('#go').onclick; let carryRef = null;
+$('#go').onclick = async () => { const carry = sibCarry; carryRef = st; await goOrig(); if (carry && me && st === carryRef) { st = carry; $('#memo').value = st.memo || ''; draw(); } sibCarry = null; };
+$('#del').onclick = async () => {
+  if (!confirm(`${me.name} 차량 신청을 취소할까요?`)) return;
+  busy(true);
+  try { const r = await fetch(B.url(me.id), { method: 'DELETE' }); if (!r.ok) throw 0; st = { mode: 'same', days: {}, memo: '' };
+    $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); msg1('신청을 취소했어요.', 0);
+    me = null; $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide'); $('#nm').value = ''; $('#ph').value = '';
+  } catch(e){ toast('취소하지 못했어요. 다시 눌러 주세요'); }
+  busy(false);
+};
+})();
+</script>
+</body>
+</html>
