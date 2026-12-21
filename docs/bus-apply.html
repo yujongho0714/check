@@ -192,7 +192,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       <div class="kinds" id="kinds">
         <button data-k="bus"><b>차량</b><i>집 근처에서 차량으로 등원·하원</i></button>
         <button data-k="pick"><b>돌봄·늘봄 픽업</b><i>${SCHOOL} 돌봄·늘봄·방과후 교실에서 데리고 와요</i></button>
-        <button data-go="sch" style="grid-column:1/-1;min-height:70px"><b>우리 아이 일정 보기</b><i>차량·특강·결석을 달력으로 보고 바로 고쳐요</i></button>
+        <button data-go="sch" style="grid-column:1/-1;min-height:70px"><b>우리 아이 일정 보기</b><i>정규 수업 차량·결석을 달력으로 보고 바로 고쳐요</i></button>
         <button data-go="sp" id="goSp"><b>특강 신청</b><i>겨울방학 뉴스포츠 특강 1월·2월</i></button>
         <button data-go="abs"><b>결석 등록</b><i>병결·여행은 결석계·영수증·사진을 올려요</i></button>
       </div>
@@ -252,9 +252,9 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 
   <div id="schTab" class="hide">
     <section class="card">
-      <div class="step"><b>1</b>우리 아이 일정</div>
+      <div class="step"><b>1</b>우리 아이 일정 (정규 수업)</div>
       <p class="note" style="margin:0 0 6px">날짜를 누르면 그날 일정을 보고 바로 고칠 수 있어요.</p>
-      <div class="sleg"><span><i class="k on"></i>차량·픽업</span><span><i class="k sp"></i>특강</span><span><i class="k ab"></i>결석</span><span><i class="k miss"></i>빠짐</span><span><i class="k hol"></i>쉬는 날</span></div>
+      <div class="sleg"><span><i class="k on"></i>차량·픽업</span><span><i class="k ab"></i>결석</span><span><i class="k miss"></i>빠짐</span><span><i class="k hol"></i>쉬는 날</span></div>
       <div id="scal2"></div>
     </section>
     <section class="card hide" id="sday"></section>
@@ -918,12 +918,12 @@ async function schOpen(){
 }
 function schDraw(){
   const v = me.prev, dset = new Set((v && v.dates) || []), miss = (v && v.miss) || {}, spset = new Set(SCH.sp);
-  const ms = [...new Set([B.FROM.slice(0, 7), B.ymd(new Date()).slice(0, 7), B.TO.slice(0, 7), ...SCH.sp.map(d => d.slice(0, 7))])].sort();
+  const ms = [...new Set([B.FROM.slice(0, 7), B.ymd(new Date()).slice(0, 7), B.TO.slice(0, 7)])].sort();
   const all = []; for (let d = B.parse(ms[0] + '-01'); B.ymd(d).slice(0, 7) <= ms[ms.length - 1]; d.setMonth(d.getMonth() + 1)) all.push([d.getFullYear(), d.getMonth()]);
   $('#scal2').innerHTML = all.map(([y, m]) => wkCal(y, m, (k, d) => { const h = B.HOLI[k];
     if (h) return `<span class="cd hol">${d}${holTag(h)}</span>`;
     const ab = SCH.abs[k], cls = ab ? 'ab' : dset.has(k) ? 'on' : miss[k] ? 'miss' : 'off';
-    const dots = `${spset.has(k) ? '<i class="sp"></i>' : ''}${ab && dset.has(k) ? '<i class="ab"></i>' : ''}`;
+    const dots = `${ab && dset.has(k) ? '<i class="ab"></i>' : ''}`;
     return `<button class="cd ${cls} ${SCH.pick === k ? 'pick' : ''}" data-s="${k}">${d}${k === B.ymd(new Date()) ? '<small>오늘</small>' : ''}<span class="dots">${dots}</span></button>`; })).join('');
 }
 $('#scal2').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; SCH.pick = b.dataset.s; schDraw(); schDay(SCH.pick); };
@@ -931,13 +931,11 @@ function schDay(k){
   const v = me.prev, on = !!(v && (v.dates || []).includes(k)), p = on ? B.planOf(v, k) : null, mi = v && v.miss && v.miss[k], ab = SCH.abs[k], sp = SCH.sp.includes(k), lk = B.locked(k), canBus = pickable(k) && !lk;
   const rows = [];
   rows.push(`<tr><td>차량·픽업</td><td>${on && p ? planText(p) : mi ? `안 와요 (${esc(mi.r === 'etc' ? mi.t : (B.MISS.find(x => x[0] === mi.r) || [, ''])[1])})` : '신청 없음'}</td></tr>`);
-  if (B.spOpen(k)) rows.push(`<tr><td>특강</td><td>${sp ? `신청함 · ${B.SP.time}` : '신청 안 함'}</td></tr>`);
   rows.push(`<tr><td>결석</td><td>${ab ? `${({ sick: '병결', travel: '여행', etc: '기타' })[ab.type]} 등록${(ab.files || []).length ? ` · 사진 ${ab.files.length}장` : ''}` : '없음'}</td></tr>`);
   const acts = [];
   if (canBus && on) acts.push(`<button class="btn line" data-a="off">이 날 차량·픽업 빼기</button>`);
   if (canBus && !on && v && Object.keys(v.plans || {}).length) acts.push(`<button class="btn line" data-a="on">이 날도 같은 일정으로 타기</button>`);
   if (!ab) acts.push(`<button class="btn line" data-a="abs">이 날 결석 등록</button>`);
-  if (B.spOpen(k)) acts.push(`<button class="btn line" data-a="sp">특강 신청·변경</button>`);
   acts.push(`<button class="btn line" data-a="edit">차량·픽업 전체 고치기</button>`);
   $('#sday').innerHTML = `<div class="step"><b>2</b>${B.md(k)} 일정</div><table class="sum">${rows.join('')}</table>
     ${lk ? '<p class="note bad" style="margin:8px 0 0">이 날은 바꿀 수 있는 시간(그날 낮 12시)이 지났어요. 도장으로 전화 주세요.</p>' : ''}
