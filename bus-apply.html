@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <!--
   © 2026 유종호 (용인대 정도 태권도 2관). All rights reserved.
   권리자의 서면 허락 없이 복제 · 수정 · 배포 · 역분석 · 학습 데이터 사용을 금지합니다.
@@ -135,14 +135,33 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .ab button{float:right;border:1px solid #f1c4c4;background:#fff;color:#b91c1c;border-radius:8px;font:inherit;font-size:12.5px;font-weight:800;padding:3px 9px;cursor:pointer}
 .noin{margin:0 0 8px;padding:9px 11px;border-radius:10px;background:#fff7d6;border:1px solid #f0d58a;color:#5b3a00;font-size:13.5px;font-weight:700;line-height:1.5}
 .sum td:first-child{width:48px}
+/* 화면 폭·글씨 크기에 맞춰 칸이 줄고 늘게 (12/21) */
+.grid{grid-template-columns:repeat(7,minmax(0,1fr))}.grid5{grid-template-columns:repeat(5,minmax(0,1fr))}.r3{grid-template-columns:repeat(3,minmax(0,1fr))}.r5{grid-template-columns:repeat(5,minmax(0,1fr))}.r3.r2,.two,.spm{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid>*,.r3>*,.two>*,.spm>*,.row2>*,.days>*,.rrow>*{min-width:0}
+.cd{min-width:0;height:clamp(40px,11vw,58px);padding:0 2px;overflow:hidden;font-size:clamp(14px,4vw,18px)}.cd small{font-size:clamp(8.5px,2.3vw,11px);white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:100%}
+.wrap,.card{min-width:0;box-sizing:border-box}.card{overflow-wrap:anywhere}
+input,select,textarea,button{max-width:100%}
+.tabs{grid-template-columns:repeat(var(--tn,5),minmax(0,1fr))}.tabs button{min-width:0;overflow:hidden;font-size:clamp(12px,3.6vw,14px)}
+.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}.stop{min-width:0;word-break:keep-all;overflow-wrap:break-word}.stop{gap:8px;padding:10px}.stop .t{flex:none;min-width:2.7em}.stop .pn{flex:1;min-width:0;overflow-wrap:anywhere}.card{word-break:keep-all}
+#help>div{flex-wrap:wrap;justify-content:center;max-width:100%}#help>div button{padding:10px 14px!important}
+header{box-sizing:border-box;max-width:100%;overflow:hidden}
+#fz{position:absolute;right:12px;top:12px;display:flex;gap:4px;z-index:3}#fz button{font:inherit;font-weight:900;border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:10px;min-width:40px;height:36px;padding:0 8px;cursor:pointer}#fz button:disabled{opacity:.35}@media (max-width:360px){#fz span{display:none}}#fz span{align-self:center;color:#cbd5e1;font-size:12px;font-weight:700;margin-right:2px}
 </style>
 </head>
 <body>
+<script>
+/* 글씨 크기 (12/21): 손가락 확대 대신. 화면 전체가 커지고 칸은 폭에 맞게 다시 배치돼요 */
+window.FZ = (() => { const L = [1, 1.15, 1.3, 1.5]; let i = 0; try { i = Math.max(0, L.indexOf(+localStorage.getItem('jd2-zoom'))); } catch(e){}
+  const apply = () => { document.documentElement.style.zoom = L[i] === 1 ? '' : L[i]; const m = document.getElementById('fzM'), p = document.getElementById('fzP'); if (m){ m.disabled = i === 0; p.disabled = i === L.length - 1; } try { localStorage.setItem('jd2-zoom', L[i]); } catch(e){} if (window.rpFit) rpFit(); };
+  apply(); return { z: () => L[i], step: d => { i = Math.min(L.length - 1, Math.max(0, i + d)); apply(); }, apply }; })();
+</script>
 <header style="position:relative">
+  <div id="fz"><span>글씨</span><button type="button" id="fzM" aria-label="글씨 작게">가−</button><button type="button" id="fzP" aria-label="글씨 크게">가+</button></div>
   <small>용인대 정도 태권도 2관</small>
   <h1>학부모 홈</h1>
   <p>차량·픽업, 특강, 결석 등록을 한곳에서 해요. 수련생 이름과 보호자 번호 뒤 4자리로 들어오시면 돼요.</p>
 </header>
+<script>document.getElementById('fzM').onclick = () => FZ.step(-1); document.getElementById('fzP').onclick = () => FZ.step(1); FZ.apply();</script>
 <div class="wrap">
   <section class="card" id="c1">
     <div class="step"><b>1</b>들어가기</div>
@@ -534,9 +553,9 @@ function rpDraw(){
   })).join('');
 }
 /* 화면을 손가락으로 확대해도 보이는 영역에 딱 맞게 (12/21) */
-function rpFit(){ const el = $('#rpick'), v = window.visualViewport; if (!el || el.classList.contains('hide')) return;
-  if (!v){ el.style.cssText = ''; return; }
-  el.style.left = v.offsetLeft + 'px'; el.style.top = v.offsetTop + 'px'; el.style.width = v.width + 'px'; el.style.height = v.height + 'px'; }
+window.rpFit = function(){ const el = $('#rpick'), v = window.visualViewport; if (!el || el.classList.contains('hide')) return;
+  if (!v){ el.style.cssText = ''; return; } const z = (window.FZ && FZ.z()) || 1;
+  el.style.left = v.offsetLeft / z + 'px'; el.style.top = v.offsetTop / z + 'px'; el.style.width = v.width / z + 'px'; el.style.height = v.height / z + 'px'; };
 if (window.visualViewport){ visualViewport.addEventListener('resize', rpFit); visualViewport.addEventListener('scroll', rpFit); }
 addEventListener('resize', rpFit);
 function rpOpen(w){ rpW = w; rpDraw(); $('#rpick').classList.remove('hide'); rpFit(); }
@@ -578,8 +597,8 @@ $('#mode').onclick = e => { const m = e.target.dataset.m; if (!m || m === st.mod
 function stopList(key, side, v, p){
   const ti = side === 'i' ? 0 : 2;
   const list = p.rows.map((r, n) => [n, r[ti], r[ti + 1]]).filter(x => x[2]);
-  return `<div class="stops">${list.map(([n, t, pl]) => `<button class="stop ${v[side] === n ? 'on' : ''}" data-k="${key}" data-s="${side}" data-n="${n}"><span class="t">${esc(t)}</span>${esc(place(pl))}<span class="r"></span></button>`).join('')}
-    ${side === 'i' ? `<button class="stop no ${v.i === -1 ? 'on' : ''}" data-k="${key}" data-s="i" data-n="-1"><span class="t">-</span>차량 안 타요 (직접 와요)<span class="r"></span></button>` : ''}</div>`;
+  return `<div class="stops">${list.map(([n, t, pl]) => `<button class="stop ${v[side] === n ? 'on' : ''}" data-k="${key}" data-s="${side}" data-n="${n}"><span class="t">${esc(t)}</span><span class="pn">${esc(place(pl))}</span><span class="r"></span></button>`).join('')}
+    ${side === 'i' ? `<button class="stop no ${v.i === -1 ? 'on' : ''}" data-k="${key}" data-s="i" data-n="-1"><span class="t">-</span><span class="pn">차량 안 타요 (직접 와요)</span><span class="r"></span></button>` : ''}</div>`;
 }
 function block(key, title){
   const v = st.plans[key] || (st.plans[key] = {}), p = P[v.p], kind = v.k || st.kind, pick = kind === 'pick';
@@ -588,7 +607,7 @@ function block(key, title){
     <div class="sub">수업 시간</div>
     <div class="parts">${B.PARTS.map(x => { const no = pick && !(B.PICK[x.id] || []).length;
       return `<button class="part ${v.p === x.id ? 'on' : ''} ${no ? 'dis' : ''}" data-k="${key}" data-p="${x.id}" ${no ? 'disabled' : ''}><b>${x.name}</b><i>${no ? '픽업 없음' : x.time}</i></button>`; }).join('')}</div>`;
-  if (p && !pick) h += `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${B.NOINBUS ? `<p class="noin">${esc(B.NOINBUS.text)} ${telA()}</p>` : ''}${stopList(key, 'i', v, p)}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stopList(key, 'o', v, p)}<button class="stop no ${v.o === -1 ? 'on' : ''}" data-k="${key}" data-s="o" data-n="-1" style="margin-top:6px;width:100%"><span class="t">-</span>차량 안 타요 (데리러 가요)<span class="r"></span></button></div></div>`;
+  if (p && !pick) h += `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${B.NOINBUS ? `<p class="noin">${esc(B.NOINBUS.text)} ${telA()}</p>` : ''}${stopList(key, 'i', v, p)}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stopList(key, 'o', v, p)}<button class="stop no ${v.o === -1 ? 'on' : ''}" data-k="${key}" data-s="o" data-n="-1" style="margin-top:6px;width:100%"><span class="t">-</span><span class="pn">차량 안 타요 (데리러 가요)</span><span class="r"></span></button></div></div>`;
   if (p && pick){ const pk = v.pk || {};
     h += `<div class="sub">${esc(B.SCHOOL)} 돌봄·늘봄 반</div>
       <div class="cls">${B.CLASSES.map(c => `<button class="ch ${pk.c === c ? 'on' : ''}" data-k="${key}" data-c="${c}">${c}</button>`).join('')}<button class="ch wide ${pk.c === '' ? 'on' : ''}" data-k="${key}" data-c="">돌봄·늘봄 안 해요</button></div>
