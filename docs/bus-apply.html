@@ -99,6 +99,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .ch.wide{grid-column:span 3}
 .ch.on{background:#f3f6ff;border-color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--navy);color:var(--navy)}
 .part.dis{opacity:.4;cursor:default}
+.noin{margin:0 0 8px;padding:9px 11px;border-radius:10px;background:#fff7d6;border:1px solid #f0d58a;color:#5b3a00;font-size:13.5px;font-weight:700;line-height:1.5}
 .sum td:first-child{width:48px}
 </style>
 </head>
@@ -127,6 +128,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
         <button data-k="bus"><b>차량</b><i>집 근처에서 차량으로 등원·하원</i></button>
         <button data-k="pick"><b>돌봄·늘봄 픽업</b><i>${SCHOOL} 돌봄·늘봄·방과후 교실에서 데리고 와요</i></button>
       </div>
+      <p class="noin" id="noin0" style="margin:10px 0 0"></p>
     </section>
     <div id="after" class="hide">
       <section class="card">
@@ -167,7 +169,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221c"></script>
+<script src="busreq-core.js?v=20261221e"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -186,6 +188,8 @@ const place = s => s.replace(/\n/g, ' ');
 const today = B.ymd(new Date());
 const pickable = d => B.open(d) && d >= today;
 $('#kinds').innerHTML = $('#kinds').innerHTML.replace('${SCHOOL}', B.SCHOOL);
+const telA = () => B.PHONE ? `<a href="tel:${B.PHONE.replace(/-/g, '')}" style="color:#0c1428;font-weight:900">${B.PHONE}</a>` : '';
+if (B.NOINBUS) $('#noin0').innerHTML = esc(B.NOINBUS.text) + ' ' + telA(); else $('#noin0').remove();
 
 /* 1. 아이 확인 */
 $('#ph').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4));
@@ -289,7 +293,7 @@ function block(key, title){
     <div class="sub">수업 시간</div>
     <div class="parts">${B.PARTS.map(x => { const no = pick && !(B.PICK[x.id] || []).length;
       return `<button class="part ${v.p === x.id ? 'on' : ''} ${no ? 'dis' : ''}" data-k="${key}" data-p="${x.id}" ${no ? 'disabled' : ''}><b>${x.name}</b><i>${no ? '픽업 없음' : x.time}</i></button>`; }).join('')}</div>`;
-  if (p && !pick) h += `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${stopList(key, 'i', v, p)}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stopList(key, 'o', v, p)}<button class="stop no ${v.o === -1 ? 'on' : ''}" data-k="${key}" data-s="o" data-n="-1" style="margin-top:6px;width:100%"><span class="t">-</span>차량 안 타요 (데리러 가요)<span class="r"></span></button></div></div>`;
+  if (p && !pick) h += `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${B.NOINBUS ? `<p class="noin">${esc(B.NOINBUS.text)} ${telA()}</p>` : ''}${stopList(key, 'i', v, p)}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stopList(key, 'o', v, p)}<button class="stop no ${v.o === -1 ? 'on' : ''}" data-k="${key}" data-s="o" data-n="-1" style="margin-top:6px;width:100%"><span class="t">-</span>차량 안 타요 (데리러 가요)<span class="r"></span></button></div></div>`;
   if (p && pick){ const pk = v.pk || {};
     h += `<div class="sub">${esc(B.SCHOOL)} 돌봄·늘봄 반</div>
       <div class="cls">${B.CLASSES.map(c => `<button class="ch ${pk.c === c ? 'on' : ''}" data-k="${key}" data-c="${c}">${c}</button>`).join('')}<button class="ch wide ${pk.c === '' ? 'on' : ''}" data-k="${key}" data-c="">돌봄·늘봄 안 해요</button></div>
@@ -404,7 +408,7 @@ function showDone(b){
   $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
   const td = today, tm = B.ymd(new Date(Date.now() + 864e5));
   const soon = b.dates.includes(td) || b.dates.includes(tm) || Object.keys(b.miss).some(d => d === td || d === tm);
-  $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? '<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장에 전화나 문자로도 꼭 알려 주세요.</b>' : ''}</p>`);
+  $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? '<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장(${telA()})에 전화나 문자로도 꼭 알려 주세요.</b>' : ''}</p>`);
   $('#done').classList.remove('hide'); scrollTo(0, 0);
 }
 $('#edit').onclick = () => { $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide'); draw(); };
