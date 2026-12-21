@@ -125,7 +125,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 <header>
   <small>용인대 정도 태권도 2관</small>
   <h1>학부모 홈</h1>
-  <p>차량·픽업, 특강, 결석 등록, 영상함을 한곳에서 봐요. 학부모 영상함과 같은 이름·번호로 들어오시면 돼요.</p>
+  <p>차량·픽업, 특강, 결석 등록을 한곳에서 해요. 수련생 이름과 보호자 번호 뒤 4자리로 들어오시면 돼요.</p>
 </header>
 <div class="wrap">
   <section class="card" id="c1">
@@ -134,7 +134,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
       <div><label class="f" for="nm">수련생 이름</label><input type="text" id="nm" autocomplete="off" placeholder="예: 홍길동"></div>
       <div><label class="f" for="ph">보호자 번호 뒤 4자리</label><input type="tel" id="ph" inputmode="numeric" maxlength="4" placeholder="1234"></div>
     </div>
-    <p class="note">도장에 등록된 어머님 또는 아버님 휴대폰 번호의 뒤 4자리예요. 학부모 영상함과 같아요.</p>
+    <p class="note">도장에 등록된 어머님 또는 아버님 휴대폰 번호의 뒤 4자리예요.</p>
     <div id="saved" class="saved"></div>
     <button class="btn" id="go" style="margin-top:12px">들어가기</button>
     <button class="btn line hide inst" style="margin-top:9px">휴대폰에 앱으로 설치</button>
@@ -168,7 +168,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
   </section>
 
-  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid">영상함</button><button data-t="me">내 정보</button></nav>
+  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid" class="hide" data-later="1">영상함</button><button data-t="me">내 정보</button></nav>
 
   <div id="rest" class="hide">
     <section class="card">
@@ -261,7 +261,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <p class="note" style="text-align:center">영상이 안 보이면 <a id="vidOpen" href="/movie/vault/index.html" target="_blank" style="color:var(--navy2);font-weight:800">영상함 새 창으로 열기</a></p>
   </div>
   <div id="semTab" class="hide"><section class="card"><div class="step"><b>!</b>방학 차량 신청이 끝났어요</div>
-    <p class="note" style="margin:0">학기 중 차량·픽업은 도장으로 문의해 주세요. 결석 등록과 영상함은 그대로 쓰실 수 있어요.</p></section></div>
+    <p class="note" style="margin:0">학기 중 차량·픽업은 도장으로 문의해 주세요. 결석 등록은 그대로 쓰실 수 있어요.</p></section></div>
   <div id="meTab" class="hide">
     <section class="card">
       <div class="step"><b>≡</b>내 정보</div>
@@ -424,6 +424,7 @@ function vidOpen(){ const f = $('#vidFrame');
     else if (n && p && g) setTimeout(login, 400); } catch(e){} }; }
 function setTab(t){
   if (t === 'sp' && spOver()) t = 'abs';
+  if (t === 'vid' && document.querySelector('#tabsBar [data-t=vid]').dataset.later) t = 'bus';   // 영상함은 나중에 열기로 (12/21)
   document.querySelectorAll('#tabsBar button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   tabsFit(); const so = seasonOver();
   show('#rest', t === 'bus' && !so); show('#semTab', t === 'bus' && so); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp'); show('#vidTab', t === 'vid');
