@@ -138,6 +138,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <button class="btn" id="go" style="margin-top:12px">들어가기</button>
     <button class="btn line hide inst" style="margin-top:9px">휴대폰에 앱으로 설치</button>
     <p class="note hide" id="instIos" style="margin-top:8px">아이폰: 아래 공유 버튼 → '홈 화면에 추가'를 누르면 앱처럼 쓸 수 있어요.</p>
+    <p class="note hide" id="inapp" style="color:#92400e">카카오톡 안에서는 사진 첨부·앱 설치가 잘 안 될 수 있어요. 오른쪽 위 메뉴에서 '다른 브라우저로 열기'를 눌러 주세요 (아이폰은 Safari, 안드로이드는 Chrome).</p>
     <p class="note" id="m1"></p>
   </section>
 
@@ -256,7 +257,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221g"></script>
+<script src="busreq-core.js?v=20261221h"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -339,12 +340,15 @@ async function afterLogin(){
 $('#cOk').onclick = async () => {
   if (!$('#cGuard').checked || !$('#cGen').checked) return toast('필수 두 가지에 체크해 주세요');
   busy(true);
-  try { await addConsent({ general: true, guardian: true, health: $('#cHealth').checked, withdraw: false }); show('#gate', false); await afterConsent(); }
-  catch(e){ console.log(e); toast('저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
+  try { await addConsent({ general: true, guardian: true, health: $('#cHealth').checked, withdraw: false }); }
+  catch(e){ console.log(e); toast('동의를 저장하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); busy(false); return; }
+  show('#gate', false);
+  try { await afterConsent(); }
+  catch(e){ console.log(e); show('#c1', true); msg1('동의는 저장됐어요. 신청 화면을 불러오지 못했으니 들어가기를 다시 눌러 주세요.', 1); }
   busy(false);
 };
 async function addConsent(o){
-  const rec = { ver: CONSENT_VER, general: !!o.general, guardian: !!o.guardian, health: !!o.health, withdraw: !!o.withdraw, at: Date.now(), kid: me.kid, ua: navigator.userAgent.slice(0, 120) };
+  const rec = { ver: CONSENT_VER, general: !!o.general, guardian: !!o.guardian, health: !!o.health, withdraw: !!o.withdraw, at: Date.now(), kid: me.kid };
   await FB.F.addDoc(FB.F.collection(FB.db, 'consents', me.pid, 'log'), rec);
   me.consent = o.withdraw ? null : rec; me.health = !!(rec.health && !rec.withdraw);
 }
@@ -542,7 +546,7 @@ function clean(){
   const pv = me.prev, fix = {}; let held = 0;
   if (pv){
     const pd = new Set(pv.dates || []), nd = new Set(out.dates);
-    [...new Set([...pd, ...nd])].filter(d => B.locked(d)).forEach(d => {
+    [...new Set([...pd, ...nd, ...Object.keys(pv.miss || {})])].filter(d => B.locked(d)).forEach(d => {
       if (pd.has(d) && !nd.has(d)){ nd.add(d); held++; }
       if (!pd.has(d) && nd.has(d)){ nd.delete(d); held++; }
       if (pd.has(d)){ const op = B.planOf(pv, d), np = B.planOf(out, d); if (op && JSON.stringify(op) !== JSON.stringify(np)){ fix[d] = op; held++; } else if (pv.fix && pv.fix[d]) fix[d] = pv.fix[d]; }
@@ -556,7 +560,9 @@ function clean(){
 }
 $('#send').onclick = async () => {
   const bad = check(); if (bad) return toast(bad);
-  const body = clean(); busy(true);
+  const body = clean();
+  if (!body.dates.length) return toast(me.prev ? '바꿀 수 있는 날짜가 없어요. 오늘 정오가 지난 일정은 도장으로 전화해 주세요' : '신청할 수 있는 날짜가 없어요. 오늘은 정오가 지나서 내일부터 고를 수 있어요');
+  busy(true);
   try {
     // 그사이 다른 보호자분이 먼저 고쳤으면 저장하지 않고 최신 내용을 다시 불러와요 (트랜잭션)
     const r = await txSave(body);
@@ -594,7 +600,8 @@ function showDone(b){
   const ks = [...new Set(Object.values(b.plans).map(x => x.k))]; $('#dname').textContent = `${b.n} · ${ks.length > 1 ? '차량 · 픽업' : ks[0] === 'pick' ? '돌봄·늘봄 픽업' : '차량'}`;
   const rows = (b.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => b.plans[d[0]])).map(([k, n]) => `<tr><td>${n}</td><td>${planText(b.plans[k])}</td></tr>`).join('');
   const miss = Object.entries(b.miss).map(([d, m]) => `${B.md(d)} ${m.r === 'etc' ? esc(m.t) : B.MISS.find(x => x[0] === m.r)[1]}`).join('<br>');
-  $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
+  const kept = Object.entries(b.fix || {}).filter(([d, v]) => v).map(([d, v]) => `${B.md(d)} ${planText(v)}`).join('<br>');
+  $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${kept ? `<tr><td>마감돼서<br>그대로</td><td>${kept}</td></tr>` : ''}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
   const td = today, tm = B.ymd(new Date(Date.now() + 864e5));
   const soon = b.dates.includes(td) || b.dates.includes(tm) || Object.keys(b.miss).some(d => d === td || d === tm);
   $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? '<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장(${telA()})에 전화나 문자로도 꼭 알려 주세요.</b>' : ''}</p>`);
@@ -611,7 +618,9 @@ let me0d4 = '';
 async function logout(keepD4){
   me0d4 = keepD4 && me ? me.d4 : '';
   try { await FB.A.signOut(FB.auth); } catch(e){}
-  me = null; st = empty();
+  me = null; st = empty(); sess++;
+  AB.dates.clear(); AB.type = ''; AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; $('#anote').value = ''; $('#alist').innerHTML = ''; $('#pn').value = '';
+  document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal();
   ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock'].forEach(id => show(id, false));
   show('#c1', true); $('#nm').value = ''; $('#ph').value = ''; scrollTo(0, 0);
 }
@@ -619,15 +628,22 @@ $('#del2').onclick = () => $('#del').onclick();
 $('#del').onclick = async () => {
   if (!confirm(`${me.name} 차량·픽업 신청을 취소할까요?`)) return;
   busy(true);
-  try { const r = await txSave({ v: 2, n: me.name, cancel: true, at: Date.now(), by: me.pid, dates: [] });
+  const pv = me.prev, keep = ((pv && pv.dates) || []).filter(d => B.locked(d));
+  const body = keep.length
+    ? { v: 2, n: me.name, by: me.pid, kind: pv.kind, mode: pv.mode, dates: keep, plans: pv.plans, memo: pv.memo || '', at: Date.now(),
+        miss: Object.fromEntries(Object.entries(pv.miss || {}).filter(([d]) => B.locked(d))),
+        fix: Object.fromEntries(keep.map(d => [d, B.planOf(pv, d)]).filter(([d, v]) => v)) }
+    : { v: 2, n: me.name, cancel: true, at: Date.now(), by: me.pid, dates: [] };
+  try { const r = await txSave(body);
     if (r.conflict){ fresh(r.cur); busy(false); return; }
-    st = empty(); me.loadedAt = null; me.saved = false; me.prev = null; $('#memo').value = ''; toast('신청을 취소했어요'); setTab('bus');
+    st = empty(); $('#memo').value = ''; toast(keep.length ? '취소했어요. 오늘 정오가 지난 일정은 그대로 남아요' : '신청을 취소했어요');
+    await loadBus(); setTab('bus');
   } catch(e){ console.log(e); toast('취소하지 못했어요. 다시 눌러 주세요'); }
   busy(false);
 };
 
 /* ── 결석 등록 ── */
-const AB = { dates: new Set(), type: '', files: [] };
+const AB = { dates: new Set(), type: '', files: [] }; let sess = 0;
 const absOpenDay = d => { const w = B.parse(d).getDay(); return w >= 1 && w <= 5 && !B.HOLI[d]; };
 function absMonths(){ const n = new Date(), out = []; for (let k = -1; k <= 2; k++){ const d = new Date(n.getFullYear(), n.getMonth() + k, 1); out.push([d.getFullYear(), d.getMonth()]); } return out; }
 function absRange(d){ const t = new Date(); const lo = B.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 31)), hi = B.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 60)); return d >= lo && d <= hi; }
@@ -646,12 +662,13 @@ $('#acal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.d
 $('#atype').onclick = e => { const b = e.target.closest('button'); if (!b) return; AB.type = b.dataset.a; document.querySelectorAll('#atype .rb').forEach(x => x.classList.toggle('on', x === b));
   if (AB.type === 'sick' && !me.health) healthAsk(); };
 function healthAsk(){
-  if (confirm('병결 증빙(진료비 영수증·약 봉투 등)에는 건강 정보가 들어 있어요. 건강 정보를 받는 것에 따로 동의하시겠어요?\n\n동의하지 않으셔도 결석 등록은 되지만, 병결 차감은 안 돼요.'))
+  if (confirm('병결 증빙(진료비 영수증·약 봉투 등)에는 건강 정보가 들어 있어요. 건강 정보를 받는 것에 따로 동의하시겠어요?\n\n동의하지 않으시면 병결로는 등록할 수 없고, \'기타\' 결석으로만 적을 수 있어요(차감 없음).'))
     addConsent({ general: true, guardian: true, health: true, withdraw: false }).then(() => toast('건강 정보 동의를 저장했어요')).catch(() => toast('저장하지 못했어요'));
 }
 $('#aPick').onclick = () => $('#afile').click();
 $('#afile').onchange = async e => {
-  const fs = [...e.target.files].slice(0, 4 - AB.files.length); e.target.value = '';
+  const all = [...e.target.files], fs = all.slice(0, 4 - AB.files.length); e.target.value = '';
+  if (all.length > fs.length) toast(`사진은 4장까지예요. ${all.length - fs.length}장은 빼고 넣었어요`);
   busy(true);
   for (const f of fs){ try { AB.files.push(await shrink(f)); } catch(er){ toast('사진을 읽지 못했어요: ' + f.name); } }
   busy(false); drawThumbs();
@@ -668,30 +685,42 @@ async function shrink(file){
   } finally { URL.revokeObjectURL(url); }
 }
 function drawThumbs(){ $('#athumbs').innerHTML = AB.files.map((f, i) => `<div><img src="${f.url}" alt=""><button data-x="${i}" aria-label="사진 빼기">×</button></div>`).join(''); $('#aPick').classList.toggle('hide', AB.files.length >= 4); }
-$('#athumbs').onclick = e => { const i = e.target.dataset.x; if (i == null) return; AB.files.splice(+i, 1); drawThumbs(); };
+$('#athumbs').onclick = e => { const i = e.target.dataset.x; if (i == null) return; const [f] = AB.files.splice(+i, 1); if (f) URL.revokeObjectURL(f.url); drawThumbs(); };
 $('#aSend').onclick = async () => {
   if (!AB.dates.size) return toast('결석하는 날을 골라 주세요');
   if (!AB.type) return toast('이유(병결·여행·기타)를 골라 주세요');
   const note = $('#anote').value.trim().slice(0, 200);
   if (AB.type === 'etc' && !note) return toast('기타 이유를 적어 주세요');
   if (AB.type !== 'etc' && !AB.files.length && !confirm('사진이 없으면 결석으로만 적고 차감은 안 돼요. 이대로 등록할까요?')) return;
-  if (AB.type === 'sick' && AB.files.length && !me.health){ healthAsk(); return; }
+  if (AB.type === 'sick' && !me.health){ healthAsk(); return toast('병결은 건강 정보 동의가 있어야 등록돼요. 동의하지 않으시면 이유를 \'기타\'로 골라 주세요'); }
   busy(true);
   try {
     const { S, st: store, F, db } = FB, paths = [];
     for (const f of AB.files){ const p = `absence/${me.kid}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.jpg`; await S.uploadBytes(S.ref(store, p), f.blob, { contentType: 'image/jpeg' }); paths.push(p); }
-    const at = Date.now();
-    for (const d of AB.dates) await F.setDoc(F.doc(db, 'absences', me.kid, 'abs', d), { type: AB.type, note, files: paths, at, by: me.pid });
-    toast(`${AB.dates.size}일 결석을 등록했어요`);
+    const at = Date.now(), days = [...AB.dates].sort(), my = sess;
+    const res = await F.runTransaction(db, async tx => {
+      const cur = [];
+      for (const d of days){ const a = await tx.get(F.doc(db, 'absences', me.kid, 'abs', d)), o = await tx.get(F.doc(db, 'absApprove', me.kid, 'ok', d)); cur.push([d, a.exists() ? a.data() : null, o.exists() ? o.data() : null]); }
+      const done = cur.filter(([d, a, o]) => a && !a.cancel && o && o.at === a.at).map(([d]) => B.md(d));
+      if (done.length) return { done };
+      for (const [d, a] of cur){ const first = a && !a.cancel && a.first ? a.first : at;
+        tx.set(F.doc(db, 'absences', me.kid, 'abs', d), { type: AB.type, note, files: paths, at, by: me.pid, first }); }
+      return { ok: 1 };
+    });
+    if (my !== sess) return;
+    if (res.done){ toast(`${res.done.join(', ')}은 이미 도장에서 확인을 마쳤어요. 바꾸려면 도장으로 연락해 주세요`); busy(false); absList(); return; }
+    const late = days.filter(d => B.locked(d) && d === today);
+    toast(late.length ? '결석을 등록했어요. 오늘 차량은 정오가 지나 도장으로 전화 부탁드려요' : `${days.length}일 결석을 등록했어요`);
     AB.dates.clear(); AB.type = ''; AB.files = []; $('#anote').value = ''; document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal(); absList();
   } catch(e){ console.log(e); toast('등록하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
 const ATYPE = { sick: '병결', travel: '여행', etc: '기타' };
 async function absList(){
-  const { F, db } = FB;
+  const { F, db } = FB, my = sess;
   try {
     const [a, ok] = await Promise.all([F.getDocs(F.collection(db, 'absences', me.kid, 'abs')), F.getDocs(F.collection(db, 'absApprove', me.kid, 'ok'))]);
+    if (my !== sess) return;
     const okm = Object.fromEntries(ok.docs.map(d => [d.id, d.data()]));
     const xs = a.docs.map(d => ({ d: d.id, ...d.data() })).filter(x => !x.cancel).sort((x, y) => y.d.localeCompare(x.d));
     $('#alist').innerHTML = xs.map(x => { const o = okm[x.d], st2 = x.type === 'etc' ? '<span class="tg none">차감 없음</span>' : !x.files.length ? '<span class="tg none">사진 없음 · 차감 안 됨</span>' : o && o.at === x.at ? (o.ok ? '<span class="tg ok">인정 · 차감</span>' : '<span class="tg no">인정 안 됨</span>') : '<span class="tg wait">확인 중</span>';
@@ -699,7 +728,12 @@ async function absList(){
   } catch(e){ console.log(e); $('#alist').innerHTML = '<p class="note bad">불러오지 못했어요</p>'; }
 }
 $('#alist').onclick = async e => { const d = e.target.dataset.c; if (!d) return; if (!confirm(`${B.md(d)} 결석 등록을 취소할까요?`)) return;
-  try { const ref = FB.F.doc(FB.db, 'absences', me.kid, 'abs', d), s = await FB.F.getDoc(ref); const { purged, ...rest } = s.data() || {}; await FB.F.setDoc(ref, { ...rest, cancel: true, at: Date.now(), by: me.pid }); absList(); } catch(er){ toast('취소하지 못했어요'); } };
+  if (B.locked(d)) return toast('정오가 지난 날(지난 날 포함)은 도장으로 연락해서 취소해 주세요');
+  try { const { F, db } = FB, ref = F.doc(db, 'absences', me.kid, 'abs', d);
+    const r = await F.runTransaction(db, async tx => { const s = await tx.get(ref), o = await tx.get(F.doc(db, 'absApprove', me.kid, 'ok', d)); const a = s.data();
+      if (!a || a.cancel) return 'gone'; if (o.exists() && o.data().at === a.at) return 'done';
+      const { purged, ...rest } = a; tx.set(ref, { ...rest, cancel: true, at: Date.now(), by: me.pid }); return 'ok'; });
+    if (r === 'done') toast('이미 도장에서 확인을 마친 결석이에요. 도장으로 연락해 주세요'); absList(); } catch(er){ toast('취소하지 못했어요'); } };
 function absOpen(){ absCal(); drawThumbs(); absList(); }
 
 /* ── 내 정보 ── */
@@ -722,6 +756,7 @@ $('#meWithdraw').onclick = async () => {
 (() => {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('bus-sw.js', { scope: 'bus-apply.html' }).catch(() => {});
+  if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)) document.getElementById('inapp').classList.remove('hide');
   if (standalone) return;
   let ev = null;
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; document.querySelectorAll('.inst').forEach(b => b.classList.remove('hide')); });
