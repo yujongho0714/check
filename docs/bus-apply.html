@@ -1020,16 +1020,16 @@ $('#meWithdraw').onclick = async () => {
 })();
 </script>
 <script>
-/* 누를 때 '톡' 소리 (짧고 작게). 내 정보 탭에서 끌 수 있음 */
+/* 누를 때 소리: 우리 게임에서 쓰는 공용 버튼 소리(attack/poke/sfx, 유종호 님이 ElevenLabs로 만든 것)
+   보통 버튼 = el_click(부드러운 클릭), 큰 확인 버튼 = el_pop(뽁). 내 정보 탭에서 끌 수 있음 */
 (() => {
-  let ac = null; const off = () => { try { return localStorage.getItem('jd2-sound') === 'off'; } catch(e){ return false; } };
-  document.addEventListener('pointerdown', e => {
+  let ac = null; const buf = {}, SFX = '/attack/poke/sfx/', off = () => { try { return localStorage.getItem('jd2-sound') === 'off'; } catch(e){ return false; } };
+  const load = n => buf[n] || (buf[n] = fetch(SFX + n + '.mp3').then(r => r.arrayBuffer()).then(a => ac.decodeAudioData(a)).catch(() => null));
+  document.addEventListener('pointerdown', async e => {
     const b = e.target.closest('button, .cd, .rb, .chip, label.chk'); if (!b || b.disabled || off()) return;
     try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
-      const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), big = b.classList.contains('btn');
-      o.type = 'sine'; o.frequency.setValueAtTime(big ? 660 : 880, t); o.frequency.exponentialRampToValueAtTime(big ? 440 : 620, t + .06);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + .008); g.gain.exponentialRampToValueAtTime(0.0001, t + .09);
-      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .1); } catch(err){}
+      const name = b.classList.contains('btn') && !b.classList.contains('line') ? 'el_pop' : 'el_click', bb = await load(name); if (!bb) return;
+      const src = ac.createBufferSource(), g = ac.createGain(); g.gain.value = 0.55; src.buffer = bb; src.connect(g).connect(ac.destination); src.start(); } catch(err){}
   }, { passive: true });
   window.__soundToggle = () => { try { localStorage.setItem('jd2-sound', off() ? 'on' : 'off'); } catch(e){} return !off(); };
 })();
