@@ -103,5 +103,8 @@ window.BUSREQ = {
   /* 그 날짜에 쓰는 계획 (요일마다 같게면 all, 다르게면 그 요일 것) */
   B.planOf = (v, s) => v.mode === 'each' ? (v.plans || {})[B.wd(s)] : (v.plans || {}).all;
   B.pickText = pk => pk ? [pk.c, pk.a ? '방과후 ' + pk.a : ''].filter(Boolean).join(' · ') : '';
+  /* 조건부 저장: 읽은 뒤 그사이 누가 바꿨으면 저장 안 됨(412) */
+  B.getE = async id => { const r = await fetch(B.url(id), { headers: { 'X-Firebase-ETag': 'true' }, cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return { etag: r.headers.get('ETag'), val: await r.json() }; };
+  B.putIf = async (id, body, etag) => { const r = await fetch(B.url(id), { method: 'PUT', headers: etag ? { 'if-match': etag } : {}, body: JSON.stringify(body) }); if (r.status === 412) return 'conflict'; if (!r.ok) throw new Error('HTTP ' + r.status); return 'ok'; };
   B.url = id => B.DB + B.SEASON + (id ? '/' + id : '') + '.json';
 })(window.BUSREQ);

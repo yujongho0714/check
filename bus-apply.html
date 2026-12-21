@@ -369,16 +369,9 @@ $('#send').onclick = async () => {
   const bad = check(); if (bad) return toast(bad);
   const body = clean(); busy(true);
   try {
-    // 그사이 다른 분(엄마·아빠)이 먼저 고쳤는지 확인
-    const cur0 = await (await fetch(B.url(me.id), { cache: 'no-store' })).json();
-    const curV = cur0 && cur0.p ? await B.openMine(cur0, me.key) : null;
-    if ((curV ? curV.at : null) !== me.loadedAt){
-      me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel);
-      if (curV && !curV.cancel){ st = fromSaved(curV); $('#memo').value = st.memo; }
-      draw(); busy(false); toast('그사이 다른 보호자분이 먼저 고쳤어요. 새 내용을 불러왔으니 확인하고 다시 보내 주세요'); return;
-    }
-    const r = await fetch(B.url(me.id), { method: 'PUT', body: JSON.stringify(await B.lock(body, me.key)) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    // 그사이 다른 분(엄마·아빠)이 먼저 고쳤는지 확인하고, 읽은 그대로일 때만 저장
+    const g = await fresh(); if (!g) return;
+    if (await B.putIf(me.id, await B.lock(body, me.key), g.etag) === 'conflict'){ await fresh(true); return; }
     const chk = await (await fetch(B.url(me.id), { cache: 'no-store' })).json();
     const got = chk && chk.p ? await B.openMine(chk, me.key) : null;
     if (!got || got.at !== body.at || JSON.stringify(got.dates) !== JSON.stringify(body.dates) || JSON.stringify(got.plans) !== JSON.stringify(body.plans)) throw new Error('verify');
@@ -386,6 +379,18 @@ $('#send').onclick = async () => {
   } catch(err){ toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
+/* 서버 최신본이 내가 불러온 것과 같으면 {etag} 돌려줌. 다르면 새로 불러오고 안내하고 null */
+async function fresh(force){
+  const g = await B.getE(me.id);
+  const curV = g.val && g.val.p ? await B.openMine(g.val, me.key) : null;
+  if (!force && (curV ? curV.at : null) === me.loadedAt) return g;
+  me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel);
+  if (curV && !curV.cancel){ st = fromSaved(curV); $('#memo').value = st.memo; toast('그사이 다른 보호자분이 먼저 고쳤어요. 새 내용을 불러왔으니 확인하고 다시 보내 주세요'); }
+  else if (curV && curV.cancel){ st = empty(); $('#memo').value = ''; toast('그사이 다른 보호자분이 이 신청을 취소했어요. 새로 신청하려면 처음부터 다시 골라 주세요'); }
+  else { st = empty(); $('#memo').value = ''; toast('저장된 신청이 없어요. 처음부터 다시 골라 주세요'); }
+  $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide');
+  draw(); busy(false); return null;
+}
 function planText(v){ const p = P[v.p]; let s = `<b>${p.name}</b> (${p.time})<br>`;
   const o = v.o >= 0 ? `${p.rows[v.o][2]} ${place(p.rows[v.o][3])}` : '안 탐';
   if (v.k === 'bus') s += `등원: ${esc(v.i >= 0 ? `${p.rows[v.i][0]} ${place(p.rows[v.i][1])}` : '안 탐 (직접)')}<br>하원: ${esc(o)}`;
@@ -397,6 +402,9 @@ function showDone(b){
   const rows = (b.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => b.plans[d[0]])).map(([k, n]) => `<tr><td>${n}</td><td>${planText(b.plans[k])}</td></tr>`).join('');
   const miss = Object.entries(b.miss).map(([d, m]) => `${B.md(d)} ${m.r === 'etc' ? esc(m.t) : B.MISS.find(x => x[0] === m.r)[1]}`).join('<br>');
   $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
+  const td = today, tm = B.ymd(new Date(Date.now() + 864e5));
+  const soon = b.dates.includes(td) || b.dates.includes(tm) || Object.keys(b.miss).some(d => d === td || d === tm);
+  $('#dsum').insertAdjacentHTML('beforeend', `<p class="note">접수가 됐어요. 차량·픽업은 도장에서 확인한 뒤 운행해요.${soon ? '<br><b style="color:#b91c1c">오늘·내일 일정이 들어 있어요. 바로 바뀌어야 하는 건 도장에 전화나 문자로도 꼭 알려 주세요.</b>' : ''}</p>`);
   $('#done').classList.remove('hide'); scrollTo(0, 0);
 }
 $('#edit').onclick = () => { $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide'); draw(); };
@@ -411,7 +419,8 @@ $('#del2').onclick = () => $('#del').onclick();
 $('#del').onclick = async () => {
   if (!confirm(`${me.name} 신청을 취소할까요?`)) return;
   busy(true);
-  try { const r = await fetch(B.url(me.id), { method: 'PUT', body: JSON.stringify(await B.lock({ v: 2, n: me.name, ph: me.ph, cancel: true, at: Date.now() }, me.key)) }); if (!r.ok) throw 0;
+  try { const g = await fresh(); if (!g) return;
+    if (await B.putIf(me.id, await B.lock({ v: 2, n: me.name, ph: me.ph, cancel: true, at: Date.now() }, me.key), g.etag) === 'conflict'){ await fresh(true); return; }
     st = empty(); me = null; $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); msg1('신청을 취소했어요.', 0);
     $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide'); $('#nm').value = ''; $('#ph').value = '';
   } catch(e){ toast('취소하지 못했어요. 다시 눌러 주세요'); }
