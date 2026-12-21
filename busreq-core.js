@@ -34,6 +34,16 @@ window.BUSREQ = {
       rows: [['5:33', '시티프라디움', '7:28', '시티프라디움'], ['5:36', '서희 스타힐스', '7:31', '서희스타힐스'], ['5:38', '하우스디', '7:32', '서희Gs편의점'],
              ['5:43', '신원아파트', '7:35', '하우스디'], ['5:47', '센트럴파밀리에(신동아)', '7:38', '센트럴파밀리에(신동아)'], ['', '', '', '']] }
   ],
+  /* 달력: 고를 수 있는 기간과 쉬는 날(공휴일·도장 휴원). 도장 휴원 날짜가 생기면 HOLI에 넣기 */
+  FROM: '2026-12-21', TO: '2027-02-26',
+  HOLI: { '2026-12-25': '성탄절', '2027-01-01': '신정', '2027-02-08': '설 연휴', '2027-02-09': '설 대체공휴일' },
+  /* 빠지는 날 이유 */
+  MISS: [['w3', '주3회 다녀요'], ['w2', '주2회 다녀요'], ['etc', '기타']],
+  /* 돌봄·늘봄 픽업 (학교: 백성초). 부마다 고를 수 있는 픽업 시간. 비어 있으면 그 부는 픽업 없음 */
+  SCHOOL: '백성초',
+  PICK: { sp: ['1:10'], p1: ['2:10', '2:20'], p2: ['3:00', '3:05'], p3: ['4:10'], p4: [], p5: [] },
+  CLASSES: ['돌봄1반', '돌봄2반', '돌봄3반', '돌봄4반', '돌봄5반', '늘봄1반', '늘봄2반', '늘봄3반', '늘봄4반'],
+  AFTER: ['생명과학', '로봇과학', '토탈공예', '실내체육', '컴퓨터', '바둑', '아동요리', '배드민턴'],
   /* 부모님 쪽 잠금 열쇠(공개용). 이걸로 잠근 신청은 원장님 PC 화면에서만 열림 */
   PUB: {"kty": "EC", "crv": "P-256", "x": "e-fiutj1q7JAidzpXCg98b8SCPPsdm2n41E_RZRICnw", "y": "OquE_PXa--r3om9ObYpfuHd-P3TkzxQ1QZipa9cWWb8"}
 };
@@ -80,5 +90,18 @@ window.BUSREQ = {
     const ak = await S.deriveKey({ name: 'ECDH', public: eph }, priv, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
     return JSON.parse(dec.decode(await S.decrypt({ name: 'AES-GCM', iv: u8(e.a.i) }, ak, u8(e.a.d))));
   };
+  B.ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  B.parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  B.wd = s => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][B.parse(s).getDay()];
+  B.md = s => { const d = B.parse(s); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
+  /* 학원·도장 오는 평일인지 (주말·쉬는 날 빼고) */
+  B.open = s => { const w = B.parse(s).getDay(); return w >= 1 && w <= 5 && !B.HOLI[s] && s >= B.FROM && s <= B.TO; };
+  /* 고른 날짜들 사이에서 빠진 평일 */
+  B.gaps = dates => { if (!dates.length) return []; const ds = dates.slice().sort(), set = new Set(ds), out = [];
+    for (let d = B.parse(ds[0]); B.ymd(d) <= ds[ds.length - 1]; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (B.open(k) && !set.has(k)) out.push(k); }
+    return out; };
+  /* 그 날짜에 쓰는 계획 (요일마다 같게면 all, 다르게면 그 요일 것) */
+  B.planOf = (v, s) => v.mode === 'each' ? (v.plans || {})[B.wd(s)] : (v.plans || {}).all;
+  B.pickText = pk => pk ? [pk.c, pk.a ? '방과후 ' + pk.a : ''].filter(Boolean).join(' · ') : '';
   B.url = id => B.DB + B.SEASON + (id ? '/' + id : '') + '.json';
 })(window.BUSREQ);

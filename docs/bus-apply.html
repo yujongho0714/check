@@ -10,7 +10,7 @@
 -->
 <meta name="robots" content="noindex, noai, noimageai">
 <meta name="theme-color" content="#0c1428">
-<title>겨울방학 차량 신청 · 정도 2관</title>
+<title>겨울방학 차량 · 픽업 신청 · 정도 2관</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -74,19 +74,45 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .busy{position:fixed;inset:0;background:rgba(12,20,40,.45);display:grid;place-items:center;z-index:9}
 .busy div{background:#fff;border-radius:16px;padding:20px 26px;font-weight:900}
 .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;font-weight:700;z-index:10;max-width:90%}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.kinds button{border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:16px 12px;text-align:left;font:inherit;cursor:pointer;min-height:96px}
+.kinds b{display:block;font-size:18px;font-weight:900;color:var(--navy)}
+.kinds i{display:block;font-style:normal;font-size:13px;color:var(--sub);font-weight:700;margin-top:5px;line-height:1.45}
+.kinds button.on{border-color:var(--navy);background:var(--navy)}.kinds button.on b{color:var(--gold)}.kinds button.on i{color:#c9d3ee}
+.mon{margin-top:14px}.mt{font-weight:900;font-size:15px;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.grid .h{text-align:center;font-size:12px;font-weight:800;color:var(--sub);padding:2px 0}
+.grid .h.su{color:#dc2626}.grid .h.sa{color:#2563eb}
+.cd{border:1.5px solid var(--line);background:#fff;border-radius:10px;height:44px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;padding:0}
+.cd small{font-size:9px;font-weight:700}
+.cd.off{background:#f3f4f6;border-color:#f3f4f6;color:#b8bec9;cursor:default}
+.cd.su{color:#dc2626}.cd.sa{color:#2563eb}.cd.off.su,.cd.off.sa{opacity:.6}
+.cd.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.r3.r2{grid-template-columns:1fr 1fr}
+.rb{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;color:#374151}
+.rb.on{background:var(--navy);border-color:var(--navy);color:var(--gold)}
+.r3.sm .rb{padding:7px 2px;font-size:13px}
+.mr{border-top:1px dashed var(--line);padding:10px 0 2px;margin-top:10px}.mr b{display:block;margin-bottom:6px}
+.mr input{margin-top:6px;font-size:15px;padding:9px 11px}
+.cls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.ch{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;color:#374151}
+.ch.wide{grid-column:span 3}
+.ch.on{background:#f3f6ff;border-color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--navy);color:var(--navy)}
+.part.dis{opacity:.4;cursor:default}
+.sum td:first-child{width:48px}
 </style>
 </head>
 <body>
 <header>
   <small>용인대 정도 태권도 2관</small>
-  <h1>겨울방학 차량 신청</h1>
-  <p>아이가 오는 요일마다 수업 시간과 차량 타는 곳을 골라 주세요. 보낸 뒤에도 같은 이름과 번호로 들어오면 고칠 수 있어요.</p>
+  <h1>겨울방학 차량 · 픽업 신청</h1>
+  <p>오는 날짜와 수업 시간, 차량이나 돌봄·늘봄 픽업을 골라 주세요. 보낸 뒤에도 같은 이름과 번호로 들어오면 고칠 수 있어요.</p>
 </header>
 <div class="wrap">
   <section class="card" id="c1">
     <div class="step"><b>1</b>아이 확인</div>
     <div class="row2">
-      <div><label class="f" for="nm">아이 이름</label><input type="text" id="nm" autocomplete="off" placeholder="예: 홍길동"></div>
+      <div><label class="f" for="nm">수련생 이름</label><input type="text" id="nm" autocomplete="off" placeholder="예: 홍길동"></div>
       <div><label class="f" for="ph">부모님 번호 뒤 4자리</label><input type="tel" id="ph" inputmode="numeric" maxlength="4" placeholder="1234"></div>
     </div>
     <p class="note">번호 뒤 4자리는 나중에 신청을 고칠 때 본인 확인용으로만 써요.</p>
@@ -96,21 +122,41 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 
   <div id="rest" class="hide">
     <section class="card">
-      <div class="step"><b>2</b>오는 요일</div>
-      <div class="seg" id="mode"><button data-m="same">요일마다 같게</button><button data-m="each">요일마다 다르게</button></div>
-      <div class="days" id="days"></div>
+      <div class="step"><b>2</b>무엇을 신청하세요?</div>
+      <div class="kinds" id="kinds">
+        <button data-k="bus"><b>차량</b><i>집 근처에서 차량으로 등원·하원</i></button>
+        <button data-k="pick"><b>돌봄·늘봄 픽업</b><i>${SCHOOL} 돌봄·늘봄·방과후 교실에서 데리고 와요</i></button>
+      </div>
     </section>
-    <section class="card" id="plan"></section>
-    <section class="card">
-      <div class="step"><b>4</b>남기실 말 <span style="font-size:13px;color:var(--sub);font-weight:700">(없으면 비워 두세요)</span></div>
-      <textarea id="memo" maxlength="200" placeholder="예: 수요일은 할머니가 데리러 가요"></textarea>
-    </section>
+    <div id="after" class="hide">
+      <section class="card">
+        <div class="step"><b>3</b>오는 날짜</div>
+        <div class="quick" id="quick"></div>
+        <div id="cal"></div>
+        <p class="note" id="calcnt"></p>
+      </section>
+      <section class="card hide" id="misscard">
+        <div class="step"><b>!</b>빠지는 날 이유</div>
+        <p class="note" style="margin:0 0 10px">고른 날짜 사이에 빠진 평일이 있어요. 이유를 골라 주세요.</p>
+        <div class="seg3" id="missall"></div>
+        <div id="misslist"></div>
+      </section>
+      <section class="card">
+        <div class="step"><b>4</b>수업 시간과 <span id="t4">차량</span></div>
+        <div class="seg" id="mode"><button data-m="same">요일마다 같게</button><button data-m="each">요일마다 다르게</button></div>
+        <div id="plan" style="margin-top:14px"></div>
+      </section>
+      <section class="card">
+        <div class="step"><b>5</b>남기실 말 <span style="font-size:13px;color:var(--sub);font-weight:700">(없으면 비워 두세요)</span></div>
+        <textarea id="memo" maxlength="200" placeholder="예: 수요일은 할머니가 데리러 가요"></textarea>
+      </section>
+    </div>
   </div>
 
   <section class="card hide" id="done">
     <div class="step"><b>✓</b>신청이 들어갔어요</div>
     <div id="dname" style="font-size:18px;font-weight:900"></div>
-    <table class="sum" id="dsum"></table>
+    <div id="dsum"></div>
     <div style="display:grid;gap:9px;margin-top:16px">
       <button class="btn line" id="edit">내용 고치기</button>
       <button class="btn gold" id="sib">형제·자매도 신청하기</button>
@@ -126,20 +172,23 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 const B = window.BUSREQ, $ = s => document.querySelector(s);
 const P = Object.fromEntries(B.PARTS.map(p => [p.id, p]));
 const DN = Object.fromEntries(B.DAYS);
-let me = null;                 // { id, key }
-let st = { mode: 'same', days: {}, memo: '' };  // days: { mon: { p, i, o } }  i/o: 줄 번호, -1 = 안 타요, undefined = 아직 안 고름
+const empty = () => ({ kind: '', mode: 'same', dates: [], miss: {}, plans: {}, memo: '' });
+let me = null, st = empty(), sibCarry = null;
 
-const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); };
+const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2800); };
 const busy = on => { let b = $('.busy'); if (on && !b){ b = document.createElement('div'); b.className = 'busy'; b.innerHTML = '<div>잠시만요</div>'; document.body.appendChild(b); } else if (!on && b) b.remove(); };
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const place = s => s.replace(/\n/g, ' ');
-const sel = () => B.DAYS.map(d => d[0]).filter(k => st.days[k]);
+const today = B.ymd(new Date());
+const pickable = d => B.open(d) && d >= today;
+$('#kinds').innerHTML = $('#kinds').innerHTML.replace('${SCHOOL}', B.SCHOOL);
 
 /* 1. 아이 확인 */
 $('#ph').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4));
+function msg1(t, bad){ const m = $('#m1'); m.textContent = t; m.className = 'note' + (t ? (bad ? ' bad' : ' ok') : ''); }
 $('#go').onclick = async () => {
   const n = B.normName($('#nm').value), ph = $('#ph').value;
-  if (n.length < 2) return msg1('아이 이름을 적어 주세요', 1);
+  if (n.length < 2) return msg1('수련생 이름을 적어 주세요', 1);
   if (!/^\d{4}$/.test(ph)) return msg1('번호 뒤 4자리를 숫자로 적어 주세요', 1);
   busy(true);
   try {
@@ -149,113 +198,199 @@ $('#go').onclick = async () => {
     const e = await r.json();
     if (e && e.p){
       const v = await B.openMine(e, me.key);
-      st = { mode: v.mode || 'same', days: v.days || {}, memo: v.memo || '' };
+      st = { kind: v.kind || '', mode: v.mode || 'same', dates: v.dates || [], miss: v.miss || {}, plans: v.plans || {}, memo: v.memo || '' };
       msg1('지난번에 보낸 신청을 불러왔어요. 고친 뒤 다시 보내면 바뀌어요.', 0);
-    } else msg1('', 0);
+    } else if (sibCarry){ st = sibCarry; st.memo = ''; msg1('방금 고른 내용을 미리 채워 뒀어요. 맞는지 보고 보내 주세요.', 0); }
+    else { st = empty(); msg1('', 0); }
+    sibCarry = null;
     $('#nm').value = n; $('#nm').disabled = $('#ph').disabled = true; $('#go').classList.add('hide');
-    $('#memo').value = st.memo; $('#rest').classList.remove('hide'); $('#dock').classList.remove('hide');
+    $('#memo').value = st.memo; $('#rest').classList.remove('hide');
     draw();
   } catch(err){ msg1('인터넷 연결을 확인하고 다시 눌러 주세요', 1); }
   busy(false);
 };
-function msg1(t, bad){ const m = $('#m1'); m.textContent = t; m.className = 'note' + (t ? (bad ? ' bad' : ' ok') : ''); }
 
-/* 2. 요일 */
-$('#mode').onclick = e => { const m = e.target.dataset.m; if (!m) return;
-  if (m === 'same' && st.mode === 'each'){ const f = sel()[0]; if (f) sel().forEach(k => st.days[k] = { ...st.days[f] }); }
-  st.mode = m; draw(); };
-function blankFrom(){ const f = sel()[0]; return f ? { ...st.days[f] } : {}; }
-$('#days').onclick = e => { const k = e.target.dataset.d; if (!k) return;
-  if (k === 'all'){ const allOn = B.DAYS.every(d => st.days[d[0]]); const base = blankFrom();
-    B.DAYS.forEach(d => { if (allOn) delete st.days[d[0]]; else if (!st.days[d[0]]) st.days[d[0]] = st.mode === 'same' ? { ...base } : {}; });
-  } else if (st.days[k]) delete st.days[k];
-  else st.days[k] = st.mode === 'same' ? blankFrom() : {};
-  draw(); };
+/* 2. 차량 / 픽업 */
+$('#kinds').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  if (st.kind && st.kind !== b.dataset.k){ Object.values(st.plans).forEach(v => { if (v){ delete v.i; delete v.pk; delete v.ride; delete v.o; if (b.dataset.k === 'pick' && v.p && !(B.PICK[v.p] || []).length) delete v.p; } }); }
+  st.kind = b.dataset.k; draw(); };
 
-/* 3. 수업·차량 */
-function block(k, title){
-  const v = st.days[k] || {}, p = P[v.p];
-  const stops = (side) => {
-    if (!p) return '';
-    const ti = side === 'i' ? 0 : 2;
-    const list = p.rows.map((r, n) => [n, r[ti], r[ti + 1]]).filter(x => x[2]);
-    return `<div class="stops">${list.map(([n, t, pl]) => `<button class="stop ${v[side] === n ? 'on' : ''}" data-k="${k}" data-s="${side}" data-n="${n}"><span class="t">${esc(t)}</span>${esc(place(pl))}<span class="r"></span></button>`).join('')}
-      <button class="stop no ${v[side] === -1 ? 'on' : ''}" data-k="${k}" data-s="${side}" data-n="-1"><span class="t">-</span>차량 안 타요<span class="r"></span></button></div>`;
-  };
-  return `<div class="blk"><div class="dh"><h3>${title}</h3>${st.mode === 'each' && sel()[0] !== k ? `<button class="copy" data-copy="${k}">위 요일과 같게</button>` : ''}</div>
-    <div class="sub">수업 시간</div>
-    <div class="parts">${B.PARTS.map(x => `<button class="part ${v.p === x.id ? 'on' : ''}" data-k="${k}" data-p="${x.id}"><b>${x.name}</b><i>${x.time}</i></button>`).join('')}</div>
-    ${p ? `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${stops('i')}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stops('o')}</div></div>` : ''}</div>`;
+/* 3. 달력 */
+const months = (() => { const out = [], a = B.parse(B.FROM), z = B.parse(B.TO); for (let d = new Date(a.getFullYear(), a.getMonth(), 1); d <= z; d.setMonth(d.getMonth() + 1)) out.push([d.getFullYear(), d.getMonth()]); return out; })();
+const allOpen = (() => { const o = []; for (let d = B.parse(B.FROM); B.ymd(d) <= B.TO; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (pickable(k)) o.push(k); } return o; })();
+function drawCal(){
+  const sel = new Set(st.dates);
+  const wds = B.DAYS.map(([k, n]) => { const ds = allOpen.filter(d => B.wd(d) === k); const on = ds.length && ds.every(d => sel.has(d)); return `<button class="chip ${on ? 'on' : ''}" data-w="${k}">${n}</button>`; }).join('');
+  const all = allOpen.length && allOpen.every(d => sel.has(d));
+  $('#quick').innerHTML = `<div class="days">${wds}<button class="chip all ${all ? 'on' : ''}" data-w="all">월~금</button></div>
+    <p class="note" style="margin:8px 0 0">요일을 누르면 그 요일이 한 번에 찍혀요. 안 오는 날은 달력에서 눌러서 빼 주세요.</p>`;
+  $('#cal').innerHTML = months.map(([y, m]) => {
+    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0).getDate();
+    let cells = '<span class="h su">일</span><span class="h">월</span><span class="h">화</span><span class="h">수</span><span class="h">목</span><span class="h">금</span><span class="h sa">토</span>';
+    for (let i = 0; i < first.getDay(); i++) cells += '<span></span>';
+    for (let d = 1; d <= last; d++){ const k = B.ymd(new Date(y, m, d)), w = new Date(y, m, d).getDay();
+      if (k < B.FROM || k > B.TO){ cells += '<span></span>'; continue; }
+      const can = pickable(k), h = B.HOLI[k];
+      cells += `<button class="cd ${can ? '' : 'off'} ${sel.has(k) ? 'on' : ''} ${w === 0 || h ? 'su' : w === 6 ? 'sa' : ''}" ${can ? `data-d="${k}"` : 'disabled'}>${d}${h ? `<small>${esc(h.replace(' 연휴', '').replace(' 대체공휴일', '대체'))}</small>` : ''}</button>`; }
+    return `<div class="mon"><div class="mt">${y}년 ${m + 1}월</div><div class="grid">${cells}</div></div>`;
+  }).join('');
+  $('#calcnt').textContent = st.dates.length ? `${st.dates.length}일 골랐어요 (${B.md(st.dates[0])} ~ ${B.md(st.dates[st.dates.length - 1])})` : '아직 날짜를 고르지 않았어요';
 }
-function draw(){
+function setDates(list){ st.dates = [...new Set(list)].filter(pickable).sort(); const g = new Set(B.gaps(st.dates)); Object.keys(st.miss).forEach(k => { if (!g.has(k)) delete st.miss[k]; }); ensurePlans(); draw(); }
+$('#quick').onclick = e => { const w = e.target.dataset.w; if (!w) return; const sel = new Set(st.dates);
+  const ds = w === 'all' ? allOpen : allOpen.filter(d => B.wd(d) === w); const on = ds.every(d => sel.has(d));
+  ds.forEach(d => on ? sel.delete(d) : sel.add(d)); setDates([...sel]); };
+$('#cal').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.d) return; const sel = new Set(st.dates);
+  sel.has(b.dataset.d) ? sel.delete(b.dataset.d) : sel.add(b.dataset.d); setDates([...sel]); };
+
+/* 빠지는 날 이유 */
+function drawMiss(){
+  const g = B.gaps(st.dates);
+  $('#misscard').classList.toggle('hide', !g.length); if (!g.length) return;
+  const allR = g.every(d => st.miss[d] && st.miss[d].r === g.map(x => st.miss[x] && st.miss[x].r)[0]) ? (st.miss[g[0]] || {}).r : '';
+  $('#missall').innerHTML = `<div class="sub" style="margin-top:0">한 번에 고르기</div><div class="r3">${B.MISS.map(([k, n]) => `<button class="rb ${allR === k ? 'on' : ''}" data-all="${k}">${n}</button>`).join('')}</div>`;
+  $('#misslist').innerHTML = g.map(d => { const m = st.miss[d] || {};
+    return `<div class="mr"><b>${B.md(d)}</b><div class="r3 sm">${B.MISS.map(([k, n]) => `<button class="rb ${m.r === k ? 'on' : ''}" data-d="${d}" data-r="${k}">${n.replace(' 다녀요', '')}</button>`).join('')}</div>
+      ${m.r === 'etc' ? `<input type="text" class="why" data-d="${d}" maxlength="40" placeholder="이유 (예: 가족여행, 휴원)" value="${esc(m.t || '')}">` : ''}</div>`; }).join('');
+}
+$('#missall').onclick = e => { const k = e.target.dataset.all; if (!k) return; B.gaps(st.dates).forEach(d => st.miss[d] = { r: k, t: (st.miss[d] || {}).t || '' }); drawMiss(); };
+$('#misslist').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.r) return; st.miss[b.dataset.d] = { r: b.dataset.r, t: (st.miss[b.dataset.d] || {}).t || '' }; drawMiss();
+  if (b.dataset.r === 'etc'){ const i = document.querySelector(`.why[data-d="${b.dataset.d}"]`); i && i.focus(); } };
+$('#misslist').oninput = e => { const d = e.target.dataset.d; if (d && st.miss[d]) st.miss[d].t = e.target.value; };
+
+/* 4. 수업·차량·픽업 */
+const wdsSel = () => B.DAYS.map(d => d[0]).filter(k => st.dates.some(d => B.wd(d) === k));
+function ensurePlans(){
+  if (st.mode === 'same'){ st.plans = { all: st.plans.all || st.plans[wdsSel()[0]] || {} }; }
+  else { const base = st.plans.all; const np = {}; wdsSel().forEach(k => np[k] = st.plans[k] || (base ? JSON.parse(JSON.stringify(base)) : {})); st.plans = np; }
+}
+$('#mode').onclick = e => { const m = e.target.dataset.m; if (!m || m === st.mode) return;
+  if (m === 'same'){ const f = st.plans[wdsSel()[0]]; st.plans = { all: f || {} }; }
+  st.mode = m; ensurePlans(); draw(); };
+function stopList(key, side, v, p){
+  const ti = side === 'i' ? 0 : 2;
+  const list = p.rows.map((r, n) => [n, r[ti], r[ti + 1]]).filter(x => x[2]);
+  return `<div class="stops">${list.map(([n, t, pl]) => `<button class="stop ${v[side] === n ? 'on' : ''}" data-k="${key}" data-s="${side}" data-n="${n}"><span class="t">${esc(t)}</span>${esc(place(pl))}<span class="r"></span></button>`).join('')}
+    ${side === 'i' ? `<button class="stop no ${v.i === -1 ? 'on' : ''}" data-k="${key}" data-s="i" data-n="-1"><span class="t">-</span>차량 안 타요 (직접 와요)<span class="r"></span></button>` : ''}</div>`;
+}
+function block(key, title){
+  const v = st.plans[key] || (st.plans[key] = {}), p = P[v.p], pick = st.kind === 'pick';
+  let h = `<div class="blk"><div class="dh"><h3>${title}</h3>${st.mode === 'each' && wdsSel()[0] !== key ? `<button class="copy" data-copy="${key}">앞 요일과 같게</button>` : ''}</div>
+    <div class="sub">수업 시간</div>
+    <div class="parts">${B.PARTS.map(x => { const no = pick && !(B.PICK[x.id] || []).length;
+      return `<button class="part ${v.p === x.id ? 'on' : ''} ${no ? 'dis' : ''}" data-k="${key}" data-p="${x.id}" ${no ? 'disabled' : ''}><b>${x.name}</b><i>${no ? '픽업 없음' : x.time}</i></button>`; }).join('')}</div>`;
+  if (p && !pick) h += `<div class="two"><div><div class="sub">등원 차량 (도장에 올 때)</div>${stopList(key, 'i', v, p)}</div><div><div class="sub">하원 차량 (집에 갈 때)</div>${stopList(key, 'o', v, p)}<button class="stop no ${v.o === -1 ? 'on' : ''}" data-k="${key}" data-s="o" data-n="-1" style="margin-top:6px;width:100%"><span class="t">-</span>차량 안 타요 (데리러 가요)<span class="r"></span></button></div></div>`;
+  if (p && pick){ const pk = v.pk || {};
+    h += `<div class="sub">${esc(B.SCHOOL)} 돌봄·늘봄 반</div>
+      <div class="cls">${B.CLASSES.map(c => `<button class="ch ${pk.c === c ? 'on' : ''}" data-k="${key}" data-c="${c}">${c}</button>`).join('')}<button class="ch wide ${pk.c === '' ? 'on' : ''}" data-k="${key}" data-c="">돌봄·늘봄 안 해요</button></div>
+      <div class="sub">방과후 (끝나고 데리러 갈 교실)</div>
+      <div class="cls">${['', ...B.AFTER].map(a => `<button class="ch ${a === '' ? 'wide' : ''} ${!pk.ax && pk.a !== undefined && pk.a === a ? 'on' : ''}" data-k="${key}" data-a="${a}">${a || '방과후 없어요'}</button>`).join('')}<button class="ch wide ${pk.ax ? 'on' : ''}" data-k="${key}" data-a="__x">다른 방과후</button></div>
+      ${pk.ax ? `<input type="text" class="axin" data-k="${key}" maxlength="20" placeholder="방과후 이름" value="${esc(pk.a || '')}" style="margin-top:6px">` : ''}
+      <div class="sub">픽업 시간</div>
+      <div class="cls">${(B.PICK[v.p] || []).map(t => `<button class="ch ${pk.t === t ? 'on' : ''}" data-k="${key}" data-t="${t}">${t}</button>`).join('')}</div>
+      <div class="sub">하원 차량 이용</div>
+      <div class="r3 r2"><button class="rb ${v.ride === 1 ? 'on' : ''}" data-k="${key}" data-ride="1">하원 차량 타요</button><button class="rb ${v.ride === 0 ? 'on' : ''}" data-k="${key}" data-ride="0">안 타요 (데리러 가요)</button></div>
+      ${v.ride === 1 ? `<div class="sub">하원 차량 내리는 곳</div>${stopList(key, 'o', v, p)}` : ''}`;
+  }
+  return h + '</div>';
+}
+function drawPlan(){
+  $('#t4').textContent = st.kind === 'pick' ? '픽업' : '차량';
   document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === st.mode));
-  const allOn = B.DAYS.every(d => st.days[d[0]]);
-  $('#days').innerHTML = B.DAYS.map(([k, n]) => `<button class="chip ${st.days[k] ? 'on' : ''}" data-d="${k}">${n}</button>`).join('') + `<button class="chip all ${allOn ? 'on' : ''}" data-d="all">월~금</button>`;
-  const ks = sel(), plan = $('#plan');
-  if (!ks.length){ plan.innerHTML = `<div class="step"><b>3</b>수업과 차량</div><p class="note">위에서 오는 요일을 먼저 골라 주세요.</p>`; return; }
-  if (st.mode === 'same') plan.innerHTML = `<div class="step"><b>3</b>수업과 차량</div>` + block(ks[0], `<span>${ks.map(k => DN[k]).join('·')}</span>같게`);
-  else plan.innerHTML = `<div class="step"><b>3</b>수업과 차량</div>` + ks.map(k => block(k, `<span>${DN[k]}</span>요일`)).join('');
+  const ks = wdsSel();
+  if (!ks.length){ $('#plan').innerHTML = '<p class="note" style="margin:0">위 달력에서 날짜를 먼저 골라 주세요.</p>'; return; }
+  $('#plan').innerHTML = st.mode === 'same' ? block('all', `<span>${ks.map(k => DN[k]).join('·')}</span>모두 같게`) : ks.map(k => block(k, `<span>${DN[k]}</span>요일`)).join('');
 }
 $('#plan').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const targets = k => st.mode === 'same' ? sel() : [k];
-  if (b.dataset.copy){ const ks = sel(), i = ks.indexOf(b.dataset.copy); st.days[b.dataset.copy] = { ...st.days[ks[i - 1]] }; draw(); return; }
-  if (b.dataset.p){ targets(b.dataset.k).forEach(k => { if (st.days[k].p !== b.dataset.p) st.days[k] = { p: b.dataset.p }; }); draw(); return; }
-  if (b.dataset.s){ targets(b.dataset.k).forEach(k => st.days[k][b.dataset.s] = +b.dataset.n); draw(); }
+  const b = e.target.closest('button'); if (!b) return; const k = b.dataset.k, v = st.plans[k];
+  if (b.dataset.copy){ const ks = wdsSel(), i = ks.indexOf(b.dataset.copy); st.plans[b.dataset.copy] = JSON.parse(JSON.stringify(st.plans[ks[i - 1]] || {})); draw(); return; }
+  if (!v) return;
+  if (b.dataset.p){ if (v.p !== b.dataset.p){ for (const x in v) delete v[x]; v.p = b.dataset.p; } }
+  else if (b.dataset.s){ v[b.dataset.s] = +b.dataset.n; }
+  else if (b.dataset.c !== undefined){ (v.pk ||= {}).c = b.dataset.c; }
+  else if (b.dataset.a !== undefined){ v.pk ||= {}; if (b.dataset.a === '__x'){ v.pk.ax = 1; v.pk.a = ''; } else { v.pk.ax = 0; v.pk.a = b.dataset.a; } }
+  else if (b.dataset.t){ (v.pk ||= {}).t = b.dataset.t; }
+  else if (b.dataset.ride){ v.ride = +b.dataset.ride; if (!v.ride) v.o = -1; else if (v.o === -1) delete v.o; }
+  draw();
 };
+$('#plan').oninput = e => { if (e.target.classList.contains('axin')){ const v = st.plans[e.target.dataset.k]; v.pk.a = e.target.value.trim(); } };
+
+function draw(){
+  document.querySelectorAll('#kinds button').forEach(b => b.classList.toggle('on', b.dataset.k === st.kind));
+  $('#after').classList.toggle('hide', !st.kind); $('#dock').classList.toggle('hide', !st.kind);
+  if (!st.kind) return;
+  ensurePlans(); drawCal(); drawMiss(); drawPlan();
+}
 
 /* 보내기 */
 function check(){
-  const ks = sel(); if (!ks.length) return '오는 요일을 골라 주세요';
-  for (const k of ks){ const v = st.days[k];
-    if (!v.p) return `${DN[k]}요일 수업 시간을 골라 주세요`;
-    if (v.i === undefined) return `${DN[k]}요일 등원 차량을 골라 주세요 (안 타면 '차량 안 타요')`;
-    if (v.o === undefined) return `${DN[k]}요일 하원 차량을 골라 주세요 (안 타면 '차량 안 타요')`; }
+  if (!st.dates.length) return '오는 날짜를 골라 주세요';
+  for (const d of B.gaps(st.dates)){ const m = st.miss[d]; if (!m || !m.r) return `${B.md(d)} 빠지는 이유를 골라 주세요`; if (m.r === 'etc' && !String(m.t || '').trim()) return `${B.md(d)} 기타 이유를 적어 주세요`; }
+  const keys = st.mode === 'same' ? ['all'] : wdsSel();
+  for (const k of keys){ const v = st.plans[k] || {}, w = k === 'all' ? '' : DN[k] + '요일 ';
+    if (!v.p) return `${w}수업 시간을 골라 주세요`;
+    if (st.kind === 'bus'){
+      if (v.i === undefined) return `${w}등원 차량을 골라 주세요 (안 타면 '차량 안 타요')`;
+      if (v.o === undefined) return `${w}하원 차량을 골라 주세요 (안 타면 '차량 안 타요')`;
+    } else {
+      const pk = v.pk || {};
+      if (pk.c === undefined) return `${w}돌봄·늘봄 반을 골라 주세요 (안 하면 '돌봄·늘봄 안 해요')`;
+      if (pk.a === undefined) return `${w}방과후를 골라 주세요 (없으면 '방과후 없어요')`;
+      if (pk.ax && !pk.a) return `${w}다른 방과후 이름을 적어 주세요`;
+      if (!pk.c && !pk.a) return `${w}어디서 데리고 올지 반이나 방과후를 골라 주세요`;
+      if (!pk.t) return `${w}픽업 시간을 골라 주세요`;
+      if (v.ride === undefined) return `${w}하원 차량 타는지 골라 주세요`;
+      if (v.ride === 1 && (v.o === undefined || v.o < 0)) return `${w}하원 차량 내리는 곳을 골라 주세요`;
+    }
+  }
   return '';
+}
+function clean(){
+  const keys = st.mode === 'same' ? ['all'] : wdsSel(), plans = {};
+  keys.forEach(k => { const v = st.plans[k];
+    plans[k] = st.kind === 'bus' ? { p: v.p, k: 'bus', i: v.i, o: v.o } : { p: v.p, k: 'pick', pk: { c: v.pk.c, a: v.pk.a, t: v.pk.t }, ride: v.ride, o: v.ride ? v.o : -1 }; });
+  const miss = {}; B.gaps(st.dates).forEach(d => miss[d] = { r: st.miss[d].r, t: st.miss[d].r === 'etc' ? String(st.miss[d].t).trim().slice(0, 40) : '' });
+  return { v: 2, n: me.name, ph: me.ph, kind: st.kind, mode: st.mode, dates: st.dates.slice(), miss, plans, memo: $('#memo').value.trim().slice(0, 200), at: Date.now() };
 }
 $('#send').onclick = async () => {
   const bad = check(); if (bad) return toast(bad);
-  st.memo = $('#memo').value.trim().slice(0, 200);
-  const days = {}; sel().forEach(k => days[k] = { p: st.days[k].p, i: st.days[k].i, o: st.days[k].o });
-  const body = { n: me.name, ph: me.ph, mode: st.mode, days, memo: st.memo, at: Date.now() };
-  busy(true);
+  const body = clean(); busy(true);
   try {
     const r = await fetch(B.url(me.id), { method: 'PUT', body: JSON.stringify(await B.lock(body, me.key)) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    // 진짜 저장됐는지 다시 읽어서 확인
     const chk = await (await fetch(B.url(me.id), { cache: 'no-store' })).json();
     const got = chk && chk.p ? await B.openMine(chk, me.key) : null;
-    if (!got || got.at !== body.at || JSON.stringify(got.days) !== JSON.stringify(body.days)) throw new Error('verify');
-    showDone(body);
+    if (!got || got.at !== body.at || JSON.stringify(got.dates) !== JSON.stringify(body.dates) || JSON.stringify(got.plans) !== JSON.stringify(body.plans)) throw new Error('verify');
+    st.memo = body.memo; showDone(body);
   } catch(err){ toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
-function sumRows(days){
-  return B.DAYS.filter(d => days[d[0]]).map(([k, n]) => { const v = days[k], p = P[v.p];
-    const s = (side, ti) => v[side] < 0 ? '안 탐' : `${p.rows[v[side]][ti]} ${place(p.rows[v[side]][ti + 1])}`;
-    return `<tr><td>${n}</td><td><b>${p.name}</b> (${p.time})<br>등원: ${esc(s('i', 0))}<br>하원: ${esc(s('o', 2))}</td></tr>`; }).join('');
-}
-function showDone(body){
+function planText(v){ const p = P[v.p]; let s = `<b>${p.name}</b> (${p.time})<br>`;
+  const o = v.o >= 0 ? `${p.rows[v.o][2]} ${place(p.rows[v.o][3])}` : '안 탐';
+  if (v.k === 'bus') s += `등원: ${esc(v.i >= 0 ? `${p.rows[v.i][0]} ${place(p.rows[v.i][1])}` : '안 탐 (직접)')}<br>하원: ${esc(o)}`;
+  else s += `픽업: ${esc(v.pk.t)} ${esc(B.SCHOOL)} ${esc(B.pickText(v.pk))}<br>하원 차량: ${esc(o)}`;
+  return s; }
+function showDone(b){
   $('#c1').classList.add('hide'); $('#rest').classList.add('hide'); $('#dock').classList.add('hide');
-  $('#dname').textContent = body.n; $('#dsum').innerHTML = sumRows(body.days) + (body.memo ? `<tr><td>메모</td><td>${esc(body.memo)}</td></tr>` : '');
+  $('#dname').textContent = `${b.n} · ${b.kind === 'pick' ? '돌봄·늘봄 픽업' : '차량'}`;
+  const rows = (b.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => b.plans[d[0]])).map(([k, n]) => `<tr><td>${n}</td><td>${planText(b.plans[k])}</td></tr>`).join('');
+  const miss = Object.entries(b.miss).map(([d, m]) => `${B.md(d)} ${m.r === 'etc' ? esc(m.t) : B.MISS.find(x => x[0] === m.r)[1]}`).join('<br>');
+  $('#dsum').innerHTML = `<table class="sum"><tr><td>날짜</td><td>${b.dates.length}일 · ${b.dates.map(B.md).join(', ')}</td></tr>${rows}${miss ? `<tr><td>빠짐</td><td>${miss}</td></tr>` : ''}${b.memo ? `<tr><td>메모</td><td>${esc(b.memo)}</td></tr>` : ''}</table>`;
   $('#done').classList.remove('hide'); scrollTo(0, 0);
 }
-$('#edit').onclick = () => { $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide'); $('#dock').classList.remove('hide'); draw(); };
-$('#sib').onclick = () => {  // 형제: 고른 요일·시간은 그대로 두고 이름만 새로
-  me = null; $('#nm').value = ''; $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide');
-  msg1('형제·자매 이름을 적고 다음을 눌러 주세요. 방금 고른 내용이 미리 채워져 있어요.', 0);
+$('#edit').onclick = () => { $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#rest').classList.remove('hide'); draw(); };
+$('#sib').onclick = () => {
+  sibCarry = JSON.parse(JSON.stringify(st)); me = null;
+  $('#nm').value = ''; $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide');
+  msg1('형제·자매 이름을 적고 다음을 눌러 주세요. 방금 고른 내용이 미리 채워져요.', 0);
   $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); $('#nm').focus();
-  sibCarry = JSON.parse(JSON.stringify(st)); sibCarry.memo = '';
 };
-let sibCarry = null;
-const goOrig = $('#go').onclick; let carryRef = null;
-$('#go').onclick = async () => { const carry = sibCarry; carryRef = st; await goOrig(); if (carry && me && st === carryRef) { st = carry; $('#memo').value = st.memo || ''; draw(); } sibCarry = null; };
 $('#del').onclick = async () => {
-  if (!confirm(`${me.name} 차량 신청을 취소할까요?`)) return;
+  if (!confirm(`${me.name} 신청을 취소할까요?`)) return;
   busy(true);
-  try { const r = await fetch(B.url(me.id), { method: 'DELETE' }); if (!r.ok) throw 0; st = { mode: 'same', days: {}, memo: '' };
-    $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); msg1('신청을 취소했어요.', 0);
-    me = null; $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide'); $('#nm').value = ''; $('#ph').value = '';
+  try { const r = await fetch(B.url(me.id), { method: 'DELETE' }); if (!r.ok) throw 0;
+    st = empty(); me = null; $('#done').classList.add('hide'); $('#c1').classList.remove('hide'); msg1('신청을 취소했어요.', 0);
+    $('#nm').disabled = $('#ph').disabled = false; $('#go').classList.remove('hide'); $('#nm').value = ''; $('#ph').value = '';
   } catch(e){ toast('취소하지 못했어요. 다시 눌러 주세요'); }
   busy(false);
 };

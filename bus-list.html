@@ -8,7 +8,7 @@
   Maintenance and edits requested by the copyright holder (유종호) are permitted.
 -->
 <meta name="robots" content="noindex, noai, noimageai">
-<title>겨울방학 차량 신청 명단 · 정도 2관</title>
+<title>겨울방학 차량 · 픽업 명단 · 정도 2관</title>
 <style>
 @page{size:A4 portrait;margin:8mm}
 *{box-sizing:border-box}
@@ -61,8 +61,26 @@ table.t td.pl.ml{white-space:pre-line}
 @media print{
   body{background:#fff}.bar,.side{display:none!important}.main{padding:0}
   .sheet{width:100%;box-shadow:none}
-  table.t{font-size:11.5px}table.t td{padding:1px 3px}table.t td.who{font-size:11.5px}table.t td.pl{font-size:11px}table.t tr.tall td{height:18px}table.t td.sec{height:24px;font-size:13px}table.t td.ttl{height:26px;font-size:15px}table.t td.who span.new{background:none}
+  table.t{font-size:10.5px}table.t td{padding:0 3px;line-height:1.2}table.t td.who{font-size:10.5px}table.t td.pl{font-size:10px}table.t tr.tall td{height:15px}table.t td.sec{height:19px;font-size:11.5px}table.t td.ttl{height:22px;font-size:14px}table.t td.who span.new{background:none}
 }
+.dstrip{background:#16213f;display:flex;gap:4px;overflow-x:auto;padding:8px 16px;position:sticky;top:52px;z-index:4}
+.dstrip button{flex:none;border:0;background:#24345c;color:#cdd6ea;font:inherit;font-size:13px;font-weight:800;padding:6px 9px;border-radius:8px;cursor:pointer;line-height:1.25;text-align:center;min-width:58px}
+.dstrip button em{display:block;font-style:normal;font-size:11.5px;opacity:.85}
+.dstrip button.on{background:#f5c518;color:#0c1428}
+.dstrip button.td{box-shadow:inset 0 0 0 2px #f5c518}
+.dstrip .wk{flex:none;width:8px}
+.sumrow{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;border:1px solid #000;border-top:0;font-size:13.5px;font-weight:700;font-family:'Malgun Gothic','Noto Sans KR',sans-serif}
+.sumrow b{color:#0a3d91}
+h3.sh{margin:0;padding:8px 6px;font-size:15px;border:1px solid #000;border-top:2px solid #000;text-align:center;background:#fff;font-family:'Malgun Gothic','Noto Sans KR',sans-serif}
+table.t2{width:100%;border-collapse:collapse;font-size:13.5px;font-weight:700;font-family:'Malgun Gothic','Noto Sans KR',sans-serif}
+table.t2 td,table.t2 th{border:1px solid #000;padding:4px 6px;text-align:center}
+table.t2 th{background:#fff2cc}
+table.t2 td.l{text-align:left;color:#0a3d91}
+table.t2 td.l span{display:inline-block;margin-right:8px}
+table.t2 td.l span.dup{color:#c00}
+table.t2 td.l span.new{background:#ffef9e;border-radius:3px;padding:0 3px}
+table.t2.miss td.l{color:#7f1d1d}
+@media print{.dstrip,#warn{display:none!important}table.t2{font-size:10.5px}table.t2 td,table.t2 th{padding:1px 4px}h3.sh{font-size:12px;padding:4px}.sumrow{font-size:11px;padding:4px 6px}}
 </style>
 </head>
 <body>
@@ -74,13 +92,14 @@ table.t td.pl.ml{white-space:pre-line}
 </div>
 <div id="app" class="hide">
   <div class="bar">
-    <h1>겨울방학 차량 신청</h1>
-    <div class="tabs" id="tabs"></div>
+    <h1>겨울방학 차량 · 픽업</h1>
+    <button class="b" id="prev">이전 날</button><button class="b" id="next">다음 날</button>
     <span class="sp"></span>
     <span class="st" id="st"></span>
     <button class="b" id="copy">부모님 신청 주소 복사</button>
-    <button class="b" id="print">이 요일 인쇄</button>
+    <button class="b" id="print">이 날 인쇄</button>
   </div>
+  <div class="dstrip" id="tabs"></div>
   <div id="warn"></div>
   <div class="main">
     <div class="sheet" id="sheet"></div>
@@ -98,12 +117,14 @@ const B = window.BUSREQ, $ = s => document.querySelector(s);
 const P = Object.fromEntries(B.PARTS.map(p => [p.id, p]));
 const LS = 'jd2-busreq-pw';
 const APPLY = location.href.replace(/bus-list\.html.*$/, 'bus-apply.html');
+const BK = 'jd2-busreq-backup-' + B.SEASON;
 let priv = null, all = [], day = null, sig = '', bad = [];
-const BK = 'jd2-busreq-backup-' + B.SEASON;   // PC가 기억하는 마지막 신청 원본(잠긴 그대로) { id: { e: 원본, n, t } }
-const bk = { get: () => { try { return JSON.parse(localStorage.getItem(BK) || '{}'); } catch(e){ return {}; } }, set: o => { try { localStorage.setItem(BK, JSON.stringify(o)); } catch(e){} } };
-const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ls = { get: k => { try { return localStorage.getItem(k); } catch(e){ return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch(e){} } };
+const bk = { get: () => { try { return JSON.parse(ls.get(BK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(BK, JSON.stringify(o)) };
+const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const OPEN = (() => { const o = []; for (let d = B.parse(B.FROM); B.ymd(d) <= B.TO; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (B.open(k)) o.push(k); } return o; })();
+const TODAY = B.ymd(new Date());
 
 async function unlock(pw, quiet){
   try { priv = await B.adminKey(pw); ls.set(LS, pw); $('#lock').classList.add('hide'); $('#app').classList.remove('hide'); start(); }
@@ -114,7 +135,7 @@ $('#pw').onkeydown = e => { if (e.key === 'Enter') unlock($('#pw').value); };
 const saved = ls.get(LS); if (saved) unlock(saved, true);
 
 function start(){
-  const wd = new Date().getDay(); day = B.DAYS[wd >= 1 && wd <= 5 ? wd - 1 : 0][0];
+  day = OPEN.find(d => d >= TODAY) || OPEN[0];
   load(); setInterval(load, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 }
@@ -125,7 +146,7 @@ async function load(){
     const s = JSON.stringify(o); if (s === sig){ stamp(); return; } sig = s;
     const out = [], back = bk.get(), nb = {}; bad = [];
     for (const [id, e] of Object.entries(o)){
-      try { const v = await B.openAdmin(e, priv); v.id = id; v.t = e.t || v.at;
+      try { const v = await B.openAdmin(e, priv); if (v.v !== 2) throw 0; v.id = id; v.t = e.t || v.at;
         const old = back[id] && !back[id].lost ? back[id] : (back[id] ? { ...back[id], t: -1 } : null);
         if (!old){ v.chg = 'new'; v.chgAt = Date.now(); }
         else if (old.t !== v.t){ v.chg = 'chg'; v.chgAt = Date.now(); }
@@ -133,7 +154,6 @@ async function load(){
         out.push(v); nb[id] = { e, n: v.n, t: v.t, chg: v.chg, chgAt: v.chgAt }; }
       catch(err){ bad.push(id); }
     }
-    // PC가 기억하던 신청이 서버에서 없어졌거나 열 수 없게 바뀜 → 지우지 않고 경고로 남김
     const lost = Object.entries(back).filter(([id]) => !nb[id] || bad.includes(id)).map(([id, x]) => ({ id, ...x }));
     lost.forEach(x => nb[x.id] = { ...back[x.id], lost: 1 });
     bk.set(nb);
@@ -141,6 +161,7 @@ async function load(){
     all = out; drawWarn(lost); draw(); stamp();
   } catch(e){ $('#st').textContent = '불러오기 실패 — 인터넷 확인 (15초 뒤 다시 시도)'; }
 }
+function stamp(){ const d = new Date(); $('#st').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} 기준 · 15초마다 새로고침`; }
 function drawWarn(lost){
   const extra = bad.filter(id => !lost.some(x => x.id === id)).length;
   $('#warn').innerHTML = (lost.length ? `<div class="warn"><b>사라진 신청 ${lost.length}건 — 원장님이 지운 게 아니에요. 확인하세요</b>${lost.map(x => `<div>${esc(x.n)} (마지막 저장 ${fmt(x.t)}) <button data-r="${x.id}">다시 넣기</button><button class="g" data-f="${x.id}">버려도 됨</button></div>`).join('')}</div>` : '')
@@ -154,45 +175,77 @@ $('#warn').onclick = async e => {
   if (!x || !x.ok) return alert('다시 넣지 못했어요. 인터넷 확인 후 다시 눌러 주세요');
   delete back[r].lost; bk.set(back); sig = ''; load();
 };
-function stamp(){ const d = new Date(); $('#st').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} 기준 · 15초마다 자동 새로고침`; }
 
 const isNew = v => v.chg && Date.now() - (v.chgAt || v.t || 0) < 24 * 3600e3;
-function labels(){ // 같은 이름이 2건 이상이면 번호 뒤 4자리를 붙여 구분
-  const c = {}; all.forEach(v => c[v.n] = (c[v.n] || 0) + 1);
-  return v => c[v.n] > 1 ? `${v.n}(${v.ph})` : v.n;
-}
+function labels(){ const c = {}; all.forEach(v => c[v.n] = (c[v.n] || 0) + 1); return v => c[v.n] > 1 ? `${v.n}(${v.ph})` : v.n; }
+/* 그 날짜에 오는 아이와 계획 */
+const comes = d => all.filter(v => (v.dates || []).includes(d)).map(v => ({ v, p: B.planOf(v, d) })).filter(x => x.p && P[x.p.p]);
+const misses = d => all.filter(v => v.miss && v.miss[d]).map(v => ({ v, m: v.miss[d] }));
+const why = m => m.r === 'etc' ? `기타: ${m.t}` : B.MISS.find(x => x[0] === m.r)[1].replace(' 다녀요', '');
+
 function draw(){
   const lab = labels();
-  $('#tabs').innerHTML = B.DAYS.map(([k, n]) => `<button data-d="${k}" class="${k === day ? 'on' : ''}">${n}<em>${all.filter(v => v.days && v.days[k]).length}명</em></button>`).join('');
-  // 칸별 탑승자 모으기: key = 부|줄|i or o
-  const cell = {};
-  all.forEach(v => { const d = v.days && v.days[day]; if (!d || !P[d.p]) return;
-    ['i', 'o'].forEach(s => { if (d[s] >= 0) (cell[`${d.p}|${d[s]}|${s}`] ||= []).push(v); }); });
-  const who = k => (cell[k] || []).map(v => `<span class="${isNew(v) ? 'new' : ''}${lab(v) !== v.n ? ' dup' : ''}">${esc(lab(v))}</span>`).join('');
-  const dn = B.DAYS.find(d => d[0] === day)[1];
+  // 날짜 줄
+  let strip = '', lastWk = null;
+  OPEN.forEach(d => { const wk = Math.floor((B.parse(d) - B.parse('2026-12-21')) / 6048e5); if (lastWk !== null && wk !== lastWk) strip += '<span class="wk"></span>'; lastWk = wk;
+    const n = comes(d).length, m = misses(d).length;
+    strip += `<button data-d="${d}" class="${d === day ? 'on' : ''} ${d === TODAY ? 'td' : ''}">${B.md(d)}<em>${n}명${m ? ` · 빠짐 ${m}` : ''}</em></button>`; });
+  $('#tabs').innerHTML = strip;
+  const cur = $('#tabs .on'); if (cur && !draw.scrolled){ cur.scrollIntoView({ inline: 'center', block: 'nearest' }); draw.scrolled = 1; }
+
+  const list = comes(day), cell = {};
+  const span = v => `<span class="${isNew(v) ? 'new' : ''}${lab(v) !== v.n ? ' dup' : ''}">${esc(lab(v))}</span>`;
+  list.forEach(({ v, p }) => {
+    if (p.k === 'bus' && p.i >= 0) (cell[`${p.p}|${p.i}|i`] ||= []).push(v);
+    if (p.o >= 0) (cell[`${p.p}|${p.o}|o`] ||= []).push(v);
+  });
+  const who = k => (cell[k] || []).map(span).join('');
+  // 합계
+  const cnt = { bi: 0, bo: 0, pk: 0, self: 0 }, byPart = {};
+  list.forEach(({ p }) => { byPart[p.p] = (byPart[p.p] || 0) + 1; if (p.k === 'bus' && p.i >= 0) cnt.bi++; if (p.o >= 0) cnt.bo++; if (p.k === 'pick') cnt.pk++; if (p.k === 'bus' && p.i < 0) cnt.self++; });
+  const ms = misses(day);
   let h = `<table class="t"><colgroup><col style="width:8.8%"><col style="width:14.1%"><col style="width:20.8%"><col style="width:9.7%"><col style="width:16.1%"><col style="width:30.5%"></colgroup>
-    <tr><td class="ttl" colspan="6">${esc(B.TITLE)} (${dn}요일) <span style="font-size:12px;color:#555">${fmt(Date.now())} 기준 · ${all.filter(v => v.days && v.days[day]).length}명</span></td></tr>`;
+    <tr><td class="ttl" colspan="6">${esc(B.TITLE)} · ${B.md(day)} <span style="font-size:12px;color:#555">${fmt(Date.now())} 기준</span></td></tr></table>
+    <div class="sumrow"><span>오는 아이 <b>${list.length}</b>명</span>${B.PARTS.map(x => byPart[x.id] ? `<span>${x.name} <b>${byPart[x.id]}</b></span>` : '').join('')}<span>등원 차량 <b>${cnt.bi}</b></span><span>돌봄·늘봄 픽업 <b>${cnt.pk}</b></span><span>직접 등원 <b>${cnt.self}</b></span><span>하원 차량 <b>${cnt.bo}</b></span><span>빠짐 <b>${ms.length}</b></span></div>
+    <table class="t"><colgroup><col style="width:8.8%"><col style="width:14.1%"><col style="width:20.8%"><col style="width:9.7%"><col style="width:16.1%"><col style="width:30.5%"></colgroup>`;
   B.PARTS.forEach(p => {
     h += `<tr><td class="sec" colspan="6">${esc(p.title)}</td></tr><tr class="hd">${p.head.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`;
     p.rows.forEach((r, n) => { h += `<tr class="tall"><td>${esc(r[0])}</td><td class="pl${r[1].includes('\n') ? ' ml' : ''}">${esc(r[1])}</td><td class="who">${who(`${p.id}|${n}|i`)}</td><td>${esc(r[2])}</td><td class="pl">${esc(r[3])}</td><td class="who">${who(`${p.id}|${n}|o`)}</td></tr>`; });
   });
-  $('#sheet').innerHTML = h + '</table>';
+  h += '</table>';
+  // 픽업 표
+  const picks = list.filter(x => x.p.k === 'pick').sort((a, b) => (B.PARTS.findIndex(x => x.id === a.p.p) - B.PARTS.findIndex(x => x.id === b.p.p)) || a.p.pk.t.localeCompare(b.p.pk.t) || B.pickText(a.p.pk).localeCompare(B.pickText(b.p.pk)));
+  h += `<h3 class="sh">${esc(B.SCHOOL)} 돌봄·늘봄 픽업 (${picks.length}명)</h3><table class="t2"><tr><th style="width:12%">픽업</th><th style="width:30%">반 · 방과후</th><th>이름</th><th style="width:12%">수업</th><th style="width:20%">하원 차량</th></tr>`;
+  const groups = {}; picks.forEach(x => { const k = `${x.p.pk.t}|${B.pickText(x.p.pk)}|${x.p.p}`; (groups[k] ||= []).push(x); });
+  h += Object.entries(groups).map(([k, xs]) => { const [t, c, pp] = k.split('|');
+    return `<tr><td>${esc(t)}</td><td>${esc(c)}</td><td class="l">${xs.map(x => span(x.v)).join('')}</td><td>${P[pp].name}</td><td>${xs.map(x => x.p.o >= 0 ? esc(P[pp].rows[x.p.o][2] + ' ' + P[pp].rows[x.p.o][3]) : '안 탐').join('<br>')}</td></tr>`; }).join('') || '<tr><td colspan="5">없음</td></tr>';
+  h += '</table>';
+  // 직접 등원
+  const self = list.filter(x => x.p.k === 'bus' && x.p.i < 0);
+  if (self.length) h += `<h3 class="sh">직접 등원 (${self.length}명)</h3><table class="t2"><tr><th style="width:12%">수업</th><th>이름</th></tr>${B.PARTS.map(pp => { const xs = self.filter(x => x.p.p === pp.id); return xs.length ? `<tr><td>${pp.name}</td><td class="l">${xs.map(x => span(x.v)).join('')}</td></tr>` : ''; }).join('')}</table>`;
+  // 빠지는 아이
+  h += `<h3 class="sh">이날 안 오는 아이 (${ms.length}명)</h3><table class="t2 miss"><tr><th style="width:30%">이름</th><th>이유</th></tr>${ms.map(x => `<tr><td class="l">${span(x.v)}</td><td>${esc(why(x.m))}</td></tr>`).join('') || '<tr><td colspan="2">없음</td></tr>'}</table>`;
+  $('#sheet').innerHTML = h;
   drawList(lab);
 }
 function drawList(lab){
   const q = $('#q').value.replace(/\s+/g, '');
-  const dn = Object.fromEntries(B.DAYS);
   const items = all.filter(v => !q || v.n.includes(q)).slice().reverse();
   $('#cnt').textContent = `${all.length}명`;
   $('#list').innerHTML = items.map(v => {
-    const ds = B.DAYS.filter(d => v.days && v.days[d[0]]).map(([k, n]) => { const d = v.days[k], p = P[d.p]; if (!p) return '';
-      const s = (x, ti) => x < 0 ? '안 탐' : `${p.rows[x][ti]} ${p.rows[x][ti + 1].replace(/\n/g, ' ')}`;
-      return `<div class="d"><b>${n}</b> ${p.name} · 등원 ${esc(s(d.i, 0))} · 하원 ${esc(s(d.o, 2))}</div>`; }).join('');
-    const t = new Date(v.t || v.at);
-    return `<div class="it"><button data-x="${v.id}">지우기</button><div class="n">${esc(v.n)}<small>번호 ${esc(v.ph)} · ${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}</small>${isNew(v) ? (v.chg === 'chg' ? '<span class="tg chg">고침</span>' : '<span class="tg">새로</span>') : ''}${lab(v) !== v.n ? '<span class="tg dup">같은 이름</span>' : ''}</div>${ds}${v.memo ? `<div class="m">메모: ${esc(v.memo)}</div>` : ''}</div>`;
+    const plans = (v.mode === 'same' ? [['all', '매번']] : B.DAYS.filter(d => v.plans && v.plans[d[0]])).map(([k, n]) => { const p = v.plans[k], pp = P[p.p];
+      const o = p.o >= 0 ? `${pp.rows[p.o][2]} ${pp.rows[p.o][3]}` : '안 탐';
+      const i = p.k === 'pick' ? `픽업 ${p.pk.t} ${B.pickText(p.pk)}` : `등원 ${p.i >= 0 ? pp.rows[p.i][0] + ' ' + pp.rows[p.i][1] : '직접'}`;
+      return `<div class="d"><b>${n}</b> ${pp.name} · ${esc(i.replace(/\n/g, ' '))} · 하원 ${esc(o)}</div>`; }).join('');
+    const ms = Object.entries(v.miss || {});
+    return `<div class="it"><button data-x="${v.id}">지우기</button><div class="n">${esc(v.n)}<small>${v.kind === 'pick' ? '픽업' : '차량'} · 번호 ${esc(v.ph)} · ${fmt(v.t || v.at)}</small>${isNew(v) ? (v.chg === 'chg' ? '<span class="tg chg">고침</span>' : '<span class="tg">새로</span>') : ''}${lab(v) !== v.n ? '<span class="tg dup">같은 이름</span>' : ''}</div>
+      <div class="d">날짜 ${(v.dates || []).length}일: ${(v.dates || []).map(B.md).join(', ')}</div>${plans}
+      ${ms.length ? `<div class="m">빠짐: ${ms.map(([d, m]) => `${B.md(d)} ${esc(why(m))}`).join(', ')}</div>` : ''}${v.memo ? `<div class="m">메모: ${esc(v.memo)}</div>` : ''}</div>`;
   }).join('') || '<div class="it" style="color:#6b7280">아직 신청이 없어요</div>';
 }
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b){ day = b.dataset.d; draw(); } };
+const step = n => { const i = OPEN.indexOf(day) + n; if (OPEN[i]){ day = OPEN[i]; draw.scrolled = 0; draw(); } };
+$('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
 $('#q').oninput = () => drawList(labels());
 $('#list').onclick = async e => { const id = e.target.dataset.x; if (!id) return; const v = all.find(x => x.id === id);
   if (!confirm(`${v.n} 신청을 지울까요? 부모님 화면에서도 없어져요.`)) return;
