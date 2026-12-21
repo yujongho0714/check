@@ -169,7 +169,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 </div>
 <div class="dock hide" id="dock"><button class="btn gold" id="send">신청 보내기</button></div>
 
-<script src="busreq-core.js?v=20261221e"></script>
+<script src="busreq-core.js?v=20261221f"></script>
 <script>
 (() => {
 const B = window.BUSREQ, $ = s => document.querySelector(s);
@@ -186,7 +186,7 @@ const busy = on => { let b = $('.busy'); if (on && !b){ b = document.createEleme
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const place = s => s.replace(/\n/g, ' ');
 const today = B.ymd(new Date());
-const pickable = d => B.open(d) && d >= today;
+const pickable = d => B.open(d) && !B.locked(d);
 $('#kinds').innerHTML = $('#kinds').innerHTML.replace('${SCHOOL}', B.SCHOOL);
 const telA = () => B.PHONE ? `<a href="tel:${B.PHONE.replace(/-/g, '')}" style="color:#0c1428;font-weight:900">${B.PHONE}</a>` : '';
 if (B.NOINBUS) $('#noin0').innerHTML = esc(B.NOINBUS.text) + ' ' + telA(); else $('#noin0').remove();
@@ -205,7 +205,7 @@ $('#go').onclick = async () => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const e = await r.json();
     const v = e && e.p ? await B.openMine(e, me.key) : null;
-    me.loadedAt = v ? v.at : null; me.saved = !!(v && !v.cancel);
+    me.loadedAt = v ? v.at : null; me.saved = !!(v && !v.cancel); me.prev = v && !v.cancel ? v : null;
     if (v && !v.cancel){
       st = fromSaved(v);
       msg1('지난번에 보낸 신청을 불러왔어요. 고친 뒤 다시 보내면 바뀌어요.', 0);
@@ -247,7 +247,7 @@ function drawCal(){
   }).join('');
   $('#calcnt').textContent = st.dates.length ? `${st.dates.length}일 골랐어요 (${B.md(st.dates[0])} ~ ${B.md(st.dates[st.dates.length - 1])})` : '아직 날짜를 고르지 않았어요';
 }
-function setDates(list){ const prev = new Set(st.dates); st.dates = [...new Set(list)].filter(d => pickable(d) || (d < today && prev.has(d))).sort(); const g = new Set(B.gaps(st.dates)); Object.keys(st.miss).forEach(k => { if (!g.has(k)) delete st.miss[k]; }); ensurePlans(); draw(); }
+function setDates(list){ const prev = new Set(st.dates); st.dates = [...new Set(list)].filter(d => pickable(d) || (B.locked(d) && prev.has(d))).sort(); const g = new Set(B.gaps(st.dates)); Object.keys(st.miss).forEach(k => { if (!g.has(k)) delete st.miss[k]; }); ensurePlans(); draw(); }
 $('#quick').onclick = e => { const w = e.target.dataset.w; if (!w) return; const sel = new Set(st.dates);
   const ds = w === 'all' ? allOpen : allOpen.filter(d => B.wd(d) === w); const on = ds.every(d => sel.has(d));
   ds.forEach(d => on ? sel.delete(d) : sel.add(d)); setDates([...sel]); };
@@ -367,7 +367,22 @@ function clean(){
     plans[k] = (v.k || st.kind) === 'bus' ? { p: v.p, k: 'bus', i: v.i, o: v.o, il: v.i >= 0 ? il(v.i) : '', ol: v.o >= 0 ? ol(v.o) : '' }
       : { p: v.p, k: 'pick', pk: { c: v.pk.c, a: v.pk.a, t: v.pk.t }, ride: v.ride, o: v.ride ? v.o : -1, ol: v.ride && v.o >= 0 ? ol(v.o) : '' }; });
   const miss = {}; B.gaps(st.dates).forEach(d => miss[d] = { r: st.miss[d].r, t: st.miss[d].r === 'etc' ? String(st.miss[d].t).trim().slice(0, 40) : '' });
-  return { v: 2, n: me.name, ph: me.ph, kind: st.kind, mode: st.mode, dates: st.dates.slice(), miss, plans, memo: $('#memo').value.trim().slice(0, 200), at: Date.now() };
+  const out = { v: 2, n: me.name, ph: me.ph, kind: st.kind, mode: st.mode, dates: st.dates.slice(), miss, plans, memo: $('#memo').value.trim().slice(0, 200), at: Date.now() };
+  // 정오가 지난 오늘(과 지난 날)은 예전 신청 그대로 둠
+  const pv = me.prev, fix = {}; let held = 0;
+  if (pv){
+    const pd = new Set(pv.dates || []), nd = new Set(out.dates);
+    [...new Set([...pd, ...nd])].filter(d => B.locked(d)).forEach(d => {
+      if (pd.has(d) && !nd.has(d)){ nd.add(d); held++; }
+      if (!pd.has(d) && nd.has(d)){ nd.delete(d); held++; }
+      if (pd.has(d)){ const op = B.planOf(pv, d), np = B.planOf(out, d); if (op && JSON.stringify(op) !== JSON.stringify(np)){ fix[d] = op; held++; } else if (pv.fix && pv.fix[d]) fix[d] = pv.fix[d]; }
+      if (pv.miss && pv.miss[d]) out.miss[d] = pv.miss[d]; else if (out.miss[d] && !(pv.miss || {})[d]) delete out.miss[d];
+    });
+    out.dates = [...nd].sort();
+  } else out.dates = out.dates.filter(d => !B.locked(d));
+  if (Object.keys(fix).length) out.fix = fix;
+  clean.held = held;
+  return out;
 }
 $('#send').onclick = async () => {
   const bad = check(); if (bad) return toast(bad);
@@ -379,7 +394,8 @@ $('#send').onclick = async () => {
     const chk = await (await fetch(B.url(me.id), { cache: 'no-store' })).json();
     const got = chk && chk.p ? await B.openMine(chk, me.key) : null;
     if (!got || got.at !== body.at || JSON.stringify(got.dates) !== JSON.stringify(body.dates) || JSON.stringify(got.plans) !== JSON.stringify(body.plans)) throw new Error('verify');
-    st.memo = body.memo; me.loadedAt = body.at; me.saved = true; showDone(body);
+    st.memo = body.memo; me.loadedAt = body.at; me.saved = true; me.prev = body; showDone(body);
+    if (clean.held) toast(`정오(12시)가 지난 날짜는 바꾸지 않고 그대로 두었어요. 오늘 바뀌는 건 도장으로 전화해 주세요 (${B.PHONE})`);
   } catch(err){ toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요'); }
   busy(false);
 };
@@ -388,7 +404,7 @@ async function fresh(force){
   const g = await B.getE(me.id);
   const curV = g.val && g.val.p ? await B.openMine(g.val, me.key) : null;
   if (!force && (curV ? curV.at : null) === me.loadedAt) return g;
-  me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel);
+  me.loadedAt = curV ? curV.at : null; me.saved = !!(curV && !curV.cancel); me.prev = curV && !curV.cancel ? curV : null;
   if (curV && !curV.cancel){ st = fromSaved(curV); $('#memo').value = st.memo; toast('그사이 다른 보호자분이 먼저 고쳤어요. 새 내용을 불러왔으니 확인하고 다시 보내 주세요'); }
   else if (curV && curV.cancel){ st = empty(); $('#memo').value = ''; toast('그사이 다른 보호자분이 이 신청을 취소했어요. 새로 신청하려면 처음부터 다시 골라 주세요'); }
   else { st = empty(); $('#memo').value = ''; toast('저장된 신청이 없어요. 처음부터 다시 골라 주세요'); }

@@ -104,7 +104,10 @@ window.BUSREQ = {
     for (let d = B.parse(ds[0]); B.ymd(d) <= ds[ds.length - 1]; d.setDate(d.getDate() + 1)){ const k = B.ymd(d); if (B.open(k) && !set.has(k)) out.push(k); }
     return out; };
   /* 그 날짜에 쓰는 계획 (요일마다 같게면 all, 다르게면 그 요일 것) */
-  B.planOf = (v, s) => v.mode === 'each' ? (v.plans || {})[B.wd(s)] : (v.plans || {}).all;
+  B.planOf = (v, s) => (v.fix && v.fix[s]) || (v.mode === 'each' ? (v.plans || {})[B.wd(s)] : (v.plans || {}).all);
+  /* 변경 마감: 그날 정오(12시)가 지나면 그날 일정은 부모님 화면에서 못 바꿈 */
+  B.DEADLINE_H = 12;
+  B.locked = (s, now) => { now = now || new Date(); const t = B.ymd(now); return s < t || (s === t && now.getHours() >= B.DEADLINE_H); };
   B.pickText = pk => pk ? [pk.c, pk.a ? '방과후 ' + pk.a : ''].filter(Boolean).join(' · ') : '';
   /* 조건부 저장: 읽은 뒤 그사이 누가 바꿨으면 저장 안 됨(412) */
   B.getE = async id => { const r = await fetch(B.url(id), { headers: { 'X-Firebase-ETag': 'true' }, cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return { etag: r.headers.get('ETag'), val: await r.json() }; };
