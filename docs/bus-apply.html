@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="bus-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="정도 차량">
-<title>겨울방학 차량 · 픽업 신청 · 정도 2관</title>
+<title>정도 2관 학부모 홈</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -108,7 +108,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 .chk{display:flex;gap:9px;align-items:flex-start;margin-top:12px;font-size:14.5px;line-height:1.5;cursor:pointer}.chk input{width:20px;height:20px;margin-top:2px;flex:none}
 .ctab td{font-size:13.5px}.ctab td:first-child{width:64px}
 .sel{width:100%;font:inherit;font-size:16px;padding:12px;border:1.5px solid var(--line);border-radius:12px;background:#fafbfd}
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#eef1f6;border-radius:14px;padding:4px;margin-bottom:14px}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(var(--tn,5),1fr);gap:4px;background:#eef1f6;border-radius:14px;padding:4px;margin-bottom:14px}
 .tabs button{border:0;background:none;padding:12px 2px;border-radius:11px;font:inherit;font-size:14px;white-space:nowrap;letter-spacing:-.3px;font-weight:900;color:var(--sub);cursor:pointer}
 .tabs button.on{background:var(--navy);color:var(--gold)}
 .thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.thumbs div{position:relative}.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
@@ -124,8 +124,8 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
 <body>
 <header>
   <small>용인대 정도 태권도 2관</small>
-  <h1>차량 · 픽업 · 결석 신청</h1>
-  <p>겨울방학 차량과 돌봄·늘봄 픽업, 결석을 여기서 신청해요. 학부모 영상함과 같은 이름·번호로 들어오시면 돼요.</p>
+  <h1>학부모 홈</h1>
+  <p>차량·픽업, 특강, 결석 등록, 영상함을 한곳에서 봐요. 학부모 영상함과 같은 이름·번호로 들어오시면 돼요.</p>
 </header>
 <div class="wrap">
   <section class="card" id="c1">
@@ -168,7 +168,7 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     <button class="btn gold" id="pnOk" style="margin-top:12px">저장</button>
   </section>
 
-  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sp">특강</button><button data-t="abs">결석 등록</button><button data-t="me">내 정보</button></nav>
+  <nav class="tabs hide" id="tabsBar"><button data-t="bus" class="on">차량·픽업</button><button data-t="sp">특강</button><button data-t="abs">결석</button><button data-t="vid">영상함</button><button data-t="me">내 정보</button></nav>
 
   <div id="rest" class="hide">
     <section class="card">
@@ -256,6 +256,12 @@ textarea{font-size:15px;min-height:64px;resize:vertical}
     </section>
   </div>
 
+  <div id="vidTab" class="hide">
+    <iframe id="vidFrame" title="학부모 영상함" style="width:100%;height:calc(100vh - 150px);min-height:560px;border:0;border-radius:18px;background:#fff"></iframe>
+    <p class="note" style="text-align:center">영상이 안 보이면 <a id="vidOpen" href="/movie/vault/index.html" target="_blank" style="color:var(--navy2);font-weight:800">영상함 새 창으로 열기</a></p>
+  </div>
+  <div id="semTab" class="hide"><section class="card"><div class="step"><b>!</b>방학 차량 신청이 끝났어요</div>
+    <p class="note" style="margin:0">학기 중 차량·픽업은 도장으로 문의해 주세요. 결석 등록과 영상함은 그대로 쓰실 수 있어요.</p></section></div>
   <div id="meTab" class="hide">
     <section class="card">
       <div class="step"><b>≡</b>내 정보</div>
@@ -405,11 +411,24 @@ async function openMain(){
   await loadBus();
   setTab('bus');
 }
+const seasonOver = () => B.ymd(new Date()) > B.TO;          // 방학 차량 기간(12/21~2/26)이 끝남 → 학기 중 모드
+const spOver = () => B.ymd(new Date()) > B.SP.to;            // 특강 기간 끝 → 특강 탭 숨김 (원장 PC엔 기록 남음)
+function tabsFit(){ const sp = document.querySelector('#tabsBar [data-t=sp]'); sp.classList.toggle('hide', spOver()); document.querySelector('#tabsBar [data-t=bus]').textContent = seasonOver() ? '학기 중' : '차량·픽업';
+  $('#tabsBar').style.setProperty('--tn', [...document.querySelectorAll('#tabsBar button')].filter(b => !b.classList.contains('hide')).length); }
+function vidOpen(){ const f = $('#vidFrame');
+  if (f.dataset.kid === me.kid) return; f.dataset.kid = me.kid; f.src = '/movie/vault/index.html';
+  f.onload = () => { try { const d = f.contentDocument, n = d.getElementById('kname'), p = d.getElementById('kdig'), g = d.getElementById('go');
+    const login = () => { n.value = me.name; p.value = me.d4; g.click(); };
+    const main = d.getElementById('main'), who = d.getElementById('who'), out = d.getElementById('out');
+    if (main && getComputedStyle(main).display !== 'none'){ if (who && who.textContent.trim() !== me.name && out){ out.click(); setTimeout(login, 900); } }   // 다른 아이가 열려 있으면 바꿔 들어감
+    else if (n && p && g) setTimeout(login, 400); } catch(e){} }; }
 function setTab(t){
+  if (t === 'sp' && spOver()) t = 'abs';
   document.querySelectorAll('#tabsBar button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  show('#rest', t === 'bus'); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp');
-  $('#dock').classList.toggle('hide', !(t === 'bus' && st.kind));
-  if (t === 'bus') draw(); if (t === 'abs') absOpen(); if (t === 'me') meDraw(); if (t === 'sp') spOpen();
+  tabsFit(); const so = seasonOver();
+  show('#rest', t === 'bus' && !so); show('#semTab', t === 'bus' && so); show('#done', false); show('#absTab', t === 'abs'); show('#meTab', t === 'me'); show('#spTab', t === 'sp'); show('#vidTab', t === 'vid');
+  $('#dock').classList.toggle('hide', !(t === 'bus' && st.kind && !so));
+  if (t === 'bus' && !so) draw(); if (t === 'abs') absOpen(); if (t === 'me') meDraw(); if (t === 'sp') spOpen(); if (t === 'vid') vidOpen();
   scrollTo(0, 0);
 }
 $('#tabsBar').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
@@ -669,10 +688,10 @@ let me0d4 = '';
 async function logout(keepD4){
   me0d4 = keepD4 && me ? me.d4 : '';
   try { await FB.A.signOut(FB.auth); } catch(e){}
-  me = null; st = empty(); sess++; SPX.sel = new Set(); SPX.mine = []; SPX.at = null; show('#spTab', false);
+  me = null; st = empty(); sess++; const vf = $('#vidFrame'); if (vf){ vf.src = 'about:blank'; delete vf.dataset.kid; } SPX.sel = new Set(); SPX.mine = []; SPX.at = null; show('#spTab', false);
   AB.dates.clear(); AB.type = ''; AB.files.forEach(f => URL.revokeObjectURL(f.url)); AB.files = []; $('#anote').value = ''; $('#alist').innerHTML = ''; $('#pn').value = ''; if ($('#prel')) $('#prel').selectedIndex = 0;
   document.querySelectorAll('#atype .rb').forEach(x => x.classList.remove('on')); drawThumbs(); absCal();
-  ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock'].forEach(id => show(id, false));
+  ['#gate', '#nameCard', '#tabsBar', '#rest', '#done', '#absTab', '#meTab', '#dock', '#vidTab', '#semTab'].forEach(id => show(id, false));
   show('#c1', true); $('#nm').value = ''; $('#ph').value = ''; scrollTo(0, 0);
 }
 $('#del2').onclick = () => $('#del').onclick();

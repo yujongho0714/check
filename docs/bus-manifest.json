@@ -1,6 +1,6 @@
 {
-  "name": "정도 2관 차량·픽업·결석",
-  "short_name": "정도 차량",
+  "name": "정도 2관 학부모 홈",
+  "short_name": "정도 학부모",
   "start_url": "bus-apply.html?app=1",
   "scope": "bus-apply.html",
   "display": "standalone",
