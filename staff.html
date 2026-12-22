@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1a33">
+<title>출근 · 퇴근 · 정도 2관</title>
+<link rel="icon" href="bus-icon-192.png">
+<link rel="apple-touch-icon" href="bus-icon-180.png">
+<style>
+:root{--navy:#0e1a33;--navy2:#1e3a8a;--gold:#e3c27a;--ink:#141a26;--sub:#5a6170;--line:#d5dae3;--bg:#f3f5f9;--in:#2563eb;--out:#ea580c;--bad:#c81e1e}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink);word-break:keep-all}
+header{background:var(--navy);color:#fff;padding:18px 18px 16px}
+header small{color:var(--gold);font-weight:700;font-size:13px;letter-spacing:.04em}
+header h1{margin:4px 0 0;font-size:24px;font-weight:900}
+.wrap{max-width:520px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:13px;font-weight:700;color:var(--sub);margin:10px 0 4px}
+input,select{width:100%;font:inherit;font-size:17px;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
+.btn{display:block;width:100%;font:inherit;font-size:17px;font-weight:800;padding:14px;border:0;border-radius:12px;background:var(--navy);color:#fff;cursor:pointer;transition:transform .08s}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--line)}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.big button{font:inherit;font-size:26px;font-weight:900;color:#fff;border:0;border-radius:16px;height:110px;cursor:pointer;transition:transform .08s}
+.big button:active{transform:scale(.96)}
+.big .in{background:var(--in)}.big .out{background:var(--out)}
+.big button:disabled{opacity:.45}
+.now{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.now div{background:var(--bg);border-radius:10px;padding:10px 12px}
+.now span{display:block;font-size:12px;font-weight:700;color:var(--sub)}
+.now b{font-size:20px}
+.who{display:flex;align-items:center;gap:10px}
+.who b{font-size:22px}
+.who em{font-style:normal;color:var(--sub);font-size:14px}
+.sum{display:flex;gap:18px;flex-wrap:wrap}
+.sum div span{display:block;font-size:12px;color:var(--sub);font-weight:700}
+.sum div b{font-size:20px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+th,td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line)}
+th{color:var(--sub);font-size:12px}
+.muted{color:var(--sub);font-size:13px}
+.err{color:var(--bad);font-size:14px;min-height:20px}
+.hide{display:none!important}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:12px;font-weight:700;z-index:9}
+</style>
+</head>
+<body>
+<header><small>용인대 정도 태권도 2관</small><h1>출근 · 퇴근</h1></header>
+<div class="wrap">
+  <section id="lock" class="card">
+    <p class="muted" style="margin:0">도장 계정으로 한 번 로그인하면 이 폰에서는 다음부터 바로 열려요.</p>
+    <label for="em">도장 계정 이메일</label><input id="em" type="email" autocomplete="username">
+    <label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="current-password">
+    <p class="err" id="lm"></p>
+    <button class="btn" id="open">로그인</button>
+  </section>
+
+  <section id="app" class="hide">
+    <div class="card">
+      <div class="who"><b id="nm">—</b><em id="role"></em><span style="flex:1"></span><button class="btn ghost" id="chg" style="width:auto;padding:8px 12px;font-size:14px">사람 바꾸기</button></div>
+      <select id="pick" class="hide" style="margin-top:10px"></select>
+      <div class="now"><div><span>오늘 출근</span><b id="tIn">—</b></div><div><span>오늘 퇴근</span><b id="tOut">—</b></div></div>
+      <div class="big"><button class="in" id="bIn">출근</button><button class="out" id="bOut">퇴근</button></div>
+      <p class="muted" id="hint" style="margin:10px 0 0">출근은 처음 누른 시간, 퇴근은 마지막에 누른 시간이 남아요.</p>
+    </div>
+    <div class="card">
+      <b id="mTitle">이번 달</b>
+      <div class="sum" style="margin-top:8px"><div><span>출근한 날</span><b id="sDays">0일</b></div><div><span>총 근무</span><b id="sTot">0시간</b></div><div><span>결근</span><b id="sAbs">0일</b></div></div>
+      <table><thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th>근무</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+    <button class="btn ghost" id="logout">로그아웃</button>
+  </section>
+</div>
+<script type="module">
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2, '0');
+const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const timeText = ms => { const d = new Date(ms); let h = d.getHours(); const ap = h < 12 ? '오전' : '오후'; h = h % 12 || 12; return `${ap} ${h}:${pad(d.getMinutes())}`; };
+const hm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}시간 ${pad(m % 60)}분`; };
+const toast = m => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); };
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const isStaff = s => s.staff === true || /^(관장|부관장|사범|코치)$/.test(String(s.grade || '').trim()) || String(s.name || '').trim() === '유종호';
+
+const FB = {};
+async function fbInit(){
+  if (FB.db) return FB;
+  const C = await import('/movie/vault/common.js');
+  const [{ initializeApp, getApps }, A, F] = await Promise.all([C.fb('app'), C.fb('auth'), C.fb('firestore')]);
+  const app = getApps().find(x => x.name === 'staffclock') || initializeApp(C.CFG, 'staffclock');
+  Object.assign(FB, { A, F, auth: A.getAuth(app), db: F.getFirestore(app) });
+  return FB;
+}
+async function unlock(){
+  $('#lm').textContent = '';
+  try { await fbInit(); await FB.A.signInWithEmailAndPassword(FB.auth, $('#em').value.trim(), $('#pw').value); }
+  catch (e) { $('#lm').textContent = '로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'; }
+}
+$('#open').onclick = unlock;
+$('#pw').onkeydown = e => { if (e.key === 'Enter') unlock(); };
+$('#logout').onclick = () => FB.A && FB.A.signOut(FB.auth).then(() => location.reload());
+
+const S = { staff: [], me: lsGet('jd-staff-me'), today: null, month: {}, unT: null, unM: null };
+function draw(){
+  const me = S.staff.find(s => s.id === S.me);
+  $('#nm').textContent = me ? me.name : '사람을 골라 주세요';
+  $('#role').textContent = me ? String(me.grade || '').trim() : '';
+  const r = S.today;
+  $('#tIn').textContent = r && r.inAt ? timeText(r.inAt) : r && r.absent ? '결근' : '—';
+  $('#tOut').textContent = r && r.outAt ? timeText(r.outAt) : '—';
+  $('#bIn').disabled = $('#bOut').disabled = !me;
+  const recs = Object.values(S.month).sort((a, b) => a.day < b.day ? -1 : 1);
+  let tot = 0, days = 0, abs = 0;
+  recs.forEach(x => { if (x.absent) { abs++; return; } if (x.inAt) days++; if (x.inAt && x.outAt && x.outAt > x.inAt) tot += x.outAt - x.inAt; });
+  $('#sDays').textContent = days + '일'; $('#sTot').textContent = tot ? hm(tot) : '0시간'; $('#sAbs').textContent = abs + '일';
+  $('#mTitle').textContent = `${new Date().getMonth() + 1}월`;
+  $('#rows').innerHTML = recs.slice().reverse().map(x => {
+    const d = new Date(x.day + 'T00:00:00');
+    const dl = `${+x.day.slice(5, 7)}/${+x.day.slice(8)}(${'일월화수목금토'[d.getDay()]})`;
+    if (x.absent) return `<tr><td>${dl}</td><td colspan="3" style="color:var(--bad);font-weight:700">결근</td></tr>`;
+    return `<tr><td>${dl}</td><td>${x.inAt ? timeText(x.inAt) : '—'}</td><td>${x.outAt ? timeText(x.outAt) : '—'}</td><td>${x.inAt && x.outAt && x.outAt > x.inAt ? hm(x.outAt - x.inAt) : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="muted">이달 기록이 없어요.</td></tr>';
+}
+function listen(){
+  const { F, db } = FB;
+  if (S.unT) S.unT(); if (S.unM) S.unM();
+  S.today = null; S.month = {};
+  if (!S.me) { draw(); return; }
+  const day = dayOf(Date.now()), m = day.slice(0, 7);
+  S.unT = F.onSnapshot(F.doc(db, 'staffWork', `${day}_${S.me}`), d => { S.today = d.exists() ? d.data() : null; draw(); }, () => {});
+  S.unM = F.onSnapshot(F.query(F.collection(db, 'staffWork'), F.where('staffId', '==', S.me)), snap => {
+    S.month = {}; snap.docs.forEach(d => { const x = d.data(); if (String(x.day || '').startsWith(m)) S.month[d.id] = x; }); draw();
+  }, () => {});
+}
+async function clock(type){
+  const me = S.staff.find(s => s.id === S.me); if (!me) return;
+  const { F, db } = FB, now = Date.now(), day = dayOf(now);
+  const data = { staffId: me.id, name: me.name, role: String(me.grade || '').trim(), day, updatedAt: now, log: F.arrayUnion({ type, t: now, by: 'phone' }) };
+  if (type === 'IN') { data.absent = false; if (!(S.today && S.today.inAt)) data.inAt = now; }
+  if (type === 'OUT') data.outAt = now;
+  $('#bIn').disabled = $('#bOut').disabled = true;
+  try { await F.setDoc(F.doc(db, 'staffWork', `${day}_${me.id}`), data, { merge: true }); toast(`${type === 'IN' ? '출근' : '퇴근'} ${timeText(now)} 기록했어요`); }
+  catch (e) { toast('기록하지 못했어요. 인터넷을 확인해 주세요'); }
+  finally { draw(); }
+}
+$('#bIn').onclick = () => clock('IN');
+$('#bOut').onclick = () => { if (!(S.today && S.today.inAt) && !confirm('오늘 출근 기록이 없어요. 그래도 퇴근을 남길까요?')) return; clock('OUT'); };
+$('#chg').onclick = () => $('#pick').classList.toggle('hide');
+$('#pick').onchange = e => { S.me = e.target.value; lsSet('jd-staff-me', S.me); $('#pick').classList.add('hide'); listen(); };
+
+fbInit().then(() => FB.A.onAuthStateChanged(FB.auth, async u => {
+  if (!u) return;
+  if (/@jungdo\.parent$/.test(u.email || '')) { await FB.A.signOut(FB.auth); $('#lm').textContent = '학부모 계정으로는 열 수 없어요. 도장 계정으로 로그인해 주세요.'; return; }
+  $('#lock').classList.add('hide'); $('#app').classList.remove('hide');
+  const { F, db } = FB;
+  F.onSnapshot(F.collection(db, 'students'), snap => {
+    S.staff = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => (s.status || 'ACTIVE') === 'ACTIVE' && isStaff(s))
+      .sort((a, b) => (String(a.name).trim() === '유종호' ? -1 : 0) - (String(b.name).trim() === '유종호' ? -1 : 0) || String(a.name).localeCompare(String(b.name), 'ko'));
+    if (!S.staff.some(s => s.id === S.me)) { const boss = S.staff.find(s => String(s.name).trim() === '유종호'); S.me = boss ? boss.id : ''; if (S.me) lsSet('jd-staff-me', S.me); listen(); }
+    else if (!S.unT) listen();
+    $('#pick').innerHTML = '<option value="">사람 고르기</option>' + S.staff.map(s => `<option value="${s.id}" ${s.id === S.me ? 'selected' : ''}>${String(s.name).replace(/[<>&"]/g, '')} · ${String(s.grade || '').trim().replace(/[<>&"]/g, '')}</option>`).join('');
+    draw();
+  }, () => toast('명단을 읽지 못했어요'));
+})).catch(() => { $('#lm').textContent = '연결하지 못했어요. 인터넷을 확인해 주세요.'; });
+</script>
+</body>
+</html>
