@@ -1078,6 +1078,25 @@ object Repo {
         prizes().document(id).delete()
     }
 
+    // ── 12/22 지도진(사범 · 선생님) 출근 · 퇴근 ──
+    // staffWork/{날짜}_{지도진 id}: 그날 첫 출근(inAt) · 마지막 퇴근(outAt) · 누른 기록(log) · 결근(absent, reason 은 PC에서)
+    // 문자 · 경험치 · 보상 없음 (아이들 events 와 따로)
+    fun staffWork() = db.collection("staffWork")
+    fun staffClock(s: Student, type: String, hadIn: Boolean) {
+        val now = System.currentTimeMillis()
+        val day = dayOf(now)
+        val data = mutableMapOf<String, Any?>(
+            "staffId" to s.id, "name" to s.name, "role" to s.grade, "day" to day,
+            "log" to FieldValue.arrayUnion(mapOf("type" to type, "t" to now, "by" to "kiosk")),
+            "updatedAt" to now,
+        )
+        if (type == "IN" && !hadIn) data["inAt"] = now       // 첫 출근만 남김 (두 번 눌러도 처음 시간 그대로)
+        if (type == "OUT") data["outAt"] = now                 // 퇴근은 마지막에 누른 시간
+        if (type == "IN") data["absent"] = false               // 결근으로 적혀 있던 날 출근하면 결근 표시를 풀어요
+        // await 하지 않음: 와이파이가 잠깐 끊겨도 보관했다가 연결되면 보내요
+        staffWork().document("${day}_${s.id}").set(data, SetOptions.merge())
+    }
+
     fun heartbeat(which: String, extra: Map<String, Any?> = emptyMap()) {
         statusDoc(which).set(
             mapOf("lastSeen" to FieldValue.serverTimestamp(), "model" to Build.MODEL) + extra,
@@ -1090,6 +1109,13 @@ object Repo {
 data class DeviceStatus(val lastSeen: Long?, val running: Boolean, val model: String?)
 
 // ---------- Compose 에서 실시간으로 구독하는 도우미 ----------
+
+/** 지도진 한 명의 오늘 출근 · 퇴근 기록 (없으면 null) */
+@Composable
+fun rememberStaffDay(day: String, staffId: String): State<Map<String, Any?>?> = produceState<Map<String, Any?>?>(null, day, staffId) {
+    val reg = Repo.staffWork().document("${day}_$staffId").addSnapshotListener { snap, _ -> value = snap?.data }
+    awaitDispose { reg.remove() }
+}
 
 @Composable
 fun rememberStudents(): State<List<Student>> = produceState(emptyList<Student>()) {

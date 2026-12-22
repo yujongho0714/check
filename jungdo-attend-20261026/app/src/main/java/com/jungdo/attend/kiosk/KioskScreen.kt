@@ -98,6 +98,7 @@ import com.jungdo.attend.data.rememberDeviceStatus
 import com.jungdo.attend.data.rememberEventsOfDay
 import com.jungdo.attend.data.rememberNow
 import com.jungdo.attend.data.rememberStudents
+import com.jungdo.attend.data.rememberStaffDay
 import com.jungdo.attend.ui.BadRed
 import com.jungdo.attend.ui.InBlue
 import com.jungdo.attend.ui.Muted
@@ -201,6 +202,13 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
 
     var withSibs by remember { mutableStateOf(setOf<String>()) }
 
+    // 12/22 지도진 출근 · 퇴근: 출결번호를 누르면 아이들 창 대신 출근/퇴근 창 (레벨 · 캐릭터 · 보상 · 문자 없음)
+    // 관장님(유종호 0714)은 시험용이라 지금처럼 아이 창으로
+    var staffSel by remember { mutableStateOf<Student?>(null) }
+    var staffDone by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
+    fun clocksIn(st: Student) = st.isStaff && st.name.trim() != "유종호"
+    LaunchedEffect(staffDone) { if (staffDone != null) { delay(3_500); staffDone = null } }
+
     fun attend(s: Student, type: String, force: Boolean = false) {
         if (adjusting) { android.widget.Toast.makeText(ctx, "조절·미리보기 중이라 출결은 기록되지 않아요", android.widget.Toast.LENGTH_SHORT).show(); return }   // 기록·보상·문자 없음
         val last = latest[s.id]
@@ -253,6 +261,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         }
         return when {
             found.isEmpty() -> false
+            found.size == 1 && clocksIn(found.first()) -> { staffSel = found.first(); true }
             found.size == 1 -> { withSibs = emptySet(); openKid(found.first()); claimGiftFor(found.first()); true }
             else -> { padChoices = found; true }
         }
@@ -546,10 +555,10 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     list.forEach { st ->
                         GameButton(
                             st.name,
-                            onClick = { padChoices = null; withSibs = emptySet(); openKid(st); claimGiftFor(st) },
+                            onClick = { padChoices = null; if (clocksIn(st)) staffSel = st else { withSibs = emptySet(); openKid(st); claimGiftFor(st) } },
                             modifier = Modifier.widthIn(min = 260.dp).height(84.dp).padding(vertical = 4.dp),
                             fontSize = 32.sp, sound = null,
-                            leading = { RankImage(st.level, 52.dp) },
+                            leading = { if (!clocksIn(st)) RankImage(st.level, 52.dp) },
                         )
                     }
                     GameTextButton("취소", 20.sp) { padChoices = null }
@@ -573,6 +582,51 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     Spacer(Modifier.height(14.dp))
                     Text("눌러서 닫기", fontSize = 15.sp, color = Color(0xFFD1D5DB))
                 }
+            }
+        }
+    }
+
+    // ── 지도진 출근 · 퇴근 (12/22) ──
+    staffSel?.let { st ->
+        LaunchedEffect(st) { delay(30_000); staffSel = null }
+        val rec by rememberStaffDay(day, st.id)
+        val inAt = (rec?.get("inAt") as? Number)?.toLong()
+        val outAt = (rec?.get("outAt") as? Number)?.toLong()
+        fun clock(type: String) {
+            if (adjusting) { android.widget.Toast.makeText(ctx, "조절·미리보기 중이라 기록되지 않아요", android.widget.Toast.LENGTH_SHORT).show(); return }
+            Repo.staffClock(st, type, inAt != null)
+            staffSel = null
+            staffDone = Triple(st.name, type, System.currentTimeMillis())
+            if (prefs.ttsOn) tts?.speak("${st.name} ${if (type == "IN") "출근" else "퇴근"}", TextToSpeech.QUEUE_FLUSH, null, "staff")
+        }
+        Dialog(onDismissRequest = { staffSel = null }) {
+            GamePanel {
+                run {
+                    Text(st.grade.ifBlank { "지도진" }, fontSize = 20.sp, color = Color(0xFF6B7280))
+                    Text(st.name, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "오늘  출근 " + (inAt?.let { Repo.timeText(it) } ?: "—") + "   ·   퇴근 " + (outAt?.let { Repo.timeText(it) } ?: "—"),
+                        fontSize = 22.sp,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        BigButton("출근", Color(0xFF2563EB), Modifier.width(220.dp)) { clock("IN") }
+                        BigButton("퇴근", Color(0xFFEA580C), Modifier.width(220.dp)) { clock("OUT") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    GameTextButton("닫기", 20.sp) { staffSel = null }
+                }
+            }
+        }
+    }
+    staffDone?.let { (name, type, t) ->
+        Box(Modifier.fillMaxSize().background(Color(0xDD000000)).clickable { staffDone = null }, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (type == "IN") "출근 완료" else "퇴근 완료", fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                    color = if (type == "IN") Color(0xFF93C5FD) else Color(0xFFFDBA74))
+                Text(name, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(Repo.timeText(t), fontSize = 26.sp, color = Color.White)
             }
         }
     }

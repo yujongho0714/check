@@ -269,6 +269,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
     <button data-t="bulk">단체 문자</button>
     <button data-t="month">월간 출석부</button>
     <button data-t="absent">결석 · 받은 문자</button>
+    <button data-t="staff">지도진 출결</button>
     <button data-t="call">📞 전화 대상</button>
     <button data-t="bus">🚐 차량·도보</button>
     <button data-t="fee">💰 수련비</button>
@@ -408,7 +409,7 @@ function onAuth(user){
     unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); if (BUS.drive) driveDraw(); }, () => {}));
     driveOpen(''); return;
   }
-  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); staffFix(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life']); }, err));
+  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); staffFix(); staffSeed(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['today']); careRedraw(); }, err));
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
@@ -462,7 +463,7 @@ function tabFromHash(){ const t = (location.hash || '').slice(1); const b = t &&
 addEventListener('hashchange', () => { if (tabFromHash() && !$('#app').classList.contains('hidden')) render(); });
 function rerender(tabs){ if (!tabs.includes(S.tab)) return; if (S.tab === 'chat') { drawChat(); return; } if (S.tab === 'fee' || S.tab === 'unpaid') { tuRefresh(); return; } if (!S.busyInput) render(); }
 function updChatBadge(){ const n = S.inbox.filter(x => x.dir !== 'out' && !x.handled).length; const b = document.querySelector('#tabs [data-t=chat]'); if (b) b.innerHTML = '💬 문자' + (n ? ` <span class="cbadge">${n}</span>` : ''); }
-function render(){ const p = $('#panel'); ({ today: rToday, chat: rChat, roster: rRoster, bulk: rBulk, month: rMonth, absent: rAbsent, msg: rMsg, call: rCall, char: rChar, fee: rFee, unpaid: rUnpaid, edu: rEdu, stats: rStats, bus: rBus, life: rLife, care: rCare })[S.tab](p); }
+function render(){ const p = $('#panel'); ({ today: rToday, chat: rChat, roster: rRoster, bulk: rBulk, month: rMonth, absent: rAbsent, msg: rMsg, call: rCall, char: rChar, fee: rFee, unpaid: rUnpaid, edu: rEdu, stats: rStats, bus: rBus, life: rLife, care: rCare, staff: rStaff })[S.tab](p); }
 // 글 쓰는 중에는 실시간 갱신으로 화면을 다시 그리지 않음
 document.addEventListener('focusin', e => { if (e.target.matches('#panel input[type=text], #panel textarea')) S.busyInput = true; });
 document.addEventListener('focusout', () => { S.busyInput = false; });
@@ -1366,6 +1367,121 @@ function monthTable(){
   const rows = kids.map(s => { let cnt = 0; const cells = days.map(d => { if (inSet.has(s.id + '|' + d)){ cnt++; return 'O'; } if (closed(d)) return '휴'; const a = abMap.get(s.id + '|' + d); return a ? '결' : ''; }); return { s, cells, cnt }; });
   return { days, rows, abMap };
 }
+/* ═════════════ 지도진 출결 (12/22) ═════════════
+   키오스크에서 지도진이 출결번호를 누르면 출근 · 퇴근이 staffWork/{날짜}_{id} 에 남아요 (문자 · 경험치 · 레벨 없음).
+   여기서 달별 근무 시간 · 결근을 보고, 결근 등록과 시간 고치기를 해요. */
+const SW = { m: thisMonth(), docs: {}, unsub: null, sub: '' };
+const staffList = () => S.students.filter(s => isStaff(s) && s.status === 'ACTIVE' && String(s.name || '').trim() !== '유종호').sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+const swHm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}시간 ${pad(m % 60)}분`; };
+const swDay = d => { const x = new Date(d + 'T00:00:00'); return `${+d.slice(5, 7)}/${+d.slice(8)}(${'일월화수목금토'[x.getDay()]})`; };
+const swAt = (day, hhmm) => { const m = String(hhmm || '').match(/^(\d{1,2}):?(\d{2})$/); if (!m || +m[1] > 23 || +m[2] > 59) return null; return new Date(`${day}T${pad(+m[1])}:${m[2]}:00`).getTime(); };
+const swHHMM = ms => { if (!ms) return ''; const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function swSub(){
+  if (SW.sub === SW.m) return;
+  if (SW.unsub) SW.unsub();
+  SW.sub = SW.m; SW.docs = {};
+  const [y, mo] = SW.m.split('-').map(Number), last = new Date(y, mo, 0).getDate();
+  SW.unsub = onSnapshot(query(collection(db, 'staffWork'), where('day', '>=', SW.m + '-01'), where('day', '<=', `${SW.m}-${pad(last)}`)),
+    snap => { SW.docs = {}; snap.docs.forEach(d => { SW.docs[d.id] = { id: d.id, ...d.data() }; }); if (S.tab === 'staff' && !S.busyInput && !$('#modalRoot').innerHTML) render(); },
+    () => toast('지도진 기록을 읽지 못했어요'));
+}
+function swSum(s){
+  const recs = Object.values(SW.docs).filter(r => r.staffId === s.id).sort((a, b) => a.day < b.day ? -1 : 1);
+  let tot = 0, days = 0, open = 0; const abs = [];
+  recs.forEach(r => {
+    if (r.absent) { abs.push(r); return; }
+    if (r.inAt) days++;
+    if (r.inAt && r.outAt && r.outAt > r.inAt) tot += r.outAt - r.inAt; else if (r.inAt && r.day !== today()) open++;
+  });
+  return { recs, tot, days, abs, open };
+}
+function rStaff(p){
+  swSub();
+  const list = staffList();
+  const card = s => {
+    const { recs, tot, days, abs, open } = swSum(s);
+    const tr = SW.docs[`${today()}_${s.id}`];
+    const now = SW.m !== thisMonth() ? '' : tr && tr.absent ? '<span class="tag t-bad">오늘 결근</span>' : tr && tr.inAt && !tr.outAt ? `<span class="tag t-ok">근무 중 · ${timeText(tr.inAt)} 출근</span>` : tr && tr.outAt ? `<span class="tag t-gray">오늘 퇴근 ${timeText(tr.outAt)}</span>` : '<span class="tag t-gray">오늘 아직 출근 전</span>';
+    const rows = recs.map(r => {
+      const w = !r.absent && r.inAt && r.outAt && r.outAt > r.inAt ? swHm(r.outAt - r.inAt) : '';
+      const inT = r.absent ? `<b style="color:var(--bad)">결근</b>${r.reason ? ' · ' + esc(r.reason) : ''}` : r.inAt ? timeText(r.inAt) : '<span class="muted">출근 기록 없음</span>';
+      const outT = r.absent ? '' : r.outAt ? timeText(r.outAt) : r.day === today() ? '<span class="muted">근무 중</span>' : '<span style="color:var(--bad)">퇴근 안 누름</span>';
+      return `<tr><td style="padding:7px 6px">${swDay(r.day)}</td><td>${inT}</td><td>${outT}</td><td>${w}</td><td style="text-align:right"><button class="btn small ghost" data-swe="${esc(r.id)}">고치기</button></td></tr>`;
+    }).join('');
+    return `<div class="card" style="margin-top:12px">
+      <div class="row"><b style="font-size:20px">${esc(s.name)}</b><span class="muted">${esc(String(s.grade || '지도진').trim())} · 출결번호 ${esc(s.attendNo || '없음')}</span>${now}<div class="grow"></div>
+        <button class="btn small" data-swa="${s.id}">결근 등록</button><button class="btn small ghost" data-swn="${s.id}">출근 · 퇴근 직접 넣기</button></div>
+      <div class="row" style="gap:28px;margin:10px 0 6px">
+        <div><div class="muted">출근한 날</div><div class="stat">${days}일</div></div>
+        <div><div class="muted">총 근무 시간</div><div class="stat">${tot ? swHm(tot) : '0시간'}</div></div>
+        <div><div class="muted">결근</div><div class="stat" style="${abs.length ? 'color:var(--bad)' : ''}">${abs.length}일</div></div>
+        ${open ? `<div><div class="muted">퇴근 안 누른 날</div><div class="stat" style="color:var(--bad)">${open}일</div></div>` : ''}
+      </div>
+      ${abs.length ? `<p class="muted" style="margin:0 0 6px">결근한 날: ${abs.map(r => swDay(r.day) + (r.reason ? ' ' + esc(r.reason) : '')).join(', ')}</p>` : ''}
+      ${rows ? `<div class="scroll"><table><tr><th style="text-align:left">날짜</th><th style="text-align:left">출근</th><th style="text-align:left">퇴근</th><th style="text-align:left">근무</th><th></th></tr>${rows}</table></div>` : '<p class="muted" style="margin:6px 0 0">이달 기록이 없어요.</p>'}
+    </div>`;
+  };
+  p.innerHTML = `
+    <div class="row"><button class="btn ghost small" id="swPrev">◀</button><input type="month" id="swM" value="${SW.m}"><button class="btn ghost small" id="swNext">▶</button>
+      <span class="muted">지도진은 키오스크에서 출결번호를 누르고 출근 · 퇴근을 골라요. 레벨 · 캐릭터 · 문자는 없어요.</span></div>
+    ${list.length ? list.map(card).join('') : '<div class="card" style="margin-top:12px">지도진이 없어요. 원생 명단에서 학년 칸을 사범 · 코치로 바꾸면 여기에 나와요.</div>'}
+    <p class="muted" style="margin-top:12px">지도진 추가 · 이름 바꾸기 · 출결번호는 원생 명단 › 관장 · 사범에서 해요.</p>`;
+  const go = d => { const [y, m] = SW.m.split('-').map(Number); const t = new Date(y, m - 1 + d, 1); SW.m = `${t.getFullYear()}-${pad(t.getMonth() + 1)}`; render(); };
+  $('#swPrev').onclick = () => go(-1); $('#swNext').onclick = () => go(1);
+  $('#swM').onchange = e => { if (e.target.value) { SW.m = e.target.value; render(); } };
+  p.querySelectorAll('[data-swa]').forEach(b => b.onclick = () => swEdit(list.find(s => s.id === b.dataset.swa), null, true));
+  p.querySelectorAll('[data-swn]').forEach(b => b.onclick = () => swEdit(list.find(s => s.id === b.dataset.swn), null, false));
+  p.querySelectorAll('[data-swe]').forEach(b => b.onclick = () => { const r = SW.docs[b.dataset.swe]; if (r) swEdit(list.find(s => s.id === r.staffId) || { id: r.staffId, name: r.name || '', grade: r.role || '' }, r, !!r.absent); });
+}
+// 결근 등록 · 시간 고치기 창 (기록 r 이 없으면 새로)
+function swEdit(s, r, absent){
+  if (!s) return;
+  const day0 = r ? r.day : today();
+  const box = modal(`<h3 style="margin-top:0">${esc(s.name)} · ${r ? swDay(r.day) + ' 고치기' : absent ? '결근 등록' : '출근 · 퇴근 직접 넣기'}</h3>
+    <div class="row"><label>날짜 <input type="date" id="swD" value="${day0}" ${r ? 'disabled' : ''}></label></div>
+    <div class="row" style="margin-top:10px"><label><input type="radio" name="swK" value="work" ${absent ? '' : 'checked'}> 근무</label><label><input type="radio" name="swK" value="abs" ${absent ? 'checked' : ''}> 결근</label></div>
+    <div id="swWork" class="row" style="margin-top:10px">출근 <input type="time" id="swIn" value="${r && !r.absent ? swHHMM(r.inAt) : ''}"> 퇴근 <input type="time" id="swOut" value="${r && !r.absent ? swHHMM(r.outAt) : ''}"></div>
+    <div id="swAbs" class="row" style="margin-top:10px">사유 <input type="text" id="swR" maxlength="60" placeholder="예: 개인 사정, 병가" value="${esc((r && r.reason) || '')}" style="flex:1"></div>
+    <div class="row" style="margin-top:16px">${r ? '<button class="btn ghost" id="swDel" style="color:var(--bad)">이 날 기록 지우기</button>' : ''}<div class="grow"></div><button class="btn ghost" id="swX">닫기</button><button class="btn" id="swOk">저장</button></div>`);
+  const kind = () => box.querySelector('input[name=swK]:checked').value;
+  const sync = () => { box.querySelector('#swWork').style.display = kind() === 'work' ? '' : 'none'; box.querySelector('#swAbs').style.display = kind() === 'abs' ? '' : 'none'; };
+  box.querySelectorAll('input[name=swK]').forEach(x => x.onchange = sync); sync();
+  box.querySelector('#swX').onclick = () => closeModal();
+  const del = box.querySelector('#swDel');
+  if (del) del.onclick = async () => { if (!confirm(`${s.name} ${swDay(r.day)} 기록을 지울까요?`)) return; try { await deleteDoc(doc(db, 'staffWork', r.id)); closeModal(); toast('지웠어요'); render(); } catch (e) { toast('지우지 못했어요'); } };
+  box.querySelector('#swOk').onclick = async () => {
+    const day = r ? r.day : box.querySelector('#swD').value;
+    if (!day) { toast('날짜를 골라 주세요'); return; }
+    const id = `${day}_${s.id}`, base = { staffId: s.id, name: s.name, role: String(s.grade || '').trim(), day, updatedAt: Date.now(), editedBy: 'pc' };
+    let data;
+    if (kind() === 'abs') data = { ...base, absent: true, reason: box.querySelector('#swR').value.trim(), inAt: deleteField(), outAt: deleteField() };
+    else {
+      const iv = box.querySelector('#swIn').value, ov = box.querySelector('#swOut').value;
+      const inAt = iv ? swAt(day, iv) : null, outAt = ov ? swAt(day, ov) : null;
+      if (!inAt && !outAt) { toast('출근이나 퇴근 시간을 넣어 주세요'); return; }
+      if (inAt && outAt && outAt <= inAt) { toast('퇴근이 출근보다 늦어야 해요'); return; }
+      data = { ...base, absent: false, reason: deleteField(), inAt: inAt || deleteField(), outAt: outAt || deleteField() };
+    }
+    try { await setDoc(doc(db, 'staffWork', id), data, { merge: true }); closeModal(); toast('저장했어요'); render(); } catch (e) { toast('저장하지 못했어요'); }
+  };
+}
+// 12/22 관장님 요청으로 지도진 두 분을 한 번 등록 (이미 있으면 그대로 둠 · 이름은 원생 명단에서 바꾸면 돼요)
+let swSeeded = false;
+async function staffSeed(){
+  if (swSeeded || !S.students.length) return; swSeeded = true;
+  // 공개 저장소라 전화번호는 코드에 넣지 않아요 (번호는 원생 명단에서 넣으면 돼요) · 출결번호만
+  const want = [['staff_walk', '도보픽업 선생님', '8706'], ['staff_bus', '차량 선생님', '0610']];
+  for (const [id, label, no] of want) {
+    if (S.students.some(s => isStaff(s) && s.attendNo === no)) continue;
+    try {
+      const ref = doc(db, 'students', id);
+      if ((await getDoc(ref)).exists()) continue;
+      await setDoc(ref, { name: label, grade: label, staff: true, phones: [], phoneLabels: [], attendNo: no, status: 'ACTIVE', statusReason: '',
+        joinedMonth: thisMonth(), leftMonth: '', leaveMonth: '', memo: '12/22 지도진 등록', siblingKey: '', demo: false, order: 0, school: '', fee: 0, belt: '', beltManual: false, jumpGrade: '', mom: '', dad: '', age: 0, ageYear: 0, updatedAt: serverTimestamp() });
+    } catch (e) { console.warn('staffSeed', e); }
+  }
+}
+
 function rMonth(p){
   if (MS.loaded !== MS.month) loadMonth();
   const { days, rows, abMap } = monthTable();
