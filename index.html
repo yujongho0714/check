@@ -1371,7 +1371,7 @@ function monthTable(){
    키오스크에서 지도진이 출결번호를 누르면 출근 · 퇴근이 staffWork/{날짜}_{id} 에 남아요 (문자 · 경험치 · 레벨 없음).
    여기서 달별 근무 시간 · 결근을 보고, 결근 등록과 시간 고치기를 해요. */
 const SW = { m: thisMonth(), docs: {}, unsub: null, sub: '' };
-const staffList = () => S.students.filter(s => isStaff(s) && s.status === 'ACTIVE' && String(s.name || '').trim() !== '유종호').sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+const staffList = () => S.students.filter(s => isStaff(s) && s.status === 'ACTIVE').sort((a, b) => (String(a.name).trim() === '유종호' ? -1 : 0) - (String(b.name).trim() === '유종호' ? -1 : 0) || a.name.localeCompare(b.name, 'ko'));
 const swHm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}시간 ${pad(m % 60)}분`; };
 const swDay = d => { const x = new Date(d + 'T00:00:00'); return `${+d.slice(5, 7)}/${+d.slice(8)}(${'일월화수목금토'[x.getDay()]})`; };
 const swAt = (day, hhmm) => { const m = String(hhmm || '').match(/^(\d{1,2}):?(\d{2})$/); if (!m || +m[1] > 23 || +m[2] > 59) return null; return new Date(`${day}T${pad(+m[1])}:${m[2]}:00`).getTime(); };

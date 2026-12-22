@@ -207,6 +207,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     var staffSel by remember { mutableStateOf<Student?>(null) }
     var staffDone by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
     fun clocksIn(st: Student) = st.isStaff && st.name.trim() != "유종호"
+    // 관장님(0714)은 시험용 아이 창과 출근 · 퇴근을 둘 다: 번호를 누르면 왼쪽 수련생 · 오른쪽 출근 퇴근
+    fun isBoss(st: Student) = st.name.trim() == "유종호"
     LaunchedEffect(staffDone) { if (staffDone != null) { delay(3_500); staffDone = null } }
 
     fun attend(s: Student, type: String, force: Boolean = false) {
@@ -262,6 +264,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         return when {
             found.isEmpty() -> false
             found.size == 1 && clocksIn(found.first()) -> { staffSel = found.first(); true }
+            found.size == 1 && isBoss(found.first()) -> { padChoices = found; true }
             found.size == 1 -> { withSibs = emptySet(); openKid(found.first()); claimGiftFor(found.first()); true }
             else -> { padChoices = found; true }
         }
@@ -554,7 +557,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     Spacer(Modifier.height(16.dp))
                     // 12/22 같은 번호를 쓰는 지도진(예: 아이가 다니는 차량 선생님)은 오른쪽에 '선생님'으로 따로
                     val kids = list.filter { !clocksIn(it) }
-                    val teachers = list.filter { clocksIn(it) }
+                    val teachers = list.filter { clocksIn(it) || isBoss(it) }
                     @Composable fun kidBtn(st: Student) = GameButton(
                         st.name,
                         onClick = { padChoices = null; withSibs = emptySet(); openKid(st); claimGiftFor(st) },
