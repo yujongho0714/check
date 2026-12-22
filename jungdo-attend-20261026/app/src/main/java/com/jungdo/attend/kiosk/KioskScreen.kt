@@ -209,6 +209,11 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     fun clocksIn(st: Student) = st.isStaff && st.name.trim() != "유종호"
     // 관장님(0714)은 시험용 아이 창과 출근 · 퇴근을 둘 다: 번호를 누르면 왼쪽 수련생 · 오른쪽 출근 퇴근
     fun isBoss(st: Student) = st.name.trim() == "유종호"
+    // 12/22 화면 위 [수련생 | 지도진]: 지도진을 고르면 번호가 지도진끼리만 맞춰져요 (아이와 번호가 같아도 헷갈리지 않게)
+    // 지도진 칸은 30초 동안 아무것도 안 누르면 수련생으로 돌아가요
+    var staffMode by remember { mutableStateOf(false) }
+    var staffModeTick by remember { mutableStateOf(0) }
+    LaunchedEffect(staffMode, staffModeTick) { if (staffMode) { delay(30_000); staffMode = false } }
     LaunchedEffect(staffDone) { if (staffDone != null) { delay(3_500); staffDone = null } }
 
     fun attend(s: Student, type: String, force: Boolean = false) {
@@ -255,7 +260,18 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
 
     // 출결번호 확인: 한 명이면 바로 등원/하원 창, 형제(같은 번호)면 "누구예요?"에서 자기 이름 고르기
     fun submitNo(no: String): Boolean {
-        val found = students.filter { it.matchesNo(no) }
+        if (staffMode) {
+            staffModeTick++
+            val t = students.filter { it.isStaff && it.matchesNo(no) }
+            return when {
+                t.isEmpty() -> false
+                t.size == 1 -> { staffSel = t.first(); true }
+                else -> { padChoices = t; true }
+            }
+        }
+        val found = students.filter { !clocksIn(it) && it.matchesNo(no) }
+        // 수련생 칸에서 지도진 번호를 눌렀는데 맞는 아이가 없으면 그냥 출근 · 퇴근 창으로
+        if (found.isEmpty()) students.filter { clocksIn(it) && it.matchesNo(no) }.singleOrNull()?.let { staffSel = it; return true }
         typedNo = no.trim()
         if (found.isNotEmpty()) {
             // 확률·상품 설정을 서버에서 바로 다시 받아 둠 (등원/하원 누르기 전에 최신 값으로)
@@ -263,8 +279,6 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         }
         return when {
             found.isEmpty() -> false
-            found.size == 1 && clocksIn(found.first()) -> { staffSel = found.first(); true }
-            found.size == 1 && isBoss(found.first()) -> { padChoices = found; true }
             found.size == 1 -> { withSibs = emptySet(); openKid(found.first()); claimGiftFor(found.first()); true }
             else -> { padChoices = found; true }
         }
@@ -282,6 +296,18 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { if (!preview) showPin = true }) },
                 )
+                Spacer(Modifier.width(24.dp))
+                Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x33FFFFFF)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(false to "수련생", true to "지도진").forEach { (m, label) ->
+                        val on = staffMode == m
+                        Text(
+                            label, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                            color = if (on) Color(0xFF0E1A33) else Color.White,
+                            modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (on) Color.White else Color.Transparent)
+                                .clickable { staffMode = m; staffModeTick++ }.padding(horizontal = 22.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 val ok = server?.running == true && isOnline(server?.lastSeen, now)
                 PixelText(if (ok) "{dot_on} 문자 연결" else "{dot_off} 문자폰 꺼짐", color = if (ok) Color(0xFF86EFAC) else Color(0xFFFCA5A5), fontSize = 16.sp)
@@ -556,8 +582,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     Text("누구예요?", fontSize = 32.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(16.dp))
                     // 12/22 같은 번호를 쓰는 지도진(예: 아이가 다니는 차량 선생님)은 오른쪽에 '선생님'으로 따로
-                    val kids = list.filter { !clocksIn(it) }
-                    val teachers = list.filter { clocksIn(it) || isBoss(it) }
+                    val kids = if (staffMode) emptyList() else list.filter { !clocksIn(it) }
+                    val teachers = if (staffMode) list else list.filter { clocksIn(it) }
                     @Composable fun kidBtn(st: Student) = GameButton(
                         st.name,
                         onClick = { padChoices = null; withSibs = emptySet(); openKid(st); claimGiftFor(st) },
@@ -583,7 +609,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                             }
                         }
                     } else {
-                        list.forEach { st -> if (clocksIn(st)) teacherBtn(st) else kidBtn(st) }
+                        if (staffMode) teachers.forEach { teacherBtn(it) } else list.forEach { st -> if (clocksIn(st)) teacherBtn(st) else kidBtn(st) }
                     }
                     GameTextButton("취소", 20.sp) { padChoices = null }
                 }
@@ -619,7 +645,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         fun clock(type: String) {
             if (adjusting) { android.widget.Toast.makeText(ctx, "조절·미리보기 중이라 기록되지 않아요", android.widget.Toast.LENGTH_SHORT).show(); return }
             Repo.staffClock(st, type, inAt != null)
-            staffSel = null
+            staffSel = null; staffMode = false
             staffDone = Triple(st.name, type, System.currentTimeMillis())
             if (prefs.ttsOn) tts?.speak("${st.name} ${if (type == "IN") "출근" else "퇴근"}", TextToSpeech.QUEUE_FLUSH, null, "staff")
         }
