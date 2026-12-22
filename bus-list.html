@@ -205,7 +205,7 @@ async function load(){
     }
     bk.set(nb);
     out.sort((a, b) => (a.t || 0) - (b.t || 0));
-    all = out; canceled = canceledNow; drawWarn([]); drawAbs(); draw(); stamp(); sig = s; load.okAt = Date.now();
+    all = out; canceled = canceledNow; drawWarn([]); drawAbs(); draw(); stamp(); sig = s; load.okAt = Date.now(); saveAck();
   } catch(e){ console.log(e); if (gen !== load.gen) return; $('#st').textContent = '불러오기 실패 — ' + (e.code === 'permission-denied' ? '도장 계정이 맞는지 확인' : '인터넷 확인') + ' (30초 뒤 다시 시도)'; }
 }
 function stamp(){ const d = new Date(); $('#st').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} 기준 · 30초마다 새로고침`; }
@@ -228,10 +228,13 @@ function unackHtml(){
   const lab = { new: '새 신청', chg: '바뀜', cancel: '취소' };
   return `<div class="warn" style="background:#fff7d6;border-color:#b45309;color:#5b3a00"><b>확인 안 한 신청·변경 ${xs.length}건</b> <button data-ackall="1" style="background:#b45309">모두 확인</button>${xs.map(v => `<div style="margin-top:4px">${near(v) ? '<b style="color:#b91c1c">[급함·오늘/내일]</b> ' : ''}<b>${esc(v.n)}</b> ${lab[v.chg]} (${fmt(v.t)})${v.chg !== 'new' && (v.ackSum || v.prev) ? `<br><span style="font-size:12.5px">확인했던 것: ${esc(v.ackSum || v.prev)}<br>지금: ${esc(brief(v))}${esc(v.ackSum ? ddiff(v) : '')}</span>` : ''} <button data-ack="${v.id}">확인</button></div>`).join('')}</div>`;
 }
+/* 확인 누른 신청을 서버에도 적어요 → 올인원 홈 '오늘 할 일' 숫자가 폰과 PC에서 같게 */
+async function saveAck(){ const d = {}; [...all, ...canceled].forEach(v => { if (v.ack === v.t) d[v.id] = v.t; }); const k = JSON.stringify(d); if (k === saveAck.k || k === '{}') return; saveAck.k = k;
+  try { await FB.F.setDoc(FB.F.doc(FB.db, 'config', 'busAck'), { d }, { merge: true }); } catch(er){ saveAck.k = ''; console.log('ack', er); } }
 $('#warn').onclick = async e => {
   const back = bk.get();
   if (e.target.dataset.ack || e.target.dataset.ackall){ const ids = e.target.dataset.ackall ? unack().map(v => v.id) : [e.target.dataset.ack];
-    ids.forEach(id => { const v = [...all, ...canceled].find(x => x.id === id); if (v){ v.ack = v.t; v.ackSum = brief(v); v.ackDates = v.dates || []; if (back[id]){ back[id].ack = v.t; back[id].ackSum = v.ackSum; back[id].ackDates = v.ackDates; } } }); bk.set(back); drawWarn(drawWarn.lost || []); draw(); return; }
+    ids.forEach(id => { const v = [...all, ...canceled].find(x => x.id === id); if (v){ v.ack = v.t; v.ackSum = brief(v); v.ackDates = v.dates || []; if (back[id]){ back[id].ack = v.t; back[id].ackSum = v.ackSum; back[id].ackDates = v.ackDates; } } }); bk.set(back); drawWarn(drawWarn.lost || []); draw(); saveAck(); return; }
 };
 
 

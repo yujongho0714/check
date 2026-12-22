@@ -214,6 +214,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
   </div>
 </div>
 <script>
+if(/[?&]todo=1\b/.test(location.search)) window.__jdBackGuard=true;   // 올인원 홈 안에서 숫자만 세는 창
 (function(){
   var shown=false;
   function show(why){ if(window.__jdBoot||shown) return; shown=true;
@@ -259,6 +260,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
     <div class="sp"></div>
     <button id="qsmsBtn" style="background:#f5c518;color:#111;font-weight:800">✉️ 문자 보내기</button>
     <span class="who" id="who"></span>
+    <button id="bkBtn">백업</button>
     <button id="logoutBtn">로그아웃</button>
   </header>
   <nav id="tabs">
@@ -288,7 +290,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 <script type="module" onerror="window.__jdNetFail&&window.__jdNetFail('err')">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, collection, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, collectionGroup, Timestamp, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 window.__jdBoot = 1;   // 연결 부품을 다 받았어요 (하얀 화면 지킴이 끔)
 /* ═════════════ 기본 도우미 ═════════════ */
@@ -297,6 +299,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const pad = n => String(n).padStart(2, '0');
 const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const today = () => dayOf(Date.now());
+const TODO = /[?&]todo=1\b/.test(location.search);   // 올인원 홈이 '오늘 할 일' 숫자를 셀 때 안에서 여는 창 (저장은 안 함)
 const thisMonth = () => today().slice(0, 7);
 const timeText = ms => { const d = new Date(ms); let h = d.getHours(); const ap = h < 12 ? '오전' : '오후'; h = h % 12 || 12; return `${ap} ${h}:${pad(d.getMinutes())}`; };
 const normPhone = s => { let n = String(s || '').replace(/\D/g, ''); if (n.startsWith('82') && n.length >= 11) n = '0' + n.slice(2); return n; };
@@ -377,7 +380,8 @@ $('#loginBtn').onclick = async () => {
   }
 };
 $('#pwIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#loginBtn').click(); });
-$('#logoutBtn').onclick = () => signOut(auth);
+$('#logoutBtn').onclick = () => { lsSet('jdpc_att1', ''); signOut(auth); };
+$('#bkBtn').onclick = () => backupModal();
 $('#qsmsBtn').onclick = () => document.querySelector('#tabs [data-t=chat]').click();
 
 // 기사님 링크: ?c=JD1-…(연결 코드)&e=이메일 → 코드 저장하고 이메일 미리 채우기
@@ -391,14 +395,26 @@ let DRV_AUTO = null;
   if (c || em || hk) history.replaceState(null, '', location.pathname + (hk ? '#drive' : location.hash)); }
 const saved = lsGet('jdpc_cfg');
 if (saved){ try { connect(JSON.parse(saved)); onAuthStateChanged(auth, onAuth);
-  if (DRV_AUTO){ const A = DRV_AUTO; DRV_AUTO = null; signInWithEmailAndPassword(auth, A.em, A.pw).catch(e => { toast('링크가 오래됐어요. 관장님께 새 링크를 받아 주세요'); }); } } catch(e){ showLogin(); } } else showLogin();
+  if (DRV_AUTO){ const A = DRV_AUTO; DRV_AUTO = null; signInWithEmailAndPassword(auth, A.em, A.pw).catch(e => { toast('링크가 오래됐어요. 관장님께 새 링크를 받아 주세요'); }); } } catch(e){ showLogin(); } }
+else { showLogin(); if (TODO){ todoPost({ login: true });   // 올인원 홈에서는 연결 코드를 안 물어요 (학부모 화면과 같은 공용 연결 값)
+  import('/movie/vault/common.js').then(C => { if (!fb && connect(C.CFG)){ lsSet('jdpc_cfg', JSON.stringify(C.CFG)); $('#codeBox').classList.add('hidden'); onAuthStateChanged(auth, onAuth); } }).catch(() => {}); } }
 
 /* ═════════════ 실시간 데이터 ═════════════ */
 const S = { chatHidden: {}, students: [], todayEv: [], groups: [], bulk: [], bulkAll: [], inbox: [], dev: {}, tab: 'today' };
 let unsubs = [];
+/* 12/23 '오늘 기록'은 날짜에 묶여 있어서, 화면을 켜 둔 채 자정이 지나면 새 날짜로 다시 연결해요 */
+function daySub(after, err){
+  let day = '', un = null;
+  const go = () => { if (day === today()) return; const was = day; day = today(); if (un) un(); S.todayEv = [];
+    un = onSnapshot(query(collection(db, 'events'), where('day', '==', day)), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); after(); }, err);
+    if (was){ if (BUS.on) busDaySub(); feeSnapSoon(); backupSoon(); if (!S.busyInput && !S.driverOnly && !$('#modalRoot .modal')) render(); } };
+  go(); const t = setInterval(go, 30000), v = () => { if (!document.hidden) go(); }; document.addEventListener('visibilitychange', v);
+  unsubs.push(() => { clearInterval(t); document.removeEventListener('visibilitychange', v); if (un) un(); });
+}
 function onAuth(user){
   unsubs.forEach(u => u()); unsubs = [];
-  if (!user){ showLogin(); return; }
+  if (!user){ showLogin(); if (TODO) todoPost({ login: true }); return; }
+  if (TODO){ todoStart(user); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#who').textContent = user.email || '';
   const err = e => { console.error(e); toast('데이터를 못 읽었어요: ' + (e.code || e.message)); };
@@ -406,11 +422,11 @@ function onAuth(user){
   if (/@jungdo\.driver$/i.test(user.email || '')){
     S.driverOnly = true; $('#app').classList.add('hidden');
     unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); if (BUS.drive) driveDraw(); }, () => {}));
-    unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); if (BUS.drive) driveDraw(); }, () => {}));
+    daySub(() => { if (BUS.drive) driveDraw(); }, () => {});
     driveOpen(''); return;
   }
-  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); staffFix(); staffSeed(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
-  unsubs.push(onSnapshot(query(collection(db, 'events'), where('day', '==', today())), snap => { S.todayEv = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['today']); careRedraw(); }, err));
+  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); staffFix(); staffSeed(); feeSnapSoon(); backupSoon(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
+  daySub(() => { rerender(['today']); careRedraw(); }, err);
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', Date.now() - 90 * 864e5), orderBy('at', 'desc'), limit(2500)), snap => { S.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['absent', 'chat']); updChatBadge(); scheduleAutoAbs(); }, () => {}));
@@ -430,7 +446,7 @@ function toStudent(d){
     status: x.status || 'ACTIVE', statusReason: x.statusReason || '', joinedMonth: x.joinedMonth || '', leftMonth: x.leftMonth || '',
     order: x.order || 0, attendNo: x.attendNo || '', school: x.school || '', fee: x.fee || 0, belt: x.belt || '', beltManual: !!x.beltManual,
     beltAt: x.beltAt || 0, jumpGrade: x.jumpGrade || '', staff: x.staff === true, inDay: x.inDay || '', outDay: x.outDay || '',
-    mom: x.mom || '', dad: x.dad || '', leaveMonth: x.leaveMonth || '', wk: x.wk || '', wd: x.wd || '' };
+    mom: x.mom || '', dad: x.dad || '', leaveMonth: x.leaveMonth || '', wk: x.wk || '', wd: x.wd || '', joinedAt: x.joinedAt || 0 };
 }
 // 관장 · 사범 · 코치는 학년 칸에 그렇게 적으면 수련생으로 안 세요 (명단 · 수련비 · 현황 · 다른 앱 모두)
 const isStaff = s => !!s && (s.staff === true || /^(관장|부관장|사범|코치)$/.test(String(s.grade || '').trim()));
@@ -982,32 +998,52 @@ const HOLI = {'2026-01-01':1,'2026-02-16':1,'2026-02-17':1,'2026-02-18':1,'2026-
 const shiftDay = (d, n) => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return dayOf(t.getTime()); };
 const CS = { ev: [], ab: [], hol: {}, loadedDay: '' };
 function isOff(d){ const c = CS.hol[d]; if (c === '수업') return false; const w = new Date(d + 'T12:00:00').getDay(); return w === 0 || w === 6 || !!c || !!HOLI[d]; }
+/* 12/23 아이가 오는 요일: 수련비 표의 요일 칸(예: 월수금). 요일이 안 적힌 주2~4회 아이는 null (모름) */
+function classDows(s){
+  const t = String((s && s.wd) || '').replace(/요일|[\s,·.\/]/g, ''), all = '일월화수목금토', n = +((String((s && s.wk) || '').match(/\d/) || [])[0] || 5);
+  const r = t.match(/^([월화수목금])[~\-]([월화수목금])$/);
+  if (r){ const a = all.indexOf(r[1]), b = all.indexOf(r[2]); if (b >= a) return Array.from({ length: b - a + 1 }, (_, i) => a + i); }
+  if (/^[월화수목금토일]+$/.test(t)){ const l = [...new Set([...t].map(c => all.indexOf(c)))]; if (l.length >= Math.min(n, 5) || n === 5) return l; }
+  return n >= 5 ? [1, 2, 3, 4, 5] : null;
+}
+const dowOf = d => new Date(d + 'T12:00:00').getDay();
+/* 지난 등원 날짜는 이 기기에 하루 한 번만 받아 둬요 (이름 없이 번호와 날짜만). 최근 3일은 늘 새로 */
 async function loadCall(){
-  CS.loadedDay = today(); const from = shiftDay(today(), -70);
+  CS.loadedDay = today(); const from = shiftDay(today(), -70), near = shiftDay(today(), -3), K = 'jdpc_att1';
+  let old = null; try { const c = JSON.parse(lsGet(K) || 'null'); if (c && c.day === today()) old = c.ev; } catch(e){}
   const [e, a, h] = await Promise.all([
-    getDocs(query(collection(db, 'events'), where('day', '>=', from))),
+    getDocs(query(collection(db, 'events'), where('day', '>=', old ? near : from))),
     getDocs(query(collection(db, 'absences'), where('day', '>=', from))),
     getDoc(doc(db, 'config', 'holidays')),
-  ]);
-  CS.ev = e.docs.map(d => d.data()).filter(x => x.type === 'IN'); CS.ab = a.docs.map(d => d.data()); CS.hol = (h.exists() && h.get('days')) || {};
+  ]).catch(er => { CS.loadedDay = ''; throw er; });
+  const ins = e.docs.map(d => d.data()).filter(x => x.type === 'IN').map(x => ({ studentId: x.studentId, day: x.day }));
+  if (!old){ old = ins.filter(x => x.day < near).map(x => [x.studentId, x.day]); lsSet(K, JSON.stringify({ day: today(), ev: old })); }
+  CS.ev = [...old.map(x => ({ studentId: x[0], day: x[1] })), ...ins.filter(x => x.day >= near)];
+  CS.ab = a.docs.map(d => d.data()); CS.hol = (h.exists() && h.get('days')) || {};
 }
+/* 문자로 저절로 넣은 병결은 '연락 받은 날'로 안 쳐요 → 계속 안 오면 전화 대상에 나와요.
+   직접 등록했거나 학부모 앱에서 인정한 결석, 알려 준 날짜 안의 여행은 빼고 세요. */
+const absExcused = a => !a.auto || (a.kind === 'trip' && (!a.till || a.day <= a.till));
 function callList(){
   const yest = shiftDay(today(), -1);
   const att = {}; CS.ev.forEach(e => (att[e.studentId] = att[e.studentId] || new Set()).add(e.day));
   S.todayEv.filter(e => e.type === 'IN').forEach(e => (att[e.studentId] = att[e.studentId] || new Set()).add(e.day));
-  const exc = {}; CS.ab.forEach(a => (exc[a.studentId] = exc[a.studentId] || new Set()).add(a.day));
+  const exc = {}, anyAb = {}; CS.ab.forEach(a => { (anyAb[a.studentId] = anyAb[a.studentId] || new Map()).set(a.day, a); if (absExcused(a)) (exc[a.studentId] = exc[a.studentId] || new Set()).add(a.day); });
   const from70 = shiftDay(today(), -70), recent = shiftDay(today(), -14);
   return active().map(s => {
-    const days = att[s.id] || new Set(), ex = exc[s.id] || new Set();
-    const last = [...days].filter(d => d <= today()).sort().pop();
-    if (!last) return null;
+    const days = att[s.id] || new Set(), ex = exc[s.id] || new Set(), ab = anyAb[s.id] || new Map(), dows = classDows(s);
     if (days.has(today())) return null;
-    let gap = 0; for (let d = shiftDay(last, 1); d <= yest; d = shiftDay(d, 1)) if (!isOff(d) && !ex.has(d)) gap++;
+    let last = [...days].filter(d => d <= today()).sort().pop(), start = last ? shiftDay(last, 1) : '';
+    if (!last){   // 새로 등록하고 아직 한 번도 안 온 아이
+      if (!s.joinedMonth || s.joinedMonth < monthAdd(thisMonth(), -2)) return null;
+      start = s.joinedAt ? dayOf(s.joinedAt) : s.joinedMonth < thisMonth() ? monthAdd(s.joinedMonth, 1) + '-01' : thisMonth() + '-01';
+      if (!s.joinedAt && s.joinedMonth === thisMonth() && +today().slice(8) < 8) return null; }
+    let gap = 0, sick = 0; for (let d = start; d <= yest; d = shiftDay(d, 1)) if (!isOff(d) && !ex.has(d) && (!dows || dows.includes(dowOf(d)))){ gap++; if (ab.has(d)) sick++; }
     let open = 0, came = 0; const st = s.joinedMonth && s.joinedMonth + '-01' > from70 ? s.joinedMonth + '-01' : from70;
-    for (let d = st; d < recent; d = shiftDay(d, 1)) if (!isOff(d) && !ex.has(d)){ open++; if (days.has(d)) came++; }
-    const usual = open >= 5 ? came / open : 0.8;
-    const need = gap >= 2 && (usual >= 0.5 || gap * Math.max(usual, 0.3) >= 1.6);
-    return need ? { s, gap, last, usual } : null;
+    for (let d = st; d < recent; d = shiftDay(d, 1)) if (!isOff(d) && !ab.has(d)){ open++; if (days.has(d)) came++; }
+    const usual = open >= 5 ? came / open : 0.8, sure = dows && (dows.length < 5 || !last);
+    const need = gap >= 2 && (sure || usual >= 0.5 || gap * Math.max(usual, 0.3) >= 1.6);
+    return need ? { s, gap, last: last || '', usual, sick } : null;
   }).filter(Boolean).sort((a, b) => b.gap - a.gap);
 }
 async function rCall(p){
@@ -1015,10 +1051,10 @@ async function rCall(p){
   if (CS.loadedDay !== today()) { try { await loadCall(); } catch(e){ p.innerHTML = `<p style="color:var(--bad)">못 읽었어요: ${esc(e.message)}</p>`; return; } }
   const list = callList();
   p.innerHTML = `<h2>📞 전화 대상 ${list.length}명</h2>
-    <p class="muted">연락(사유 결석) 없이 수업일 2일 이상 연달아 안 온 아이예요. 주말·공휴일·휴관일은 빼고 세요. 주 2~3회 오는 아이는 평소 오는 횟수로 2번 이상 빠졌을 때 나와요. 통화하고 [결석 등록]을 하면 목록에서 빠져요.</p>
-    <div class="scroll"><table><tr><th>이름</th><th>나이·학년</th><th>마지막 출석</th><th>연속 결석</th><th>보호자 번호</th><th></th></tr>
-    ${list.map(x => `<tr><td><b>${esc(x.s.name)}</b></td><td>${ageKey(x.s) ? ageKey(x.s) + '세 ' : ''}${esc(gradeOf(x.s))}</td><td>${x.last.slice(5).replace('-', '/')}</td>
-      <td><span class="tag ${x.gap >= 4 ? 't-bad' : 't-wait'}">수업일 ${x.gap}일</span></td>
+    <p class="muted">수업에 2번 이상 이어서 안 온 아이예요. 아프다는 문자가 왔던 아이도 나와요. 주말·공휴일·휴관일, 직접 등록한 결석, 알려 준 여행 날짜는 빼고 세요. 통화하고 [결석 등록]을 하면 목록에서 빠져요.</p>
+    <div class="scroll"><table><tr><th>이름</th><th>나이·학년</th><th>마지막 출석</th><th>안 온 수업</th><th>보호자 번호</th><th></th></tr>
+    ${list.map(x => `<tr><td><b>${esc(x.s.name)}</b></td><td>${ageKey(x.s) ? ageKey(x.s) + '세 ' : ''}${esc(gradeOf(x.s))}</td><td>${x.last ? x.last.slice(5).replace('-', '/') : '등록 뒤 아직 안 옴'}</td>
+      <td><span class="tag ${x.gap >= 4 ? 't-bad' : 't-wait'}">수업 ${x.gap}번</span>${x.sick ? ` <span class="muted">아프다고 문자 온 날 ${x.sick}번 포함</span>` : ''}</td>
       <td>${x.s.phones.map((ph, i) => `${esc(plab(x.s, i))} <b>${esc(prettyPhone(normPhone(ph)))}</b>`).join('<br>')}</td>
       <td><button class="btn small ghost" data-cs="${x.s.id}">✉️ 문자</button> <button class="btn small" data-ca="${x.s.id}">결석 등록</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">전화할 아이가 없어요 👍</td></tr>'}
     </table></div>`;
@@ -1208,8 +1244,8 @@ function editStudent(s){
     q('#fQLeft').onclick = () => (s.status === 'LEFT' ? toast('이미 퇴관이에요 · 사유는 위 칸에서 고쳐요') : quick('LEFT', `${s.name} 퇴관 사유를 적어 주세요\n(이번 달까지는 수련비 · 미납 · 띠 명단에 남고, 다음 달부터 빠져요)`, true));
     q('#fQDel').onclick = async () => {
       if (!confirm(`${s.name} 원생을 완전히 지울까요?\n\n잘못 넣었거나 시험으로 넣은 원생일 때만 지워 주세요.\n그만둔 원생은 「퇴관」을 눌러야 기록(사유)이 남아요.`)) return;
-      if (!confirm('정말 지울까요? 되돌릴 수 없어요.')) return;
-      try { await deleteDoc(doc(db, 'students', s.id)); toast(`${s.name} 지웠어요`); closeModal(); } catch (e){ toast('지우기 실패: ' + (e.code || e.message)); }
+      if (!confirm('정말 지울까요?')) return;
+      try { const old = await getDoc(doc(db, 'students', s.id)); const b = writeBatch(db); if (old.exists()) b.set(doc(db, 'trash', s.id), { at: Date.now(), name: s.name, data: old.data() }); b.delete(doc(db, 'students', s.id)); await b.commit(); toast(`${s.name} 지웠어요 · 위의 [백업]에서 되살릴 수 있어요`); closeModal(); } catch (e){ toast('지우기 실패: ' + (e.code || e.message)); }
     };
   }
   r.querySelector('#fSave').onclick = async () => {
@@ -1234,7 +1270,8 @@ function editStudent(s){
       order: s.order || 0, attendNo: no, school: r.querySelector('#fSchool').value.trim(), fee: s.fee || 0,
       belt: normBelt(r.querySelector('#fBelt').value), beltManual: r.querySelector('#fLock').checked, jumpGrade: r.querySelector('#fJump').value,
       ...(normBelt(r.querySelector('#fBelt').value) !== normBelt(s.belt) || r.querySelector('#fLock').checked !== !!s.beltManual ? { beltAt: Date.now() } : {}),
-      updatedAt: serverTimestamp() };
+      ...(isNew ? { joinedAt: Date.now() } : {}), updatedAt: serverTimestamp() };
+    if (!isNew && !(await askFeeFrom(s, { ...s, ...data }))) return;
     try {
       if (isNew) await addDoc(collection(db, 'students'), data); else await setDoc(doc(db, 'students', s.id), data, { merge: true });
       // 형제(같은 형제 묶음)는 보호자 번호를 똑같이 맞춤
@@ -1516,6 +1553,18 @@ function absRange(t, base){
   if ((m = t.match(/(\d{1,2})\s*[\/월]\s*(\d{1,2})\s*일?/))){ const d = mk(+m[1], +m[2]); return [d, d]; }
   if ((m = t.match(/(\d{1,2}|하루|이틀|사흘|나흘|닷새)\s*(?:일)?\s*(?:간|동안|정도)/))){ const n = { 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5 }[m[1]] || +m[1]; if (n >= 1 && n <= 20) return [base, absNthClass(base, n)]; }
   if (/이번\s*주/.test(t)){ let x = base; for (let i = 0; i < 6 && new Date(x + 'T12:00:00').getDay() !== 5; i++) x = shiftDay(x, 1); return [base, x]; }
+  // 12/23 다음 주 · 요일로 적은 문자: '다음주 여행', '목요일부터', '다음주 수~금'
+  const NW = /다음\s*주|담\s*주|차주/.test(t), mon = shiftDay(base, -((new Date(base + 'T12:00:00').getDay() + 6) % 7)), WD = '월화수목금토일';
+  const w1 = t.match(/([월화수목금토일])(?:요일)?\s*(?:~|∼|-|부터|에서)\s*([월화수목금토일])(?:요일|\s*까지)/), w2 = t.match(/([월화수목금토일])요일/);
+  if (NW || w1 || w2){
+    const wk0 = NW ? shiftDay(mon, 7) : mon;
+    if (!w1 && !w2) return [wk0, shiftDay(wk0, 4)];
+    const past = !NW && /(아팠|못\s*갔|쉬었|결석했|빠졌)/.test(t), A = WD.indexOf((w1 || w2)[1]); let a = shiftDay(wk0, A);
+    if (!NW && !past && a < base) a = shiftDay(a, 7);
+    if (past && a > base) a = shiftDay(a, -7);
+    if (!w1) return [a, a];
+    let b = shiftDay(a, (WD.indexOf(w1[2]) - A + 7) % 7); return [a, b];
+  }
   const tod = /오늘/.test(t), tom = /내일/.test(t), mo = /모레/.test(t);
   if (mo) return [tod ? base : tom ? shiftDay(base, 1) : shiftDay(base, 2), shiftDay(base, 2)];
   if (tom) return [tod ? base : shiftDay(base, 1), shiftDay(base, 1)];
@@ -1529,7 +1578,8 @@ function absGuess(m){
   const w = (t.match(/독감|감기|장염|수족구|코로나|폐렴|골절|입원|수술|기침|구토|몸살|발열|고열|열|병원|여행|체험\s*학습|캠핑|가족\s*행사|시골/) || [])[0];
   const reason = w ? (w === '열' ? '발열' : w) : photo ? '사진 문자 (확인)' : ({ sick: '병결', trip: '여행', other: '부모님 연락' })[kind];
   const ids = (m.studentIds && m.studentIds.length) ? m.studentIds : S.students.filter(s => s.status !== 'LEFT' && (s.phones || []).some(ph => Repo_norm(ph) === Repo_norm(m.from || ''))).map(s => s.id);
-  return { kind, from, to, reason, ids, src: m.id };
+  const unsure = from === base && !/오늘|지금|아침|하루|이틀|사흘|나흘|\d\s*일/.test(t) && /다음\s*달|담\s*달|방학|나중|추후|연휴|주말/.test(t);   // 언제인지 못 읽음 → 확인
+  return { kind, from, to, reason, ids, src: m.id, unsure };
 }
 const Repo_norm = ph => String(ph || '').replace(/\D/g, '').replace(/^82/, '0');
 const absRangeTxt = g => g.from === g.to ? `${+g.from.slice(5, 7)}/${+g.from.slice(8)}` : `${+g.from.slice(5, 7)}/${+g.from.slice(8)}~${g.from.slice(5, 7) === g.to.slice(5, 7) ? '' : +g.to.slice(5, 7) + '/'}${+g.to.slice(8)}`;
@@ -1561,9 +1611,9 @@ async function holEditor(){
 /* 12/15 자동 병결 · 여행: 학부모 문자에 아프다·여행 같은 말이 있으면, 그 날부터 실제로 안 온 평일을 결석(병결·여행)으로 자동 등록.
    다시 등원한 날이 되면 그 전날까지만. 휴원일·주말은 빼요. 직접 등록한 결석은 덮어쓰지 않아요. 아이가 실제로 온 날은 자동 결석을 지워요. */
 const AUTO_ABS = { busy: false, t: null };
-function scheduleAutoAbs(){ clearTimeout(AUTO_ABS.t); AUTO_ABS.t = setTimeout(autoAbsRun, 5000); }
+function scheduleAutoAbs(){ clearTimeout(AUTO_ABS.t); AUTO_ABS.t = setTimeout(() => backupFirst().then(autoAbsRun), 5000); }
 async function autoAbsRun(){
-  if (AUTO_ABS.busy || !S.inbox || !S.students || !S.students.length) return; AUTO_ABS.busy = true;
+  if (TODO || AUTO_ABS.busy || !S.inbox || !S.students || !S.students.length) return; AUTO_ABS.busy = true;
   try {
     const td = today(), from = shiftDay(td, -40), hour = new Date().getHours();
     try { const h = await getDoc(doc(db, 'config', 'holidays')); CS.hol = (h.exists() && h.get('days')) || CS.hol || {}; } catch (e) {}
@@ -1582,22 +1632,30 @@ async function autoAbsRun(){
       if (ids.length > 1){ const named = ids.filter(id => { const s = S.students.find(x => x.id === id); const n = s.name || ''; return n && (m.body.includes(n) || (n.length === 3 && m.body.includes(n.slice(1)))); }); if (named.length) ids = named; }
       if (ids.length !== 1){ if (!m.absNeed) msgUpd.set(m.id, { absNeed: ids.length ? '형제 중 누구인지 확인 필요' : '원생 번호를 못 찾음' }); continue; }
       const sid = ids[0], s = S.students.find(x => x.id === sid);
-      const days = []; let d = g.from, n = 0;
+      if (g.unsure){ if (m.absNeed !== '언제인지 날짜를 못 읽었어요') msgUpd.set(m.id, { absNeed: '언제인지 날짜를 못 읽었어요' }); continue; }
+      const dows = classDows(s);   // 원래 오는 요일만 세요
+      if (!dows){ const t = `오는 요일이 안 적혀 있어요 (수련비 표에서 ${s.wk || '수업'} 옆 칸에 월수금처럼 적어 주세요)`; if (m.absNeed !== t) msgUpd.set(m.id, { absNeed: t }); continue; }
+      const mine = () => [...absMap].filter(([, a]) => a.auto && a.src === m.id && a.studentId === sid);
+      const days = []; let d = g.from, n = 0, back = '';
       // 그 날부터 실제로 안 온 평일을 차례로 — 등원한 날이 나오면 멈춤 (오늘은 수업이 끝난 저녁 7시 뒤에만 셈)
       while (n < 60 && d <= td){
         n++;
         if (!isOff(d)){
-          if (came.has(sid + '|' + d)) break;
+          if (came.has(sid + '|' + d)){ back = d; break; }
           if (d === td && hour < 19) break;
-          days.push(d);
+          if (dows.includes(dowOf(d))) days.push(d);
         }
         d = shiftDay(d, 1);
       }
       const cap = g.kind === 'sick' ? 15 : 10; const use = days.slice(0, cap);
       use.forEach(day => { const id = `${day}_${sid}`; if (absMap.has(id)) return;
-        b.set(doc(db, 'absences', id), { day, studentId: sid, name: s.name, reason: g.reason + ' (문자 자동)', kind: g.kind, auto: true, src: m.id, createdAt: serverTimestamp() }); absMap.set(id, { auto: true }); nAdd++; });
+        b.set(doc(db, 'absences', id), { day, studentId: sid, name: s.name, reason: g.reason + ' (문자 자동)', kind: g.kind, auto: true, src: m.id, till: g.to, createdAt: serverTimestamp() }); absMap.set(id, { auto: true, src: m.id, studentId: sid, day, till: g.to }); nAdd++; });
+      // 등원 기록이 늦게 들어왔으면, 다시 나온 날 뒤에 붙어 있던 자동 결석도 빼요 (최근 7일만 · 지난 정산은 그대로)
+      if (back) mine().forEach(([id, a]) => { if (a.day > back && a.day >= shiftDay(td, -7)){ b.delete(doc(db, 'absences', id)); absMap.delete(id); nDel++; } });
+      mine().forEach(([id, a]) => { if (a.till !== g.to){ b.set(doc(db, 'absences', id), { till: g.to }, { merge: true }); a.till = g.to; } });
+      const got = mine().map(([, a]) => a.day).sort();
       const k = g.kind === 'sick' ? '병결' : '여행';
-      const label = use.length ? `자동 ${k} ${use.length}일 (${dayRanges(use)})` : `자동 ${k} 대기 (${absRangeTxt(g)}부터 결석하면 등록)`;
+      const label = got.length ? `자동 ${k} ${got.length}일 (${dayRanges(got)})` : `자동 ${k} 대기 (${absRangeTxt(g)}부터 결석하면 등록)`;
       if (m.absAuto !== label) msgUpd.set(m.id, { absAuto: label, absNeed: deleteField() });
     }
     msgUpd.forEach((v, id) => b.set(doc(db, 'inbox', id), v, { merge: true }));
@@ -2083,7 +2141,8 @@ function tuCalc(){
    const key = a.studentId + '|' + a.day.slice(0, 7); let o = absBy.get(key); if (!o) absBy.set(key, o = { sick: [], trip: [] }); o[k].push(a.day); });
   // 형제가 한 줄에 합쳐서 낸 경우(예: 김동현 335,000원): 나머지 형제도 그 달 납부로 봐요
   const fams = familyGroups(S.students.filter(s => s.status !== 'LEFT')), sibSet = new Set(fams.flatMap(g => g.map(k => k.id)));
-  const cover = new Map(), feeOf = (s, m) => { const r = tuRow(m, s.id); return (r.fee != null && r.fee !== '') ? +r.fee : (s.fee || feeRule(s, sibSet.has(s.id))); };
+  const cover = new Map(), keptOf = (s, m) => { const r = tuRow(m, s.id), k = m < thisMonth() && TU.docs[m] && TU.docs[m].snap; return (r.fee == null || r.fee === '') && k && k[s.id] != null ? +k[s.id] : null; },
+    feeOf = (s, m) => { const r = tuRow(m, s.id), k = keptOf(s, m); return (r.fee != null && r.fee !== '') ? +r.fee : k != null ? k : (s.fee || feeRule(s, sibSet.has(s.id))); };
   fams.forEach(g => months.forEach(m => {
     const payer = g.find(s => tuRow(m, s.id).paid);   // 12/15 형제 중 한 명이라도 납부면 형제 모두 납부
     if (payer) g.forEach(s => { if (s !== payer && !tuRow(m, s.id).paid) cover.set(s.id + '|' + m, payer.name); });
@@ -2093,7 +2152,7 @@ function tuCalc(){
     let carry = 0, carryNote = '';
     months.forEach(m => {
       const r = tuRow(m, s.id), shown = tuShown(s, m);
-      const fee = feeOf(s, m), feeAuto = !(r.fee != null && r.fee !== '') && !s.fee, feeWhy = feeAuto ? feeRuleTxt(s, sibSet.has(s.id)) : '';
+      const fee = feeOf(s, m), kept = keptOf(s, m) != null, feeAuto = kept || (!(r.fee != null && r.fee !== '') && !s.fee), feeWhy = kept ? '그 달 금액 그대로' : feeAuto ? feeRuleTxt(s, sibSet.has(s.id)) : '';
       const o = absBy.get(s.id + '|' + m) || { sick: [], trip: [] };
       const sickN = Math.min(o.sick.length, cfg.sickMax), tripN = Math.min(o.trip.length, cfg.tripMax);
       const ded = Math.max(sickN, tripN) * cfg.perDay;   // 병결·여행이 같은 달에 같이 있으면 더 큰 쪽 하나만 차감
@@ -2119,6 +2178,60 @@ function tuCalc(){
   });
   return out;
 }
+/* 12/23 지난달 원비 지키기: 1월에 시범단 · 띠 · 수업 횟수 · 원비를 바꿔도 12월까지는 그때 금액 그대로.
+   달마다 tuition/<달>.snap[원생] 에 그 달 원비를 적어 둬요. 이번 달은 바뀌면 따라가고, 달이 지나면 굳어요.
+   이미 적힌 칸(rows)은 안 건드려요. */
+const SNAP = { t: null, busy: null, base: '' };
+/* 처음 채우는 지난달: 이미 시범단이 됐거나 원비를 올린 아이는 지금 금액이 그때 금액이 아닐 수 있어요.
+   그 달이나 그 전 달에 적힌 원비 · 낸 금액이 예전 금액이었으면 예전 금액으로 적어요. */
+function pastFee(s, m, f, sib){
+  const g = feeRule({ ...s, demo: false }, sib); if (f <= g) return f;
+  for (const x of Object.keys(TU.docs).filter(x => /^\d{4}-\d{2}$/.test(x) && x <= m).sort().reverse()){ const r = tuRow(x, s.id);
+    const v = r.fee != null && r.fee !== '' ? +r.fee : r.paid && r.amount != null && r.amount !== '' ? +r.amount : null; if (v == null || !v) continue;
+    return v <= g + 5000 ? g : f; }
+  return f;
+}
+function feeSnapSoon(){ if (TODO || S.driverOnly) return; clearTimeout(SNAP.t); SNAP.t = setTimeout(() => backupFirst().then(feeSnapRun).catch(e => console.warn('snap', e)), 4000); }
+function feeSnapRun(){
+  if (SNAP.busy) return SNAP.busy.then(() => feeSnapRun());
+  return SNAP.busy = (async () => {
+    if (!S.students.length) return;
+    if (!TU.on && SNAP.base !== today()){ const [q, c] = await Promise.all([getDocs(collection(db, 'tuition')), getDoc(doc(db, 'config', 'tuition'))]);
+      if (!TU.on){ TU.docs = {}; q.docs.forEach(d => TU.docs[d.id] = d.data()); TU.cfg = c.exists() ? c.data() : {}; TU.cfgOk = true; } SNAP.base = today(); }
+    if (TU.on && !(TU.loaded && TU.cfgOk)) for (let i = 0; i < 40 && !(TU.loaded && TU.cfgOk); i++) await new Promise(r => setTimeout(r, 250));
+    if (TU.on && !(TU.loaded && TU.cfgOk)) throw new Error('수련비를 아직 못 읽었어요');
+    const now = thisMonth(), sib = new Set(familyGroups(S.students.filter(s => s.status !== 'LEFT')).flatMap(g => g.map(k => k.id)));
+    for (const m of new Set([...Object.keys(TU.docs), now])){
+      if (!/^\d{4}-\d{2}$/.test(m) || m > now) continue;
+      const D = TU.docs[m] || {}, old = D.snap || {}, add = {};
+      S.students.forEach(s => { if (isStaff(s) || !tuShown(s, m)) return; const r = tuRow(m, s.id); if (r.fee != null && r.fee !== '') return;
+        const f = s.fee || feeRule(s, sib.has(s.id)); if (m < now ? old[s.id] == null : old[s.id] !== f) add[s.id] = m < now ? pastFee(s, m, f, sib.has(s.id)) : f; });
+      if (!Object.keys(add).length) continue;
+      await setDoc(doc(db, 'tuition', m), { snap: add, ...(m < now ? { snapLate: Object.fromEntries(Object.keys(add).map(k => [k, today()])) } : {}) }, { merge: true });   // snapLate = 달이 지난 뒤에 채운 것(나중에 가려낼 수 있게)
+      TU.docs[m] = { ...D, snap: { ...old, ...add } };
+    }
+  })().finally(() => { SNAP.busy = null; });
+}
+/* 원비가 달라지는 변경이면 몇 월부터인지 물어요. 다음 달부터면 이번 달은 지금 금액으로 적어 둬요. false = 취소 */
+async function askFeeFrom(s, after){
+  const sib = familyGroups(S.students.filter(x => x.status !== 'LEFT')).some(g => g.some(k => k.id === s.id));
+  const a = s.fee || feeRule(s, sib), b = after.fee || feeRule(after, sib);
+  if (a === b || isStaff(s)) return true;
+  try { await feeSnapRun(); } catch(e){ toast('지난달 원비를 지키지 못해서 저장을 멈췄어요. 인터넷을 확인하고 다시 해 주세요'); return false; }
+  const now = thisMonth(), nx = monthAdd(now, 1), o = document.createElement('div'); o.className = 'modal'; o.style.zIndex = 60;
+  o.innerHTML = `<div class="box" style="max-width:420px"><h2>${esc(s.name)} 원비가 바뀌어요</h2><p style="font-size:17px;margin:6px 0"><b>${won(a)}원 → ${won(b)}원</b></p><p class="muted">몇 월부터 바꿀까요? 그 전 달은 원래 금액 그대로예요.</p>
+    <div class="row" style="margin-top:12px"><button class="btn grow" data-f="now">${+now.slice(5)}월부터</button><button class="btn grow" data-f="next">${+nx.slice(5)}월부터</button></div><div class="row" style="margin-top:8px"><button class="btn ghost grow" data-f="">취소</button></div></div>`;
+  document.body.appendChild(o);
+  const v = await new Promise(res => { o.onclick = e => { const t = e.target.closest('[data-f]'); if (t) res(t.dataset.f); else if (e.target === o) res(''); }; }); o.remove();
+  if (!v) return false;
+  const r = tuRow(now, s.id), has = r.fee != null && r.fee !== '';
+  try {
+    if (v === 'next' && !has) await tuPut(now, s.id, { fee: a });
+    if (v === 'now' && has && !r.paid) await tuPut(now, s.id, { fee: b });
+  } catch(e){ toast('저장 못 했어요: ' + (e.code || e.message)); return false; }
+  return true;
+}
+async function tuPut(m, id, patch){ await setDoc(doc(db, 'tuition', m), { rows: { [id]: patch } }, { merge: true }); const D = TU.docs[m] = TU.docs[m] || {}; D.rows = { ...(D.rows || {}), [id]: { ...((D.rows || {})[id] || {}), ...patch } }; }
 // 미납 달 목록 (지난달까지 + 원하면 이번 달)
 // 12/4 미납 계산: 「조회 시작」 달부터 · 지난달분은 이번 달 5일부터 미납으로 (예전 미납정리 프로그램과 같게)
 const tuFrom = () => (TU.cfg && TU.cfg.unpaidFrom) || `${thisMonth().slice(0, 4)}-01`;
@@ -2134,7 +2247,7 @@ function tuUnpaid(C, withNow){
 const monthsText = ms => { const ys = new Set(ms.map(x => x.m.slice(0, 4))); return ms.map(x => ys.size > 1 ? `${x.m.slice(2, 4)}.${+x.m.slice(5)}` : +x.m.slice(5)).join('·') + '월'; };
 
 function tuStart(){
-  if (TU.on) return; TU.on = true;
+  if (TU.on) return; TU.on = true; TU.loaded = TU.cfgOk = false;
   TU.unsub.push(onSnapshot(collection(db, 'tuition'), snap => {
     TU.docs = {}; snap.docs.forEach(d => TU.docs[d.id] = d.data()); TU.loaded = true;
     const now = thisMonth();
@@ -2142,7 +2255,7 @@ function tuStart(){
     if (!TU.docs[now]) setDoc(doc(db, 'tuition', now), { rows: {}, createdMs: Date.now() }, { merge: true }).catch(() => {});
     tuAbsSub(); tuRefresh();
   }, e => toast('수련비를 못 읽었어요: ' + (e.code || e.message))));
-  TU.unsub.push(onSnapshot(doc(db, 'config', 'tuition'), d => { TU.cfg = d.exists() ? d.data() : {}; tuRefresh(); }, () => {}));
+  TU.unsub.push(onSnapshot(doc(db, 'config', 'tuition'), d => { TU.cfg = d.exists() ? d.data() : {}; TU.cfgOk = true; tuRefresh(); }, () => {}));
   if (!CS.hol || !Object.keys(CS.hol).length) getDoc(doc(db, 'config', 'holidays')).then(d => { CS.hol = (d.exists() && d.get('days')) || {}; tuRefresh(); }).catch(() => {});
 }
 function tuAbsSub(){
@@ -2261,11 +2374,15 @@ function rFee(p){
   const qi = $('#tuQ'); const qf = () => { TU.q = qi.value; render(); setTimeout(() => { const n = $('#tuQ'); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); };
   qi.addEventListener('input', e => { if (!e.isComposing) qf(); }); qi.addEventListener('compositionend', qf);
   p.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => { TU.f = b.dataset.tf; render(); });
-  p.querySelectorAll('.sin').forEach(inp => inp.addEventListener('change', () => { const id = inp.closest('tr').dataset.id; updateDoc(doc(db, 'students', id), { [inp.dataset.sk2]: inp.value.trim() }).then(() => toast('저장했어요')).catch(e => toast('저장 못 했어요: ' + (e.code || e.message))); }));
+  p.querySelectorAll('.sin').forEach(inp => inp.addEventListener('change', async () => { const id = inp.closest('tr').dataset.id, kid = S.students.find(x => x.id === id); if (inp.dataset.sk2 === 'wk' && kid && !(await askFeeFrom(kid, { ...kid, wk: inp.value.trim() }))){ inp.value = kid.wk || ''; return; } updateDoc(doc(db, 'students', id), { [inp.dataset.sk2]: inp.value.trim() }).then(() => toast('저장했어요')).catch(e => toast('저장 못 했어요: ' + (e.code || e.message))); }));
   p.querySelectorAll('.tin').forEach(inp => inp.addEventListener('change', async () => {
     const id = inp.closest('tr').dataset.id, k = inp.dataset.k; let v = inp.value.trim();
     if (k === 'fee' || k === 'amount') v = v === '' ? '' : Math.max(0, Math.round(+v.replace(/[^\d.]/g, '')));
     if (k === 'fee'){ // 원비는 이 달 + 앞으로의 기본 원비로
+      // 앞으로의 달을 고치면, 이번 달부터 그 전 달까지는 지금 금액으로 먼저 적어 둬요
+      if (v !== '' && m >= thisMonth()){ try { await feeSnapRun(); const kid = S.students.find(x => x.id === id);
+        for (let x = thisMonth(); x < m; x = monthAdd(x, 1)){ const c = C.get(id + '|' + x), rr = tuRow(x, id); if (rr.fee == null || rr.fee === '') await tuPut(x, id, { fee: c ? c.fee : (kid.fee || feeRule(kid, famOf.has(id))) }); } }
+        catch(e){ return toast('지난달 원비를 지키지 못해서 저장을 멈췄어요: ' + (e.code || e.message)); } }
       await tuSave(m, id, { fee: v });
       if (v !== '' && m >= thisMonth()) setDoc(doc(db, 'students', id), { fee: v }, { merge: true }).catch(() => {});
       return;
@@ -2757,6 +2874,7 @@ function feeRegModal(){
   r.querySelector('#frT').addEventListener('change', async e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = tr.dataset.id, s = S.students.find(x => x.id === id); let p = {};
     if (e.target.classList.contains('frw')) p = { wk: e.target.value }; else if (e.target.classList.contains('frd')) p = { demo: e.target.checked };
     else if (e.target.classList.contains('frf')){ const v = Math.round(+String(e.target.value).replace(/[^\d]/g, '') || 0); p = { fee: v }; }
+    if (!(await askFeeFrom(s, { ...s, ...p }))) return draw();
     try { await setDoc(doc(db, 'students', id), p, { merge: true }); Object.assign(s, p); toast(`${s.name} 저장했어요`); draw(); } catch(er){ toast('저장 못 했어요: ' + (er.code || er.message)); } });
   r.querySelector('#frCfg').onclick = () => { closeModal(); tuCfgModal(); };
   r.querySelector('#frC').onclick = closeModal;
@@ -2810,12 +2928,14 @@ function sibPickModal(){
   r.querySelector('#spGo').onclick = async () => { if (sel.size < 2) return toast('두 명 이상 골라 주세요'); await sibJoin([...sel]); closeModal(); };
 }
 async function sibJoin(ids){
+  try { await feeSnapRun(); } catch(e){ return toast('인터넷을 확인하고 다시 해 주세요'); }
   const kids = ids.map(id => S.students.find(s => s.id === id)).filter(Boolean);
   const key = (kids.find(s => s.siblingKey) || {}).siblingKey || ('f' + Date.now().toString(36));
   const b = writeBatch(db); kids.forEach(s => b.set(doc(db, 'students', s.id), { siblingKey: key, sibAlone: deleteField() }, { merge: true })); await b.commit();
   toast(`${kids.map(s => s.name).join(', ')} 형제로 묶었어요`);
 }
 async function sibSplit(ids){
+  try { await feeSnapRun(); } catch(e){ return toast('인터넷을 확인하고 다시 해 주세요'); }
   const kids = ids.map(id => S.students.find(s => s.id === id)).filter(Boolean);
   if (!confirm(`${kids.map(s => s.name).join(', ')} 형제 묶음을 풀까요?\n보호자 번호가 같아도 형제로 보지 않아요 (형제 할인도 빠져요).`)) return;
   const b = writeBatch(db); kids.forEach(s => b.set(doc(db, 'students', s.id), { siblingKey: '', sibAlone: true }, { merge: true })); await b.commit(); toast('형제 묶음을 풀었어요');
@@ -2990,7 +3110,7 @@ function tuCfgModal(){
     <p class="muted">병결·여행이 같은 달에 같이 있으면 <b>더 큰 쪽 하나만</b> 차감해요. 결석 사유가 병결·여행인 날만 차감돼요. 출결의 [결석 · 받은 문자] 탭에서 결석을 등록할 때 종류를 고르면 되고, 전화 후 폰에서 적은 사유(감기·여행 등)도 알아서 나눠요.</p>
     <div class="row" style="margin-top:14px"><div class="grow"></div><button class="btn ghost" id="cfC">취소</button><button class="btn" id="cfOk">저장</button></div>`);
   r.querySelector('#cfC').onclick = closeModal;
-  r.querySelector('#cfOk').onclick = async () => { const n = (id, d) => { const v = +r.querySelector(id).value; return isNaN(v) ? d : v; };
+  r.querySelector('#cfOk').onclick = async () => { try { await feeSnapRun(); } catch(e){ return toast('지난달 원비를 지키지 못해서 저장을 멈췄어요. 다시 눌러 주세요'); } const n = (id, d) => { const v = +r.querySelector(id).value; return isNaN(v) ? d : v; };
     await setDoc(doc(db, 'config', 'tuition'), { demoFee: n('#cf10', c.demoFee), base5: n('#cf6', c.base5), base3: n('#cf7', c.base3), beltFee: n('#cf8', c.beltFee), sibDisc: n('#cf9', c.sibDisc), perDay: n('#cf2', c.perDay), sickMax: n('#cf3', c.sickMax), tripMax: n('#cf4', c.tripMax), bank: r.querySelector('#cf5').value.trim() }, { merge: true });
     closeModal(); toast('저장했어요'); };
 }
@@ -3495,9 +3615,13 @@ const busDir = r => r.dir === 'out' ? '하원' : '등원';
 function busStart(){
   if (BUS.on) return; BUS.on = true;
   onSnapshot(collection(db, 'routes'), s => { BUS.routes = s.docs.map(d => ({ id: d.id, ...d.data() })).sort(busSort); busRefresh(); }, e => toast('노선을 못 읽었어요: ' + (e.code || e.message)));
-  onSnapshot(query(collection(db, 'runs'), where('day', '==', today())), s => { BUS.runs = {}; s.docs.forEach(d => BUS.runs[d.get('routeId')] = { id: d.id, ...d.data() }); busRefresh(true); }, () => {});
-  onSnapshot(query(collection(db, 'absences'), where('day', '==', today())), s => { BUS.abs = new Set(s.docs.map(d => d.get('studentId'))); busRefresh(); }, () => {});
+  busDaySub();
   onSnapshot(doc(db, 'config', 'bus'), d => { BUS.cfg = d.exists() ? d.data() : {}; busRefresh(); }, () => {});
+}
+function busDaySub(){
+  (BUS.dayUn || []).forEach(u => u()); BUS.runs = {}; BUS.abs = new Set();
+  BUS.dayUn = [onSnapshot(query(collection(db, 'runs'), where('day', '==', today())), s => { BUS.runs = {}; s.docs.forEach(d => BUS.runs[d.get('routeId')] = { id: d.id, ...d.data() }); busRefresh(true); }, () => {}),
+  onSnapshot(query(collection(db, 'absences'), where('day', '==', today())), s => { BUS.abs = new Set(s.docs.map(d => d.get('studentId'))); busRefresh(); }, () => {})];
 }
 function busRefresh(liveOnly){
   if (BUS.drive) driveDraw();
@@ -4357,6 +4481,115 @@ function lfSms(m, mis, theme, w){
     const now = Date.now(); await addDoc(collection(db, 'bulk'), { title: `🌱 ${+m.slice(5)}월 ${w}주차 라이프 스킬 ${list.length}통`, createdMs: now, lastMs: now, status: 'PENDING', items: list, results: {} });
     closeModal(); toast(`${list.length}통 보내기 시작 (문자 폰)`); };
 }
+
+/* ═════════════ 백업 (12/23) ═════════════
+   PC 화면을 열면 하루 한 번 저절로 서버의 backup/<날짜> 에 담아요 (14일치 보관). 도장 계정만 볼 수 있어요.
+   되살리기는 없어진 것 · 바뀐 것을 먼저 세어 보여 주고, 고른 것만 해요. 되살리기 직전 모습도 따로 담아 둬요. */
+const BKC = [['students', '원생'], ['tuition', '수련비'], ['absences', '결석 기록'], ['events', '등원 · 하원'], ['staffWork', '지도진 출결'], ['groups', '문자 그룹'], ['routes', '차량 노선'], ['growth', '성장 기록'], ['notes', '관찰일지'], ['life', '라이프 스킬'], ['edu', '인성교육'], ['notices', '오늘 안내'], ['busreq', '차량 신청'], ['spreq', '특강 신청'], ['config', '설정']];
+const BKF = ['name','grade','age','ageYear','phones','phoneLabels','memo','siblingKey','sibAlone','demo','status','statusReason','joinedMonth','leftMonth','leaveMonth','attendNo','school','fee','belt','beltManual','beltAt','jumpGrade','jumpAt','mom','dad','wk','wd','joinedAt'];
+const bkEnc = v => v instanceof Timestamp ? { __ts: [v.seconds, v.nanoseconds] } : Array.isArray(v) ? v.map(bkEnc) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, bkEnc(v[k])])) : v;
+const bkDec = v => Array.isArray(v) ? v.map(bkDec) : v && typeof v === 'object' ? (v.__ts ? new Timestamp(v.__ts[0], v.__ts[1]) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bkDec(x)]))) : v;
+async function bkTake(evDays){
+  const c = {}, from = shiftDay(today(), -evDays);
+  for (const [n] of BKC){ const q = await getDocs(n === 'events' ? query(collection(db, n), where('day', '>=', from)) : collection(db, n)); c[n] = {}; q.docs.forEach(d => c[n][d.id] = bkEnc(d.data())); }
+  if (!Object.keys(c.students).length) throw new Error('원생 명단이 비어 있어서 백업을 멈췄어요');
+  return { app: 'jungdo-attend', v: 1, at: Date.now(), from, c };
+}
+async function bkStore(id, data){
+  const t = JSON.stringify(data), N = 300000, parts = Math.ceil(t.length / N);
+  for (let i = 0; i < parts; i++) await setDoc(doc(db, 'backup', id, 'p', String(i).padStart(3, '0')), { s: t.slice(i * N, (i + 1) * N) });
+  await setDoc(doc(db, 'backup', id), { at: data.at, parts, len: t.length, n: Object.fromEntries(Object.entries(data.c).map(([k, v]) => [k, Object.keys(v).length])) });   // 맨 끝에 적어서, 이 칸이 있으면 다 담긴 거예요
+}
+async function bkLoad(id){
+  const h = await getDoc(doc(db, 'backup', id)); if (!h.exists()) throw new Error('백업이 없어요');
+  const q = await getDocs(collection(db, 'backup', id, 'p')), t = q.docs.sort((a, b) => a.id.localeCompare(b.id)).slice(0, h.get('parts')).map(d => d.get('s')).join('');
+  if (t.length !== h.get('len')) throw new Error('백업이 온전하지 않아요. 다른 날짜를 골라 주세요');
+  return JSON.parse(t);
+}
+const BKS = { t: null, day: '', p: null };
+function backupSoon(){ if (TODO || S.driverOnly || BKS.day === today()) return; clearTimeout(BKS.t); BKS.t = setTimeout(() => backupDaily().catch(e => { console.warn('backup', e); toast('오늘 백업을 못 했어요: ' + (e.code || e.message)); BKS.day = ''; }), 20000); }
+// 저절로 하는 저장(지난달 원비 적기 · 자동 결석)은 그날 백업이 끝난 다음에 해요. 백업을 못 해도 40초 뒤에는 이어 가요
+const backupFirst = () => TODO ? Promise.resolve() : Promise.race([backupDaily().catch(() => {}), new Promise(r => setTimeout(r, 40000))]);
+function backupDaily(){ if (BKS.p) return BKS.p; if (BKS.day === today()) return Promise.resolve(); return BKS.p = backupRun().finally(() => { BKS.p = null; }); }
+async function backupRun(){
+  try { const id = today();
+    if (!(await getDoc(doc(db, 'backup', id))).exists()) await bkStore(id, await bkTake(14));
+    const all = (await getDocs(collection(db, 'backup'))).docs.map(d => d.id).filter(x => /^\d{4}-\d\d-\d\d/.test(x)), lim = shiftDay(id, -14);
+    for (const x of all) if (x.slice(0, 10) < lim){ const q = await getDocs(collection(db, 'backup', x, 'p')); for (const d of q.docs) await deleteDoc(d.ref); await deleteDoc(doc(db, 'backup', x)); }
+    BKS.day = id;
+  } catch(e){ BKS.day = ''; throw e; }
+}
+async function backupModal(){
+  const r = modal(`<h2>백업 · 되살리기</h2><p class="muted" style="margin-top:0">PC 화면을 열면 하루 한 번 저절로 담아요 (14일치). 원생 · 수련비 · 결석 · 등하원 · 설정이 들어가요.</p>
+    <div class="row" style="margin-bottom:10px"><button class="btn" id="bkNow">지금 백업하기</button><button class="btn ghost" id="bkFile">파일로 받기</button><label class="btn ghost">파일에서 되살리기<input type="file" id="bkUp" accept=".json" hidden></label></div>
+    <p id="bkMsg" class="muted"></p><div id="bkList"><p class="muted">읽는 중…</p></div>
+    <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn ghost" id="bkX">닫기</button></div>`);
+  const msg = t => { r.querySelector('#bkMsg').textContent = t; }, fail = e => msg('못 했어요: ' + (e.code || e.message));
+  r.querySelector('#bkX').onclick = closeModal;
+  const list = async () => { const [q, t] = await Promise.all([getDocs(collection(db, 'backup')), getDocs(collection(db, 'trash'))]);
+    r.querySelector('#bkList').innerHTML = `<h3>담아 둔 백업</h3><div class="scroll" style="max-height:32vh"><table><tr><th>날짜</th><th>원생</th><th>결석</th><th>등하원</th><th></th></tr>${q.docs.sort((a, b) => b.get('at') - a.get('at')).map(d => { const n = d.get('n') || {}; return `<tr><td>${new Date(d.get('at')).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${/before/.test(d.id) ? ' <span class="muted">되살리기 직전</span>' : ''}</td><td>${n.students || 0}명</td><td>${n.absences || 0}건</td><td>${n.events || 0}건</td><td><button class="btn small ghost" data-bko="${d.id}">열어 보기</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">아직 없어요</td></tr>'}</table></div>
+      ${t.docs.length ? `<h3>지운 원생</h3><div class="kids">${t.docs.map(d => `<button class="kid" data-bkt="${d.id}">${esc(d.get('name'))} <span class="muted">${dayOf(d.get('at'))} 지움 · 되살리기</span></button>`).join('')}</div>` : ''}`; };
+  list().catch(fail);
+  r.querySelector('#bkNow').onclick = async () => { msg('담는 중…'); try { const d = await bkTake(14); await bkStore(today(), d); BKS.day = today(); msg('다 담았어요'); await list(); } catch(e){ fail(e); } };
+  r.querySelector('#bkFile').onclick = async () => { msg('모으는 중…'); try { const d = await bkTake(400); bkDownload(`jungdo_backup_${today()}.json`, new Blob([JSON.stringify(d)], { type: 'application/json' })); msg('파일로 내려받았어요. 이름과 전화번호가 들어 있으니 남에게 보내지 마세요'); } catch(e){ fail(e); } };
+  r.querySelector('#bkUp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (d.app !== 'jungdo-attend' || !d.c) throw new Error('이 프로그램의 백업 파일이 아니에요'); await bkRestore(d); } catch(er){ fail(er); } };
+  r.querySelector('#bkList').onclick = async e => { const o = e.target.closest('[data-bko]'), t = e.target.closest('[data-bkt]');
+    try { if (o){ msg('여는 중…'); await bkRestore(await bkLoad(o.dataset.bko)); }
+      if (t){ const d = await getDoc(doc(db, 'trash', t.dataset.bkt)); if (!d.exists() || !confirm(`${d.get('name')} 원생을 되살릴까요?`)) return; if ((await getDoc(doc(db, 'students', d.id))).exists()) return msg('이미 명단에 있어요');
+        const b = writeBatch(db); b.set(doc(db, 'students', d.id), d.get('data')); b.delete(d.ref); await b.commit(); msg('되살렸어요'); await list(); } } catch(er){ fail(er); } };
+}
+async function bkRestore(data){
+  const now = await bkTake(Math.max(1, Math.round((Date.now() - new Date(data.from + 'T00:00:00')) / 864e5) + 1)), plan = {};
+  const pick = (n, x) => n === 'students' ? Object.fromEntries(BKF.filter(k => k in x).map(k => [k, x[k]])) : x;
+  BKC.forEach(([n]) => { const A = data.c[n] || {}, B = now.c[n] || {}; plan[n] = { gone: Object.keys(A).filter(k => !B[k]), diff: Object.keys(A).filter(k => B[k] && JSON.stringify(pick(n, A[k])) !== JSON.stringify(pick(n, B[k]))) }; });
+  const r = modal(`<h2>${new Date(data.at).toLocaleString('ko-KR')} 백업</h2><p class="muted" style="margin-top:0">지금과 비교한 거예요. 되살릴 것만 고르세요. 백업한 뒤에 새로 생긴 것은 지우지 않아요.</p>
+    <div class="scroll" style="max-height:50vh"><table><tr><th></th><th>없어진 것</th><th>바뀐 것 (백업 때로 되돌리기)</th></tr>${BKC.filter(([n]) => plan[n].gone.length || plan[n].diff.length).map(([n, l]) => `<tr><td><b>${l}</b></td><td>${plan[n].gone.length ? `<label><input type="checkbox" class="bkr" data-n="${n}" data-w="gone"> ${plan[n].gone.length}건 되살리기</label>` : '-'}</td><td>${plan[n].diff.length ? `<label><input type="checkbox" class="bkr" data-n="${n}" data-w="diff"> ${plan[n].diff.length}건</label>` : '-'}</td></tr>`).join('') || '<tr><td colspan="3">지금과 똑같아요</td></tr>'}</table></div>
+    <p class="muted" id="brM">원생의 골드 · 캐릭터 · 레벨은 바꾸지 않아요 (지워진 원생을 되살릴 때는 같이 돌아와요).</p>
+    <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn ghost" id="brX">취소</button><button class="btn" id="brGo">고른 것 되살리기</button></div>`);
+  r.querySelector('#brX').onclick = closeModal;
+  r.querySelector('#brGo').onclick = async () => { const sel = [...r.querySelectorAll('.bkr:checked')].map(c => [c.dataset.n, c.dataset.w]); if (!sel.length) return toast('되살릴 것을 고르세요');
+    if (!confirm('고른 것을 백업 때 모습으로 되살릴까요?\n지금 모습도 따로 담아 두고 시작해요.')) return;
+    const M = r.querySelector('#brM'); r.querySelector('#brGo').disabled = true;
+    try { M.textContent = '지금 모습을 담는 중…'; const h = new Date(); await bkStore(`${today()}-before-${pad(h.getHours())}${pad(h.getMinutes())}${pad(h.getSeconds())}`, now);
+      let b = writeBatch(db), n = 0, tot = 0;
+      for (const [c, w] of sel) for (const id of plan[c][w]){ const v = bkDec(w === 'diff' ? pick(c, data.c[c][id]) : data.c[c][id]); if (c === 'students' && w === 'diff') b.set(doc(db, c, id), v, { merge: true }); else b.set(doc(db, c, id), v); tot++; if (++n >= 100){ await b.commit(); b = writeBatch(db); n = 0; M.textContent = `${tot}건 되살리는 중…`; } }
+      if (n) await b.commit(); closeModal(); toast(`${tot}건 되살렸어요`); }
+    catch(e){ M.textContent = '중간에 멈췄어요: ' + (e.code || e.message) + ' · 다시 눌러도 괜찮아요'; r.querySelector('#brGo').disabled = false; } };
+}
+
+/* ═════════════ 올인원 홈 '오늘 할 일' 숫자 (12/23) ═════════════
+   홈 화면이 이 화면을 안에서 열면(?todo=1) 같은 계산으로 숫자만 세서 돌려줘요. 아무것도 저장하지 않아요. */
+function todoPost(d){ try { if (parent !== window) parent.postMessage({ jdTodo: 1, ...d }, location.origin); } catch(e){} }
+let todoUser = null;
+async function todoStart(user){
+  todoUser = user; if (/@jungdo\.(driver|parent)$/i.test(user.email || '')) return todoPost({ login: true });
+  $('#app').classList.add('hidden'); todoPost({ busy: true }); const now = Date.now(), out = {};
+  const part = async (k, f) => { try { out[k] = await f(); } catch(e){ console.warn('todo', k, e); out[k] = null; } };   // 못 센 것은 0이 아니라 null
+  let ok = true; try { S.students = (await getDocs(collection(db, 'students'))).docs.map(toStudent); if (!S.students.length) throw new Error('원생 명단이 비었어요'); } catch(e){ ok = false; }
+  if (!ok) return todoPost({ fail: true });
+  await Promise.all([
+    part('call', async () => { S.todayEv = (await getDocs(query(collection(db, 'events'), where('day', '==', today())))).docs.map(d => d.data()); await loadCall(); return callList().length; }),
+    part('sms', async () => { const from = now - 10 * 864e5; const [i, b, h] = await Promise.all([getDocs(query(collection(db, 'inbox'), where('at', '>=', from), orderBy('at', 'desc'), limit(600))), getDocs(query(collection(db, 'bulk'), where('createdMs', '>=', from), orderBy('createdMs', 'desc'), limit(150))), getDoc(doc(db, 'config', 'pcChat'))]);
+      return todoSms(i.docs.map(d => d.data()), b.docs.map(d => d.data()), (h.exists() && h.get('hidden')) || {}); }),
+    part('req', async () => { const [q, a, o, k] = await Promise.all([getDocs(collection(db, 'busreq')), getDocs(collectionGroup(db, 'abs')), getDocs(collectionGroup(db, 'ok')), getDoc(doc(db, 'config', 'busAck'))]);
+      const okm = new Map(); o.docs.forEach(d => okm.set(d.ref.path.split('/')[1] + '|' + d.id, d.data().at));
+      const wait = a.docs.filter(d => { const x = d.data(); return !x.cancel && x.type !== 'etc' && (x.files || []).length && okm.get(d.ref.path.split('/')[1] + '|' + d.id) !== x.at; }).length;
+      const ack = k.exists() ? k.get('d') || {} : null; return wait + q.docs.filter(d => { const x = d.data(); return ack ? ack[d.id] !== x.at && !(x.cancel && !ack[d.id]) : x.at > now - 2 * 864e5; }).length; }),
+    part('unpaid', async () => { const [t, c, h] = await Promise.all([getDocs(collection(db, 'tuition')), getDoc(doc(db, 'config', 'tuition')), getDoc(doc(db, 'config', 'holidays'))]);
+      TU.docs = {}; t.docs.forEach(d => TU.docs[d.id] = d.data()); TU.cfg = c.exists() ? c.data() : {}; CS.hol = (h.exists() && h.get('days')) || {};
+      TU.ab = (await getDocs(query(collection(db, 'absences'), where('day', '>=', (tuMonths()[0] || thisMonth()) + '-01')))).docs.map(d => d.data());
+      return tuUnpaid(tuCalc(), false).length; }),
+  ]);
+  todoPost({ n: out, at: Date.now() });
+}
+/* 마지막 말이 부모님 말이고 '처리 완료'도 안 한 번호 수 */
+function todoSms(inbox, bulk, hidden){
+  const m = new Map(), put = (p, at, me, done) => { p = normPhone(p); if (p.length < 10 || at <= (hidden[p] || 0)) return; const o = m.get(p); if (!o || at > o.at) m.set(p, { at, me, done }); };
+  inbox.forEach(x => { put(x.from, x.at || 0, x.dir === 'out', !!x.handled); if (x.reply) put(x.from, x.replyAt || (x.at || 0) + 1, true); });
+  bulk.filter(j => (j.items || []).length === 1).forEach(j => put(j.items[0].p, j.createdMs || 0, true));
+  return [...m].filter(([p, o]) => !o.me && !o.done && /^01/.test(p)).length;
+}
+addEventListener('message', e => { if (TODO && e.origin === location.origin && e.data && e.data.jdTodoAsk && todoUser) todoStart(todoUser); });
 
 function exportXlsx(rows, file, sheet){
   const w = (rows[0] || []).map((_, c) => Math.min(40, Math.max(5, ...rows.map(r => String(r[c] == null ? '' : r[c]).length * 1.6 + 2)))); return exportBook([[sheet, rows, w]], file);
