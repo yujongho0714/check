@@ -552,14 +552,35 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                 run {
                     Text("누구예요?", fontSize = 32.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(16.dp))
-                    list.forEach { st ->
-                        GameButton(
-                            st.name,
-                            onClick = { padChoices = null; if (clocksIn(st)) staffSel = st else { withSibs = emptySet(); openKid(st); claimGiftFor(st) } },
-                            modifier = Modifier.widthIn(min = 260.dp).height(84.dp).padding(vertical = 4.dp),
-                            fontSize = 32.sp, sound = null,
-                            leading = { if (!clocksIn(st)) RankImage(st.level, 52.dp) },
-                        )
+                    // 12/22 같은 번호를 쓰는 지도진(예: 아이가 다니는 차량 선생님)은 오른쪽에 '선생님'으로 따로
+                    val kids = list.filter { !clocksIn(it) }
+                    val teachers = list.filter { clocksIn(it) }
+                    @Composable fun kidBtn(st: Student) = GameButton(
+                        st.name,
+                        onClick = { padChoices = null; withSibs = emptySet(); openKid(st); claimGiftFor(st) },
+                        modifier = Modifier.widthIn(min = 260.dp).height(84.dp).padding(vertical = 4.dp),
+                        fontSize = 32.sp, sound = null,
+                        leading = { RankImage(st.level, 52.dp) },
+                    )
+                    @Composable fun teacherBtn(st: Student) = GameButton(
+                        st.name,
+                        onClick = { padChoices = null; staffSel = st },
+                        modifier = Modifier.widthIn(min = 260.dp).height(84.dp).padding(vertical = 4.dp),
+                        fontSize = 32.sp, sound = null,
+                    )
+                    if (kids.isNotEmpty() && teachers.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("수련생", fontSize = 20.sp, color = Color(0xFF6B7280))
+                                kids.forEach { kidBtn(it) }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("선생님 · 출근 퇴근", fontSize = 20.sp, color = Color(0xFF6B7280))
+                                teachers.forEach { teacherBtn(it) }
+                            }
+                        }
+                    } else {
+                        list.forEach { st -> if (clocksIn(st)) teacherBtn(st) else kidBtn(st) }
                     }
                     GameTextButton("취소", 20.sp) { padChoices = null }
                 }
