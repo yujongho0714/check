@@ -54,6 +54,8 @@ object SmsSync {
             "smsRead" to (a.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED),
             "smsRecv" to (a.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED),
             "syncAt" to lastRunAt, "syncN" to lastResult, "newestSms" to maxOf(newestSms, newestMms), "syncErr" to lastErr, "smsApp" to def,
+            // 12/23: 채팅+ 문자를 읽는 알림 허용 · 연락처 허용 상태도 PC 에 알려요
+            "notiOn" to MsgNotiListener.enabled(a), "notiAt" to MsgNotiListener.lastAt, "contactOn" to (a.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED),
         )
     }
 

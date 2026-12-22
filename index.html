@@ -425,11 +425,11 @@ function onAuth(user){
     daySub(() => { if (BUS.drive) driveDraw(); }, () => {});
     driveOpen(''); return;
   }
-  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); staffFix(); staffSeed(); feeSnapSoon(); backupSoon(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
+  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); if (S.inboxRaw){ S.inbox = S.inboxRaw.map(inboxFix); scheduleAutoAbs(); } staffFix(); staffSeed(); feeSnapSoon(); backupSoon(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
   daySub(() => { rerender(['today']); careRedraw(); }, err);
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
-  unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', Date.now() - 90 * 864e5), orderBy('at', 'desc'), limit(2500)), snap => { S.inbox = snap.docs.map(d => ({ id: d.id, ...d.data() })); rerender(['absent', 'chat']); updChatBadge(); scheduleAutoAbs(); }, () => {}));
+  unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', Date.now() - 90 * 864e5), orderBy('at', 'desc'), limit(2500)), snap => { S.inboxRaw = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.inbox = S.inboxRaw.map(inboxFix); rerender(['absent', 'chat']); updChatBadge(); scheduleAutoAbs(); }, () => {}));
   unsubs.push(onSnapshot(doc(db, 'config', 'pcChat'), d => { S.chatHidden = (d.exists() && d.get('hidden')) || {}; S.chatGone = (d.exists() && d.get('gone')) || {}; rerender(['chat']); }, () => {}));
   ['server', 'kiosk'].forEach(w => unsubs.push(onSnapshot(doc(db, 'status', w), d => { S.dev[w] = d.exists() ? d.data() : null; renderDev(); }, () => {})));
   const t = setInterval(renderDev, 30000); unsubs.push(() => clearInterval(t));
@@ -469,6 +469,8 @@ function renderDev(){
   if (d && d.smsRead === false) { msg = '⚠ 받은 문자 안 올라감'; tip = '문자 폰에서 「문자 읽기」 권한이 꺼져 있어요.\n문자 폰 → 설정 → 애플리케이션 → 정도 출결 → 권한 → SMS → 허용\n(오래 안 열면 폰이 권한을 자동으로 끄기도 해요: 「사용하지 않으면 권한 삭제」도 꺼 주세요)'; }
   else if (d && d.syncAt && now - d.syncAt > 10 * 60000) { msg = '⚠ 문자 동기화 멈춤'; tip = `문자 폰이 ${Math.round((now - d.syncAt) / 60000)}분째 문자함을 못 읽었어요${d.syncErr ? ' (' + d.syncErr + ')' : ''}.\n문자 폰에서 정도 출결 앱을 열어 「문자 서버」를 다시 켜 주세요.`; }
   else if (d && d.syncErr) { msg = '⚠ 문자 동기화 오류'; tip = d.syncErr; }
+  else if (d && d.notiOn === false) { msg = '⚠ 채팅+ 문자 안 올라감'; tip = '문자 폰에서 알림 읽기 허용이 꺼져 있어요.\n정도 출결 앱 → 준비 상태 → 「채팅+ 문자도 PC로 가져오기」를 눌러 허용해 주세요.'; }
+  else if (d && d.contactOn === false) { msg = '⚠ 채팅+ 번호 못 찾음'; tip = '문자 폰에서 연락처 읽기 허용이 꺼져 있어요.\n정도 출결 앱 → 준비 상태 → 「채팅+ 문자도 PC로 가져오기」를 눌러 허용해 주세요.'; }
   w.style.display = msg ? '' : 'none'; w.textContent = msg; w.title = tip; w.onclick = () => alert(tip + (d && d.newestSms ? `\n\n폰에 온 마지막 문자: ${new Date(d.newestSms).toLocaleString('ko-KR')}` : ''));
 }
 
@@ -1712,12 +1714,12 @@ function rAbsent(p){
     <div>
       <div class="row"><h2 style="margin:0">학부모님께 받은 문자 <span class="muted">(문자 폰이 받은 것)</span></h2><div class="grow"></div><button class="btn ghost small" id="smsPull">지난 문자 가져오기</button></div>
       ${S.inbox.filter(m => m.dir !== 'out').slice(0, 300).map(m => { const k = KIND[m.kind] || KIND.OTHER; return `<div class="card" style="margin-bottom:8px;${m.handled ? 'opacity:.6' : ''}">
-        <div class="row"><span class="tag ${k[1]}">${k[0]}</span><b>${esc(m.names || prettyPhone(m.from || ''))}</b> <span class="muted">${esc(m.label || '')}</span><div class="grow"></div><span class="muted">${new Date(m.at || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
+        <div class="row"><span class="tag ${k[1]}">${k[0]}</span><b>${esc(m.names || prettyPhone(m.from || ''))}</b> <span class="muted">${esc(m.label || (m.names && m.fromName) || '')}${m.src === 'noti' ? ' · 채팅+' : ''}</span><div class="grow"></div><span class="muted">${new Date(m.at || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
         <div style="margin:6px 0;white-space:pre-wrap">${esc(m.body)}</div>
         ${m.reply ? `<div class="muted">↪ 답장: ${esc(m.reply)}</div>` : ''}
         ${m.absReg ? `<div class="muted">✔ ${esc(m.absReg)}</div>` : ''}
         ${m.absAuto ? `<div class="row" style="gap:6px"><span class="tag t-in">${esc(m.absAuto)}</span><button class="btn small ghost" data-aoff="${m.id}">자동 등록 취소</button></div>` : ''}${m.absNeed ? `<div class="muted" style="color:var(--warn)">자동 등록 못 함: ${esc(m.absNeed)} → 아래 버튼으로 직접 등록</div>` : ''}
-        <div class="row">${(() => { const g = absGuess(m); return g ? `<button class="btn small ${m.absReg ? 'ghost' : ''}" data-absg="${m.id}">${esc(absBtnLabel(g))}</button>` : ''; })()}<div class="grow"></div>${m.from ? `<button class="btn small ghost" data-rp="${m.id}">답장</button>` : ''}<button class="btn small ${m.handled ? 'ghost' : ''}" data-h="${m.id}" data-v="${m.handled ? 0 : 1}">${m.handled ? '처리 안 함으로' : '처리 완료'}</button></div></div>`; }).join('') || '<p class="muted">받은 문자가 없어요</p>'}
+        <div class="row">${(() => { const g = absGuess(m); return g ? `<button class="btn small ${m.absReg ? 'ghost' : ''}" data-absg="${m.id}">${esc(absBtnLabel(g))}</button>` : ''; })()}<div class="grow"></div>${normPhone(m.from).length >= 9 ? `<button class="btn small ghost" data-rp="${m.id}">답장</button>` : ''}<button class="btn small ${m.handled ? 'ghost' : ''}" data-h="${m.id}" data-v="${m.handled ? 0 : 1}">${m.handled ? '처리 안 함으로' : '처리 완료'}</button></div></div>`; }).join('') || '<p class="muted">받은 문자가 없어요</p>'}
     </div></div>`;
   const picked = new Set(AB.pre ? [AB.pre] : []); AB.pre = '';
   const drawKids = () => { const q = $('#aq').value.trim(); const list = active().filter(s => picked.has(s.id) || (q && nameMatch(s.name, q))).sort(byName).slice(0, 80);
@@ -1799,12 +1801,27 @@ async function rMsg(p){
 
 /* ─── 💬 문자 (카톡처럼) ─── */
 const CH = { cur: '', q: '', ev: [], evLoaded: false, showAttend: false, unsub: null };
+/* 12/23 채팅+ 문자는 번호 대신 문자 폰 연락처 이름('김OO 어머님')으로 들어와요. 이름으로 원생과 보호자 번호를 찾아요.
+   이름이 같은 아이가 둘이거나 어느 보호자인지 모르면 번호를 짐작하지 않고, 이름으로 된 대화방에 보여 줘요. */
+const cleanName = t => String(t || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+function inboxFix(x){
+  if (x.dir === 'out' || normPhone(x.from).length >= 9) return x;
+  const nm = cleanName(x.from), flat = nm.replace(/\s/g, ''), o = { ...x, from: nm, fromName: nm }; if (!/[가-힣A-Za-z]/.test(flat)) return o;
+  const kids = S.students.filter(s => s.status !== 'LEFT' && !isStaff(s) && (s.name || '').length >= 2 && flat.includes(s.name.replace(/\s/g, '')));
+  if (!kids.length) return o;
+  const uniq = kids.filter(k => kids.filter(z => z.name === k.name).length === 1); if (uniq.length !== kids.length) return o;
+  let rest = flat; kids.forEach(k => { rest = rest.replace(k.name.replace(/\s/g, ''), ''); });
+  const mom = /어머|엄마|맘|모/.test(rest), dad = /아버|아빠|부/.test(rest), want = /할머|조모/.test(rest) ? /할머|조모/ : /할아|조부/.test(rest) ? /할아|조부/ : mom && !dad ? /어머|엄마|^모/ : dad && !mom ? /아버|아빠|^부/ : null;
+  const ph = [...new Map(kids.flatMap(k => k.phones.map((p, i) => [normPhone(p), k.phoneLabels[i] || '']))).entries()].filter(e => e[0].length >= 9), hit = want ? ph.filter(e => want.test(e[1])) : ph;
+  return { ...o, studentIds: kids.map(k => k.id), names: kids.map(k => k.name).join(', '), kind: x.kind === 'UNKNOWN' ? 'OTHER' : x.kind, ...(hit.length === 1 ? { from: hit[0][0], label: hit[0][1] } : { label: '' }) };
+}
 function phoneOwners(p){
   const out = [];
   S.students.forEach(s => s.phones.forEach((x, i) => { if (normPhone(x) === p) out.push({ s, label: (s.phoneLabels[i] || '보호자') }); }));
   return out;
 }
 function convTitle(p){
+  if (p.startsWith('n:')) return { name: p.slice(2), sub: '채팅+로 온 문자 · 누구 번호인지 몰라서 여기서는 답장을 못 보내요' };
   const o = phoneOwners(p);
   if (!o.length) return { name: prettyPhone(p), sub: '등록 안 된 번호' };
   const names = [...new Set(o.map(x => x.s.name))].join(', ');
@@ -1814,7 +1831,7 @@ function convTitle(p){
 /** 번호별 대화: 받은 문자 + 보낸 단체/PC 문자 + (선택) 등원·하원 알림 */
 function buildConvs(){
   const m = new Map();
-  const put = (p, msg) => { p = normPhone(p); if (p.length < 9) return; if (!m.has(p)) m.set(p, []); m.get(p).push(msg); };
+  const put = (p, msg) => { const nm = cleanName(p); p = normPhone(p); if (p.length < 9){ if (msg.me || !/[가-힣A-Za-z]/.test(nm)) return; p = 'n:' + nm; } if (!m.has(p)) m.set(p, []); m.get(p).push(msg); };
   S.inbox.forEach(x => {
     put(x.from, { at: x.at || 0, me: x.dir === 'out', text: x.body || '', unread: x.dir !== 'out' && !x.handled, id: x.id, ...(x.dir === 'out' ? { st: 'ok' } : {}) });
     if (x.reply) put(x.from, { at: (x.at || 0) + 1, me: true, text: x.reply, st: x.replyError ? 'fail' : 'ok', err: x.replyError });
@@ -1868,7 +1885,7 @@ function drawList(){
   rows.sort((a, b) => b.last.at - a.last.at);
   // 찾기로 대화가 없는 아이도 나오게 (새 대화)
   const extra = q ? active().filter(s => nameMatch(s.name, q)).flatMap(s => s.phones.map(normPhone).filter(x => x.length >= 9 && !convs.has(x))).filter((v, i, a) => a.indexOf(v) === i).slice(0, 10) : [];
-  $('#clistBody').innerHTML = (q ? '' : groupListHtml()) + rows.map(r => `<div class="citem ${CH.cur === r.p ? 'on' : ''}" data-cp="${r.p}">
+  $('#clistBody').innerHTML = (q ? '' : groupListHtml()) + rows.map(r => `<div class="citem ${CH.cur === r.p ? 'on' : ''}" data-cp="${esc(r.p)}">
       <div class="cav">${esc((r.t.name || '?')[0])}</div>
       <div class="cmid"><div class="row" style="gap:6px"><b class="grow cname">${esc(r.t.name)}</b><span class="muted" style="font-size:12px">${new Date(r.last.at).toDateString() === new Date().toDateString() ? hm(r.last.at) : `${new Date(r.last.at).getMonth() + 1}/${new Date(r.last.at).getDate()}`}</span></div>
         <div class="row" style="gap:6px"><span class="cprev grow">${r.last.me ? '' : ''}${esc(r.last.text.replace(/\n/g, ' '))}</span>${r.unread ? `<span class="cbadge">${r.unread}</span>` : ''}</div></div></div>`).join('')
@@ -1906,7 +1923,7 @@ function drawRoom(){
   room.innerHTML = `
     <div class="croomHead" id="croomHead">${headHtml}</div>
     <div class="cbody" id="cbody">${bubbles || '<div class="cempty" style="color:#4b5563">첫 문자를 보내 보세요</div>'}</div>
-    <div class="cinput">
+    <div class="cinput" ${p.startsWith('n:') ? 'style="display:none"' : ''}>
       <div class="row" style="gap:6px;padding:6px 10px 0">${QUICK.map((q, i) => `<button class="pill" data-qt="${i}" style="font-size:12.5px;padding:3px 10px">${esc(q[0])}</button>`).join('')}</div>
       <div class="row" style="padding:8px 10px;gap:8px;align-items:flex-end;flex-wrap:nowrap">
         <textarea id="ctext" placeholder="문자 입력 (Enter는 줄바꿈 · [전송]을 눌러야 보내져요)" rows="2"></textarea>
@@ -4570,7 +4587,7 @@ async function todoStart(user){
   await Promise.all([
     part('call', async () => { S.todayEv = (await getDocs(query(collection(db, 'events'), where('day', '==', today())))).docs.map(d => d.data()); await loadCall(); return callList().length; }),
     part('sms', async () => { const from = now - 10 * 864e5; const [i, b, h] = await Promise.all([getDocs(query(collection(db, 'inbox'), where('at', '>=', from), orderBy('at', 'desc'), limit(600))), getDocs(query(collection(db, 'bulk'), where('createdMs', '>=', from), orderBy('createdMs', 'desc'), limit(150))), getDoc(doc(db, 'config', 'pcChat'))]);
-      return todoSms(i.docs.map(d => d.data()), b.docs.map(d => d.data()), (h.exists() && h.get('hidden')) || {}); }),
+      return todoSms(i.docs.map(d => inboxFix(d.data())), b.docs.map(d => d.data()), (h.exists() && h.get('hidden')) || {}); }),
     part('req', async () => { const [q, a, o, k] = await Promise.all([getDocs(collection(db, 'busreq')), getDocs(collectionGroup(db, 'abs')), getDocs(collectionGroup(db, 'ok')), getDoc(doc(db, 'config', 'busAck'))]);
       const okm = new Map(); o.docs.forEach(d => okm.set(d.ref.path.split('/')[1] + '|' + d.id, d.data().at));
       const wait = a.docs.filter(d => { const x = d.data(); return !x.cancel && x.type !== 'etc' && (x.files || []).length && okm.get(d.ref.path.split('/')[1] + '|' + d.id) !== x.at; }).length;
@@ -4584,10 +4601,10 @@ async function todoStart(user){
 }
 /* 마지막 말이 부모님 말이고 '처리 완료'도 안 한 번호 수 */
 function todoSms(inbox, bulk, hidden){
-  const m = new Map(), put = (p, at, me, done) => { p = normPhone(p); if (p.length < 10 || at <= (hidden[p] || 0)) return; const o = m.get(p); if (!o || at > o.at) m.set(p, { at, me, done }); };
+  const m = new Map(), put = (p, at, me, done) => { const nm = cleanName(p); p = normPhone(p); if (p.length < 10 && /[가-힣A-Za-z]/.test(nm)) p = 'n:' + nm; if (p.length < 4 || (p.length < 10 && !p.startsWith('n:')) || at <= (hidden[p] || 0)) return; const o = m.get(p); if (!o || at > o.at) m.set(p, { at, me, done }); };
   inbox.forEach(x => { put(x.from, x.at || 0, x.dir === 'out', !!x.handled); if (x.reply) put(x.from, x.replyAt || (x.at || 0) + 1, true); });
   bulk.filter(j => (j.items || []).length === 1).forEach(j => put(j.items[0].p, j.createdMs || 0, true));
-  return [...m].filter(([p, o]) => !o.me && !o.done && /^01/.test(p)).length;
+  return [...m].filter(([p, o]) => !o.me && !o.done && /^(01|n:)/.test(p)).length;
 }
 addEventListener('message', e => { if (TODO && e.origin === location.origin && e.data && e.data.jdTodoAsk && todoUser) todoStart(todoUser); });
 
