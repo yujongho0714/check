@@ -62,6 +62,8 @@ class DressPack(
     fun item(key: String): DressItem? = byKey[key]
 }
 
+private val GUESS_MASK = setOf("hair", "helmet", "coat", "armor")
+
 object DressAssets {
     @Volatile private var pack: DressPack? = null
     fun peek(): DressPack? = pack
@@ -94,7 +96,12 @@ object DressAssets {
                     val m = v.getJSONArray(k)
                     motions[k] = DressMotion(m.getInt(0), m.getInt(1), m.getInt(2), m.getInt(3), frames(m.getJSONArray(4)))
                 }
-                list.add(DressItem(cat + ":" + o.getString("id"), o.optString("n"), motions, o.getString("s"), o.optString("e").ifBlank { null }))
+                // 12/22 헤어 뒤 검은 머리카락: 마스크(e)가 빠진 팩이면 몸의 기본 검은 머리가 그대로 보여요.
+                //  웹 옷 그림과 같은 규칙(hair/004.webp → hair/004e.webp)으로 마스크 이름을 채워 둬요 (무기 · 망토 · 방패 · 신발은 제외)
+                val sheet = o.getString("s")
+                val mk = o.optString("e").ifBlank { null }
+                    ?: if (cat in GUESS_MASK) sheet.replace(Regex("\\.(webp|png)$"), "e.$1").takeIf { it != sheet } else null
+                list.add(DressItem(cat + ":" + o.getString("id"), o.optString("n"), motions, sheet, mk))
             }
             cats[cat] = list
         }
@@ -114,10 +121,30 @@ object DressAssets {
 
     fun peekImage(rel: String): ImageBitmap? = cache.get(rel)
 
+    private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
+    private const val WEB = "https://yujongho0714.github.io/attack/poke/dressup/"
+
     fun image(ctx: Context, rel: String): ImageBitmap? =
         cache.get(rel) ?: runCatching {
             AssetPack.open(ctx, "dressup/$rel").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
-        }.getOrNull()?.also { cache.put(rel, it) }
+        }.getOrNull()?.also { cache.put(rel, it) } ?: fromWeb(ctx, rel)?.also { cache.put(rel, it) }
+
+    /** 12/22 팩에 없는 그림(주로 마스크)은 웹에서 한 번 받아 filesDir/dressup_web 에 저장해 두고 써요. 없는 그림은 다시 묻지 않아요 */
+    private fun fromWeb(ctx: Context, rel: String): ImageBitmap? {
+        if (rel.contains("..") || rel in missing) return null
+        val f = java.io.File(ctx.filesDir, "dressup_web/$rel")
+        runCatching { if (f.isFile) return BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
+        return runCatching {
+            val c = (java.net.URL(WEB + rel).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 8000 }
+            try {
+                if (c.responseCode != 200) { missing.add(rel); return null }
+                val bytes = c.inputStream.use { it.readBytes() }
+                val bm = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { missing.add(rel); return null }
+                f.parentFile?.mkdirs(); f.writeBytes(bytes)
+                bm.asImageBitmap()
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
 }
 
 enum class DressDir { FRONT, BACK, RIGHT, LEFT }
@@ -169,9 +196,12 @@ fun DressCharacter(
     // 필요한 그림 시트들 (몸 + 입은 옷의 시트와 마스크)
     val ver = AssetPack.version
     val paths = remember(worn) { listOf("base.webp") + worn.values.flatMap { listOfNotNull(it.sheet, it.mask) } }
-    val images by produceState(paths.mapNotNull { p -> DressAssets.peekImage(p)?.let { p to it } }.toMap(), paths, ver) {
-        value = withContext(Dispatchers.IO) { paths.mapNotNull { p -> DressAssets.image(ctx, p)?.let { p to it } }.toMap() }
+    val loaded by produceState(paths.mapNotNull { p -> DressAssets.peekImage(p)?.let { p to it } }.toMap() to false, paths, ver) {
+        value = withContext(Dispatchers.IO) { paths.mapNotNull { p -> DressAssets.image(ctx, p)?.let { p to it } }.toMap() } to true
     }
+    val images = loaded.first
+    // 마스크가 있어야 할 옷(헤어 · 투구 등)이 아직 안 읽혔으면 조금 기다림 (읽기가 끝나면 그대로 그려요)
+    val masksReady = loaded.second || worn.values.all { it.mask == null || images.containsKey(it.mask) }
 
     // 시간 (밀리초): 서기는 멈춤, 걷기는 계속, 공격은 한 번 재생 후 끝
     var t by remember { mutableLongStateOf(0L) }
@@ -198,6 +228,7 @@ fun DressCharacter(
     }
 
     Canvas(modifier.size(width = height * (pack.w.toFloat() / pack.h), height = height).clipToBounds()) {
+        if (!masksReady) return@Canvas
         val s0 = size.height / pack.h
         val s = s0 * zoom
         // 발 위치를 칸 가운데 아래(92%)에 맞춤
