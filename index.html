@@ -1470,13 +1470,13 @@ let swSeeded = false;
 async function staffSeed(){
   if (swSeeded || !S.students.length) return; swSeeded = true;
   // 공개 저장소라 전화번호는 코드에 넣지 않아요 (번호는 원생 명단에서 넣으면 돼요) · 출결번호만
-  const want = [['staff_walk', '도보픽업 선생님', '8706'], ['staff_bus', '차량 선생님', '0610']];
-  for (const [id, label, no] of want) {
+  const want = [['staff_walk', '도보픽업 선생님', '8706', '도보픽업 선생님'], ['staff_bus', '차량 선생님', '0610', '차량 선생님'], ['staff_sabeom', '사범님', '2343', '사범']];
+  for (const [id, label, no, role] of want) {
     if (S.students.some(s => isStaff(s) && s.attendNo === no)) continue;
     try {
       const ref = doc(db, 'students', id);
       if ((await getDoc(ref)).exists()) continue;
-      await setDoc(ref, { name: label, grade: label, staff: true, phones: [], phoneLabels: [], attendNo: no, status: 'ACTIVE', statusReason: '',
+      await setDoc(ref, { name: label, grade: role, staff: true, phones: [], phoneLabels: [], attendNo: no, status: 'ACTIVE', statusReason: '',
         joinedMonth: thisMonth(), leftMonth: '', leaveMonth: '', memo: '12/22 지도진 등록', siblingKey: '', demo: false, order: 0, school: '', fee: 0, belt: '', beltManual: false, jumpGrade: '', mom: '', dad: '', age: 0, ageYear: 0, updatedAt: serverTimestamp() });
     } catch (e) { console.warn('staffSeed', e); }
   }
