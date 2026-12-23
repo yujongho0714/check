@@ -122,6 +122,20 @@ window.BUSREQ = {
   B.spMonthLocked = (m, now) => B.locked(B.spDays(m)[0], now);
   B.spMonthPrice = m => B.SP.pack[m] || B.spDays(m).length * B.SP.one;
   B.locked = (s, now) => { now = now || new Date(); const t = B.ymd(now); return s < t || (s === t && now.getHours() >= B.DEADLINE_H); };
+  /* 12/23 신청 한 건이 제대로 된 모양인지. 이상한 신청 하나 때문에 명단 전체가 멈추지 않게, 읽을 때 하나씩 걸러요 */
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k), isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+  B.isDay = d => typeof d === 'string' && /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d);
+  B.isKid = k => typeof k === 'string' && /^[0-9a-f]{20}$/.test(k);
+  const okPlan = p => { const q = isObj(p) && B.PARTS.find(x => x.id === p.p); if (!q) return false;
+    const row = n => Number.isInteger(n) && n >= -1 && n < q.rows.length; if (!row(p.o)) return false;
+    return p.k === 'bus' ? row(p.i) : p.k === 'pick' && isObj(p.pk) && typeof p.pk.t === 'string' && p.pk.t.length <= 8 && ['c', 'a'].every(k => p.pk[k] == null || (typeof p.pk[k] === 'string' && p.pk[k].length <= 40)); };
+  const okMap = (o, f) => o == null || (isObj(o) && Object.entries(o).every(([k, v]) => f(v, k)));
+  B.okReq = v => isObj(v) && v.v === 2 && typeof v.n === 'string' && v.n.length <= 40 && Number.isFinite(v.at) && Array.isArray(v.dates) && v.dates.length <= 120 && v.dates.every(B.isDay)
+    && (v.cancel === true || (['same', 'each'].includes(v.mode) && isObj(v.plans) && okMap(v.plans, (p, k) => (k === 'all' || B.DAYS.some(d => d[0] === k)) && okPlan(p)) && (v.mode !== 'same' || has(v.plans, 'all'))
+      && okMap(v.fix, (p, d) => B.isDay(d) && okPlan(p)) && okMap(v.miss, (m, d) => B.isDay(d) && isObj(m) && B.MISS.some(x => x[0] === m.r) && (m.t == null || typeof m.t === 'string'))
+      && (v.memo == null || typeof v.memo === 'string')));
+  B.okAbs = x => isObj(x) && B.isKid(x.kid) && B.isDay(x.d) && ['sick', 'travel', 'etc'].includes(x.type) && Number.isFinite(x.at) && (x.files == null || (Array.isArray(x.files) && x.files.every(p => typeof p === 'string')));
+  B.plain = n => String(n || '').replace(/\([^)]*\)/g, '').replace(/\s+/g, '');   // 이름만 (괄호 · 띄어쓰기 빼고)
   B.pickText = pk => pk ? [pk.c, pk.a ? '방과후 ' + pk.a : ''].filter(Boolean).join(' · ') : '';
   /* 조건부 저장: 읽은 뒤 그사이 누가 바꿨으면 저장 안 됨(412) */
   B.getE = async id => { const r = await fetch(B.url(id), { headers: { 'X-Firebase-ETag': 'true' }, cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return { etag: r.headers.get('ETag'), val: await r.json() }; };

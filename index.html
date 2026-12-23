@@ -342,6 +342,10 @@ function beltHtml(b){ b = normBelt(b); if (!b) return ''; let c = BELT_C[b];
   return `<span class="belt">${bar}${esc(b)}</span>`; }
 
 /* ═════════════ 연결 ═════════════ */
+/* 12/23 도장 서버는 하나뿐이에요. 링크나 붙여넣은 코드가 다른 서버를 가리키면 연결하지 않아요 (가짜 링크 막기) */
+const JD_CFG = { projectId: 'jungdo-attend-c2f06', apiKey: 'AIzaSyAGSpegv6NbN1oG2zWJw7a-44LhmjMnMFw', authDomain: 'jungdo-attend-c2f06.firebaseapp.com', storageBucket: 'jungdo-attend-c2f06.firebasestorage.app' };
+function safeCfg(c){ return c && c.projectId === JD_CFG.projectId && /^[\w-]{20,60}$/.test(String(c.apiKey || '')) ? { ...JD_CFG, apiKey: c.apiKey } : null; }   // 열쇠만 이어 쓰면 예전 로그인이 안 풀려요
+function savedCfg(){ try { return safeCfg(JSON.parse(lsGet('jdpc_cfg') || 'null')); } catch(e){ return null; } }
 function parseCode(code){
   code = String(code || '').trim();
   if (!code.startsWith('JD1-')) return null;
@@ -355,18 +359,17 @@ function parseCfgText(t){
   return { apiKey, projectId, authDomain: g('authDomain') || `${projectId}.firebaseapp.com`, storageBucket: g('storageBucket'), appId: g('appId') };
 }
 let fb = null, auth = null, db = null;
-function connect(cfg){ if (fb) return true; try { fb = initializeApp(cfg); auth = getAuth(fb); db = getFirestore(fb); return true; } catch(e){ $('#loginMsg').textContent = '연결 코드가 이상해요: ' + e.message; return false; } }
+function connect(cfg){ if (fb) return true; cfg = safeCfg(cfg); if (!cfg){ $('#loginMsg').textContent = '도장 서버의 연결 코드가 아니에요'; return false; } try { fb = initializeApp(cfg); auth = getAuth(fb); db = getFirestore(fb); return true; } catch(e){ $('#loginMsg').textContent = '연결 코드가 이상해요: ' + e.message; return false; } }
 
 function showLogin(){
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
-  $('#codeBox').classList.toggle('hidden', !!lsGet('jdpc_cfg'));
+  $('#codeBox').classList.toggle('hidden', !!fb);
 }
 $('#resetCode').onclick = e => { e.preventDefault(); lsSet('jdpc_cfg', ''); location.reload(); };
 $('#loginBtn').onclick = async () => {
   const msg = $('#loginMsg'); msg.textContent = '';
   if (!fb){
-    const cfg = parseCode($('#codeIn').value) || parseCfgText($('#cfgIn').value);
-    if (!cfg){ msg.textContent = '연결 코드를 확인해 주세요 (JD1- 로 시작해요)'; return; }
+    const cfg = safeCfg(parseCode($('#codeIn').value) || parseCfgText($('#cfgIn').value)) || JD_CFG;
     if (!connect(cfg)) return;
     lsSet('jdpc_cfg', JSON.stringify(cfg));
     onAuthStateChanged(auth, onAuth);
@@ -384,20 +387,21 @@ $('#logoutBtn').onclick = () => { lsSet('jdpc_att1', ''); signOut(auth); };
 $('#bkBtn').onclick = () => backupModal();
 $('#qsmsBtn').onclick = () => document.querySelector('#tabs [data-t=chat]').click();
 
-// 기사님 링크: ?c=JD1-…(연결 코드)&e=이메일 → 코드 저장하고 이메일 미리 채우기
+// 기사님 링크: ?e=이메일 → 이메일 미리 채우기 (12/23 링크에 든 연결 코드 c는 이제 쓰지 않아요)
 // 12/3: 링크 끝(#…&k=)에 열쇠가 있으면 기사님은 아이디 · 비밀번호 없이 바로 들어가요 (# 뒤는 서버로 안 가요)
 let DRV_AUTO = null;
 { const q = new URLSearchParams(location.search); const c = q.get('c'), em = q.get('e');
   const hk = (location.hash.match(/[#&]k=([^&]+)/) || [])[1];
-  if (c && parseCode(c)){ lsSet('jdpc_cfg', JSON.stringify(parseCode(c))); }
   if (em) setTimeout(() => { if ($('#emailIn')) $('#emailIn').value = em; }, 0);
-  if (em && hk){ try { DRV_AUTO = { em, pw: decodeURIComponent(escape(atob(hk.replace(/-/g, '+').replace(/_/g, '/')))) }; } catch(e){} }
+  if (em && hk && /^[a-z0-9._-]+@jungdo\.driver$/i.test(em)){ try { DRV_AUTO = { em, pw: decodeURIComponent(escape(atob(hk.replace(/-/g, '+').replace(/_/g, '/')))) }; } catch(e){} }
   if (c || em || hk) history.replaceState(null, '', location.pathname + (hk ? '#drive' : location.hash)); }
-const saved = lsGet('jdpc_cfg');
-if (saved){ try { connect(JSON.parse(saved)); onAuthStateChanged(auth, onAuth);
-  if (DRV_AUTO){ const A = DRV_AUTO; DRV_AUTO = null; signInWithEmailAndPassword(auth, A.em, A.pw).catch(e => { toast('링크가 오래됐어요. 관장님께 새 링크를 받아 주세요'); }); } } catch(e){ showLogin(); } }
-else { showLogin(); if (TODO){ todoPost({ login: true });   // 올인원 홈에서는 연결 코드를 안 물어요 (학부모 화면과 같은 공용 연결 값)
-  import('/movie/vault/common.js').then(C => { if (!fb && connect(C.CFG)){ lsSet('jdpc_cfg', JSON.stringify(C.CFG)); $('#codeBox').classList.add('hidden'); onAuthStateChanged(auth, onAuth); } }).catch(() => {}); } }
+{ const cfg = savedCfg() || JD_CFG; lsSet('jdpc_cfg', JSON.stringify(cfg));
+  if (connect(cfg)){ onAuthStateChanged(auth, onAuth);
+    // 기사님 링크는 아무도 로그인하지 않은 폰에서만 바로 들어가요 (관장님 로그인이 다른 계정으로 바뀌지 않게)
+    if (DRV_AUTO){ const A = DRV_AUTO; DRV_AUTO = null; (async () => { try { if (auth.authStateReady) await auth.authStateReady(); } catch(e){}
+      if (auth.currentUser && auth.currentUser.email !== A.em) return toast('이미 다른 계정으로 로그인돼 있어서 기사님 링크로 바꾸지 않았어요');
+      if (!auth.currentUser) signInWithEmailAndPassword(auth, A.em, A.pw).catch(() => toast('링크가 오래됐어요. 관장님께 새 링크를 받아 주세요')); })(); } }
+  else showLogin(); }
 
 /* ═════════════ 실시간 데이터 ═════════════ */
 const S = { chatHidden: {}, students: [], todayEv: [], groups: [], bulk: [], bulkAll: [], inbox: [], dev: {}, tab: 'today' };
@@ -577,7 +581,7 @@ async function rChar(p){
     · 3D 모델(.geo.json + .png · 자바 모드의 모델 코드도 바꿔서) → 마이룸 <b>가구 뽑기</b>에 피규어로 · 제미타 몬스터로<br>· 사람 스킨(64×64) → 마이룸 <b>캐릭터 뽑기</b>에 · 제미타 캐릭터로<br>· 몬스터·캐릭터 그림(png) → 세워 놓는 그림 카드로<br>
     올린 건 도장 계정으로 로그인한 기기에서만 보여요. 제미타는 [🧪 타격 실험실 → ☁ 출결 서버에서 받기]로 가져가요.</p>
     <div style="background:#eef6ff;border-radius:10px;padding:10px 12px;margin:8px 0"><b>📱 제미타 태블릿 연결 코드</b> <small class="sub">(태블릿에서 ☁ 출결 서버에서 받기를 처음 누르면 물어봐요 · 한 번만 넣으면 돼요)</small><br>
-      <code id="zmCode" style="user-select:all;font-size:15px;word-break:break-all">${(()=>{try{const c=JSON.parse(lsGet('jdpc_cfg')||'null');return c?'JD1-'+btoa(c.projectId+'|'+c.apiKey+'|'+(c.storageBucket||'')).replace(/\+/g,'-').replace(/\//g,'_'):'(없음)'}catch(e){return '(없음)'}})()}</code> <button id="zmCopy">복사</button></div>
+      <code id="zmCode" style="user-select:all;font-size:15px;word-break:break-all">${(()=>{try{const c=savedCfg();return c?'JD1-'+btoa(c.projectId+'|'+c.apiKey+'|'+(c.storageBucket||'')).replace(/\+/g,'-').replace(/\//g,'_'):'(없음)'}catch(e){return '(없음)'}})()}</code> <button id="zmCopy">복사</button></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0">
       <label class="btn" style="background:var(--blue);color:#fff;padding:10px 16px;border-radius:10px;cursor:pointer">📦 ZIP · 파일 고르기<input id="chF" type="file" multiple accept=".zip,.json,.png" hidden></label>
       등급 <select id="chR">${['랜덤',...RARS].map(r => `<option ${CHR.rar===r?'selected':''}>${r}</option>`).join('')}</select>
@@ -595,7 +599,7 @@ async function rChar(p){
   const vis = () => L.filter(a => a.src === 'pc' && (a.pk || '기타') === CHR.pk && ((CHR.kind || 'all') === 'all' || (CHR.kind === 'skin' ? a.type === 'skin' : (CHR.kind === 'pmd' || CHR.kind === 'fxa') ? a.type === CHR.kind : a.fmt === CHR.kind)));
   const setOn = async (arr, on) => { let b = writeBatch(db), n = 0; for (const a of arr){ a.on = on; const j = { ...a }; delete j.id; b.update(doc(db, 'myroomAssets', a.id), { j: JSON.stringify(j) }); if (++n % 300 === 0){ await b.commit(); b = writeBatch(db); } } await b.commit(); };
   const drawGrid = () => { const G = $('#chGrid'); if (!G) return; G.innerHTML = vis().slice(0, 1500).map(a => `<div data-cid="${esc(a.id)}" style="cursor:pointer;border-radius:12px;padding:6px;text-align:center;background:${a.on ? '#dcfce7' : '#f3f4f6'};border:3px solid ${a.on ? '#16a34a' : 'transparent'}">
-      <div style="height:96px;display:flex;align-items:center;justify-content:center">${a.t ? `<img src="${a.t}" style="max-width:96px;max-height:96px;image-rendering:pixelated">` : '<span class="sub">그림 없음</span>'}</div>
+      <div style="height:96px;display:flex;align-items:center;justify-content:center">${a.t ? `<img src="${esc(a.t)}" style="max-width:96px;max-height:96px;image-rendering:pixelated">` : '<span class="sub">그림 없음</span>'}</div>
       <div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.on ? '✅ ' : ''}${esc(a.n || a.id)}</div></div>`).join('') || '<p class="sub">여기엔 아직 없어요</p>';
     G.querySelectorAll('[data-cid]').forEach(el => el.onclick = async () => { const a = L.find(x => x.id === el.dataset.cid); if (!a) return; await setOn([a], !a.on); drawGrid(); }); };
   drawGrid();
@@ -661,7 +665,7 @@ async function chrImport(fs){ if (CHR.busy) return; CHR.busy = true; const say =
       else { files[f.name] = new Uint8Array(await f.arrayBuffer()); packOf[f.name] = '낱개 파일'; } }
     const names = Object.keys(files), base = n => n.split('/').pop(), stem = n => base(n).replace(/(\.geo)?\.(json|png)$/i, '').toLowerCase();
     const pngBy = new Map(); names.filter(n => /\.png$/i.test(n)).forEach(n => { const s = stem(n); if (!pngBy.has(s)) pngBy.set(s, []); pngBy.get(s).push(n); });
-    const ANIMS = {}; for (const n of names.filter(n => /\.animation\.json$/i.test(n))){ try { const A = JSON.parse(new TextDecoder().decode(files[n])).animations || {}; for (const k in A){ const m = k.match(/^animation\.([^.]+)\.(.+)$/); if (m) (ANIMS[m[1].toLowerCase()] || (ANIMS[m[1].toLowerCase()] = {}))[m[2]] = A[k]; } } catch(e){} }
+    const ANIMS = Object.create(null); for (const n of names.filter(n => /\.animation\.json$/i.test(n))){ try { const A = JSON.parse(new TextDecoder().decode(files[n])).animations || {}; for (const k in A){ const m = k.match(/^animation\.([^.]+)\.(.+)$/); if (m) (ANIMS[m[1].toLowerCase()] || (ANIMS[m[1].toLowerCase()] = Object.create(null)))[m[2]] = A[k]; } } catch(e){} }
     const animFor = s => { if (ANIMS[s]) return JSON.stringify(ANIMS[s]); const b = Object.keys(ANIMS).filter(x => s.startsWith(x)).sort((a, b) => b.length - a.length)[0]; return b ? JSON.stringify(ANIMS[b]) : ''; };
     if (!CHR.list) await chrList(); const have = new Set(CHR.list.map(a => a.id)); const used = new Set(); const out = []; // {id, j, data}
     const uniq = id => { let k = id, i = 2; while (have.has(k)) k = id + '_' + (i++); have.add(k); return k; };
@@ -729,16 +733,16 @@ function rToday(p){
     <h3>오늘 기록 <span class="muted">(${today()})</span></h3>
     <div class="scroll" style="max-height:52vh"><table>
       <tr><th>시각</th><th>이름</th><th>학년</th><th>띠</th><th>구분</th><th>문자</th><th></th></tr>
-      ${ev.map(e => { const s = S.students.find(x => x.id === e.studentId); const st = ST[e.status] || [e.status, 't-gray'];
+      ${ev.map(e => { const s = S.students.find(x => x.id === e.studentId); const st = ST[e.status] || [esc(e.status), 't-gray'];
         return `<tr><td>${timeText(e.clientTime || 0)}</td><td><b>${esc(e.name)}</b></td><td>${esc(s ? gradeOf(s) : e.grade || '')}</td><td>${beltHtml(s ? s.belt : '')}</td>
         <td><span class="tag ${e.type === 'IN' ? 't-in' : 't-out'}">${e.type === 'IN' ? '등원' : '하원'}</span></td>
         <td><span class="tag ${st[1]}" title="${esc(e.error || e.dlvError || '')}">${st[0]}</span> ${e.error ? `<span class="muted">${esc(e.error)}</span>` : ''}</td>
-        <td>${e.status === 'FAILED' ? `<button class="btn small" data-retry="${e.id}">다시 보내기</button>` : ''} <button class="btn small ghost" data-cancel="${e.id}">지우기</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">아직 기록이 없어요</td></tr>'}
+        <td>${e.status === 'FAILED' ? `<button class="btn small" data-retry="${esc(e.id)}">다시 보내기</button>` : ''} <button class="btn small ghost" data-cancel="${esc(e.id)}">지우기</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">아직 기록이 없어요</td></tr>'}
     </table></div>
     <h3>아직 안 온 아이 ${notYet.length}명 <span class="muted">— 이름을 누르면 PC에서 등원 처리 (문자 폰이 문자를 보내요)</span></h3>
-    <div class="kids">${notYet.map(s => `<button class="kid" data-in="${s.id}">${esc(s.name)} <span class="muted">${esc(gradeOf(s))}</span></button>`).join('')}</div>
+    <div class="kids">${notYet.map(s => `<button class="kid" data-in="${esc(s.id)}">${esc(s.name)} <span class="muted">${esc(gradeOf(s))}</span></button>`).join('')}</div>
     <h3>등원했는데 아직 하원 안 한 아이</h3>
-    <div class="kids">${kids.filter(s => ins.has(s.id) && !outs.has(s.id)).sort(byName).map(s => `<button class="kid" data-out="${s.id}">${esc(s.name)} <span class="muted">하원 처리</span></button>`).join('') || '<span class="muted">없어요</span>'}</div>`;
+    <div class="kids">${kids.filter(s => ins.has(s.id) && !outs.has(s.id)).sort(byName).map(s => `<button class="kid" data-out="${esc(s.id)}">${esc(s.name)} <span class="muted">하원 처리</span></button>`).join('') || '<span class="muted">없어요</span>'}</div>`;
   p.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => updateDoc(doc(db, 'events', b.dataset.retry), { status: 'PENDING', error: null, retryAt: Date.now() }).then(() => toast('다시 보내요')));
   p.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { if (confirm('이 기록을 지울까요? (보낸 문자는 취소되지 않아요)')) deleteDoc(doc(db, 'events', b.dataset.cancel)); });
   p.querySelectorAll('[data-in]').forEach(b => b.onclick = () => manualEvent(b.dataset.in, 'IN'));
@@ -1627,11 +1631,13 @@ async function autoAbsRun(){
     const absMap = new Map(abS.docs.map(d => [d.id, d.data()]));
     const b = writeBatch(db); let nAdd = 0, nDel = 0; const msgUpd = new Map();
     // 아이가 실제로 온 날에 자동으로 넣었던 결석은 지움
-    absMap.forEach((a, id) => { if (a.auto && came.has(a.studentId + '|' + a.day)){ b.delete(doc(db, 'absences', id)); absMap.delete(id); nDel++; } });
+    absMap.forEach((a, id) => { if (a.auto && !a.okBy && came.has(a.studentId + '|' + a.day)){ b.delete(doc(db, 'absences', id)); absMap.delete(id); nDel++; } });
     for (const m of msgs.sort((x, y) => (x.at || 0) - (y.at || 0))){
       const g = absGuess(m); if (!g || (g.kind !== 'sick' && g.kind !== 'trip')) continue;
       let ids = (g.ids || []).filter(id => { const s = S.students.find(x => x.id === id); return s && s.status !== 'LEFT'; });
       if (ids.length > 1){ const named = ids.filter(id => { const s = S.students.find(x => x.id === id); const n = s.name || ''; return n && (m.body.includes(n) || (n.length === 3 && m.body.includes(n.slice(1)))); }); if (named.length) ids = named; }
+      // 12/23 출석 기록을 읽어 온 40일보다 앞선 날짜는 그날 왔는지 알 수 없어요 → 자동으로 넣지 않고 직접 확인 (이미 넣은 것은 그대로)
+      if (g.from < from){ if (!m.absAuto && m.absNeed !== '오래된 날짜라 직접 확인이 필요해요') msgUpd.set(m.id, { absNeed: '오래된 날짜라 직접 확인이 필요해요' }); continue; }
       if (ids.length !== 1){ if (!m.absNeed) msgUpd.set(m.id, { absNeed: ids.length ? '형제 중 누구인지 확인 필요' : '원생 번호를 못 찾음' }); continue; }
       const sid = ids[0], s = S.students.find(x => x.id === sid);
       if (g.unsure){ if (m.absNeed !== '언제인지 날짜를 못 읽었어요') msgUpd.set(m.id, { absNeed: '언제인지 날짜를 못 읽었어요' }); continue; }
@@ -1692,10 +1698,32 @@ function smsPullModal(){
     try { await setDoc(ref, { month: [...sel].sort().join(','), reqAt: Date.now(), status: '요청', n: 0, err: '' }); toast('문자 폰에 요청했어요'); } catch(e){ toast('요청 못 했어요: ' + (e.code || e.message)); } };
 }
 
+/* 12/23 문자로 자동으로 넣은 결석인데 그날 등원 기록이 있는 것 → 지우지 않고 목록으로 보여 줘요. 관장님이 고르면 그때만 바꿔요 */
+const ABW = { list: null, busy: false, err: '' };
+async function abWrongLoad(){
+  if (ABW.busy || ABW.list) return; ABW.busy = true; ABW.err = '';
+  try { const q = (await getDocs(query(collection(db, 'absences'), where('auto', '==', true)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.day && x.studentId && !x.okBy), out = [];
+    for (let i = 0; i < q.length; i += 20) await Promise.all(q.slice(i, i + 20).map(async x => { const e = (await getDocs(query(collection(db, 'events'), where('studentId', '==', x.studentId), where('day', '==', x.day)))).docs.map(d => d.data()).filter(v => v.type === 'IN').sort((a, b) => (a.clientTime || 0) - (b.clientTime || 0))[0]; if (e) out.push({ ...x, inAt: e.clientTime || 0 }); }));
+    ABW.list = out.sort((a, b) => a.day.localeCompare(b.day)); ABW.n = q.length; }
+  catch(e){ ABW.err = e.code || e.message; } finally { ABW.busy = false; abWrongDraw(); }
+}
+function abWrongDraw(){
+  const el = $('#abWrong'); if (!el) return;
+  if (ABW.err){ el.innerHTML = `<div class="card">잘못 들어간 결석을 찾지 못했어요 (${esc(ABW.err)})</div>`; return; }
+  if (!ABW.list){ el.innerHTML = '<div class="card muted">문자로 자동으로 넣은 결석을 확인하는 중…</div>'; return; }
+  el.innerHTML = !ABW.list.length ? `<div class="card muted">문자로 자동으로 넣은 결석 ${ABW.n}건 가운데, 그날 등원 기록이 있는 것은 없어요.</div>`
+    : `<div class="card" style="border-color:var(--warn)"><b>그날 등원했는데 결석으로 적힌 것 ${ABW.list.length}건</b><p class="muted" style="margin:4px 0 8px">문자를 읽고 자동으로 넣은 결석이에요. 지우면 그달 수련비 차감 계산도 같이 바뀌어요.</p><div style="max-height:46vh;overflow:auto">${ABW.list.map(x => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="grow"><b>${esc(x.name || '')}</b> ${esc(x.day)} · ${esc(x.reason || '')} · 등원 ${x.inAt ? timeText(x.inAt) : '기록 있음'}</span><button class="btn small" data-wx="${esc(x.id)}">결석 지우기</button><button class="btn small ghost" data-wk="${esc(x.id)}">결석이 맞아요</button></div>`).join('')}</div></div>`;
+  el.onclick = async ev => { const x = ev.target.dataset.wx, k = ev.target.dataset.wk; if (!x && !k) return; const it = ABW.list.find(v => v.id === (x || k)); if (!it) return;
+    if (x && !confirm(`${it.name} ${it.day} 결석을 지울까요?`)) return;
+    try { if (x) await deleteDoc(doc(db, 'absences', x)); else await setDoc(doc(db, 'absences', k), { okBy: Date.now() }, { merge: true }); ABW.list = ABW.list.filter(v => v !== it); abWrongDraw(); toast(x ? '결석을 지웠어요' : '결석으로 두었어요'); if (typeof tuRefresh === 'function') try { tuRefresh(); } catch(e){} }
+    catch(e){ toast('바꾸지 못했어요: ' + (e.code || e.message)); } };
+}
 function rAbsent(p){
+  setTimeout(() => { abWrongDraw(); abWrongLoad(); }, 0);
   if (MS.loaded !== MS.month) loadMonth();
   const ab = [...MS.ab].sort((a, b) => b.day.localeCompare(a.day));
   p.innerHTML = `
+    <div id="abWrong"></div>
     <div class="grid2">
     <div>
       <h2>사유 결석 등록</h2>
@@ -4047,13 +4075,13 @@ function busCfgModal(){
     <div class="row"><div class="grow"></div><button class="btn ghost" id="bcC">취소</button><button class="btn" id="bcS">저장</button></div>`);
   r.querySelector('#bcDrvGo').onclick = async () => { let nm = r.querySelector('#bcDrv').value.trim().toLowerCase(); if (!nm) nm = 'car1';
     const em = /@/.test(nm) ? nm : nm.replace(/[^a-z0-9._-]/g, '') + '@jungdo.driver'; if (!/^[a-z0-9._-]+@jungdo\.driver$/i.test(em)) return toast('차 이름은 영어 · 숫자로 넣어 주세요 (예: car1)');
-    let c = '', g = null; try { g = JSON.parse(lsGet('jdpc_cfg') || 'null'); c = 'JD1-' + btoa(g.projectId + '|' + g.apiKey + '|' + (g.storageBucket || '')).replace(/\+/g, '-').replace(/\//g, '_'); } catch(e){ return toast('연결 코드를 못 찾았어요'); }
+    let c = '', g = null; try { g = savedCfg() || JD_CFG; c = 'JD1-' + btoa(g.projectId + '|' + g.apiKey + '|' + (g.storageBucket || '')).replace(/\+/g, '-').replace(/\//g, '_'); } catch(e){ return toast('연결 코드를 못 찾았어요'); }
     // 기사님 계정을 따로 만들어요 (관장님 로그인은 그대로) · 비밀번호는 아무도 몰라도 돼요 (링크 안에만 있어요)
     const rnd = new Uint8Array(12); crypto.getRandomValues(rnd); const pw = 'Jd' + Array.from(rnd, b => b.toString(36).padStart(2, '0')).join('');
     let a2 = null; try { const app2 = initializeApp(g, 'drv' + Date.now()); a2 = getAuth(app2); toast('기사님 계정 만드는 중…'); await createUserWithEmailAndPassword(a2, em, pw); try { await signOut(a2); } catch(e){} }
     catch(e){ if (e.code === 'auth/email-already-in-use') return toast(em.split('@')[0] + ' 은(는) 이미 있어요. 다른 이름(예: car2)으로 만들어 주세요'); return toast('계정을 못 만들었어요: ' + (e.code || e.message)); }
     const k = btoa(unescape(encodeURIComponent(pw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const url = `https://yujongho0714.github.io/check/?c=${encodeURIComponent(c)}&e=${encodeURIComponent(em)}#drive&k=${k}`; const o = r.querySelector('#bcDrvOut'); o.style.display = 'block'; o.value = url; o.select();
+    const url = `https://yujongho0714.github.io/check/?e=${encodeURIComponent(em)}#drive&k=${k}`; const o = r.querySelector('#bcDrvOut'); o.style.display = 'block'; o.value = url; o.select();
     navigator.clipboard && navigator.clipboard.writeText(url).then(() => toast('링크를 복사했어요 — 기사님께 카톡으로 보내세요')); };
   r.querySelector('#bcHere').onclick = () => navigator.geolocation && navigator.geolocation.getCurrentPosition(p => { r.querySelector('#bcLat').value = p.coords.latitude.toFixed(6); r.querySelector('#bcLng').value = p.coords.longitude.toFixed(6); }, e => toast('위치를 못 찾았어요'), { enableHighAccuracy: true, timeout: 15000 });
   r.querySelector('#bcC').onclick = closeModal;
@@ -4106,7 +4134,7 @@ function driveDraw(){
   const rs = busToday(), r = D.routeId ? busFind(D.routeId) : null, run = r && BUS.runs[r.id], live = run && run.status === 'live';
   const mine = live && D.watch != null;
   o.innerHTML = `<div class="dvh"><b>${r ? esc(r.name) : '운행할 노선 고르기'}</b><div class="grow"></div><button class="dvx" id="dvX">✕</button></div>
-    <div class="dvb">${!r ? `${isOff(today()) ? '<div class="dvstat" style="background:#fef3c7">오늘은 도장 쉬는 날이에요 (주말·공휴일·휴원일)</div>' : ''}<p class="muted">오늘(${DAYS_KO[new Date().getDay()]}요일) 노선이에요${busVac() ? ' · <b style="color:#c2410c">방학 시간표</b>' : ''}</p>${busOrd(rs).map((x, i, A) => { const ru = BUS.runs[x.id]; return busHdr(x, i, A) + `<button class="dvr" data-r="${x.id}"><b>${esc(busStart0(x) || '--:--')}</b> ${esc(x.name)}<span class="muted"> ${busKind(x)[0]} · ${busDir(x)}${ru ? ru.status === 'live' ? ' · 운행 중' : ' · 운행 끝' : ''}</span></button>`; }).join('') || '<p>오늘 노선이 없어요</p>'}`
+    <div class="dvb">${!r ? `${isOff(today()) ? '<div class="dvstat" style="background:#fef3c7">오늘은 도장 쉬는 날이에요 (주말·공휴일·휴원일)</div>' : ''}<p class="muted">오늘(${DAYS_KO[new Date().getDay()]}요일) 노선이에요${busVac() ? ' · <b style="color:#c2410c">방학 시간표</b>' : ''}</p>${busOrd(rs).map((x, i, A) => { const ru = BUS.runs[x.id]; return busHdr(x, i, A) + `<button class="dvr" data-r="${esc(x.id)}"><b>${esc(busStart0(x) || '--:--')}</b> ${esc(x.name)}<span class="muted"> ${busKind(x)[0]} · ${busDir(x)}${ru ? ru.status === 'live' ? ' · 운행 중' : ' · 운행 끝' : ''}</span></button>`; }).join('') || '<p>오늘 노선이 없어요</p>'}`
     : `<div class="dvstat">${mine ? `<span class="dvdot"></span> GPS 보내는 중 · 정확도 ${D.acc ? Math.round(D.acc) + 'm' : '-'}${D.err ? ` · <span style="color:#dc2626">${esc(D.err)}</span>` : ''}` : live ? '다른 폰에서 운행 중이에요' : run ? `운행 끝 (${run.endedAt ? hmOf(run.endedAt) : ''})` : '아직 출발 전이에요'}</div>
       ${!mine ? `<button class="dvgo" id="dvStart">${live ? '▶ 이 폰으로 이어서 운행' : '▶ 운행 시작'}</button>` : ''}
       <p class="muted" style="margin:8px 0">운행 중에는 이 화면을 켜 두세요. 화면이 꺼지면 위치가 멈출 수 있어요.</p>

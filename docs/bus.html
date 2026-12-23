@@ -120,7 +120,7 @@ async function load(){
     if (arr[MY]){ big = `${hm(arr[MY])} 도착했어요`; cls = 'ok'; line = `<b>${esc(mine.name)}</b> (예정 ${esc(mine.time || '-')})`; }
     else if (done){ big = '운행이 끝났어요'; line = `${esc(mine.name)} 도착 기록이 없어요`; }
     else { const e = etaTo(MY); big = e ? `약 ${e.min}분 뒤 도착` : '곧 도착해요'; cls = 'go'; line = `우리 아이 정류장 <b>${esc(mine.name)}</b> · 예정 ${esc(mine.time || '-')}${MY - last - 1 > 0 ? ` · ${MY - last - 1}정거장 전` : ' · 다음 정류장'}`; }
-  } else { big = done ? '운행이 끝났어요' : next >= 0 ? `다음: ${st[next].name}` : '운행 중'; cls = done ? 'ok' : 'go'; line = next >= 0 ? `예정 ${esc(st[next].time || '-')}` : ''; }
+  } else { big = done ? '운행이 끝났어요' : next >= 0 ? `다음: ${esc(st[next].name)}` : '운행 중'; cls = done ? 'ok' : 'go'; line = next >= 0 ? `예정 ${esc(st[next].time || '-')}` : ''; }
   const badge = !run ? '<span class="pill wait">운행 전</span>' : done ? `<span class="pill done">운행 끝 ${run.endedAt ? hm(run.endedAt) : ''}</span>` : fresh ? '<span class="pill live"><i class="dot"></i>실시간 운행 중</span>' : '<span class="pill lost">위치 신호 잠시 끊김</span>';
   const tl = st.map((s, i) => { const isDone = !!arr[i], isNext = i === next, isMine = i === MY;
     const carRow = live && i === last + 1 && last >= 0 ? `<div class="car">${icon} ${fresh ? '이 정류장으로 오는 중' : '위치 신호 확인 중'}${etaTo(i) ? ` · 약 ${etaTo(i).min}분` : ''}</div>` : '';
