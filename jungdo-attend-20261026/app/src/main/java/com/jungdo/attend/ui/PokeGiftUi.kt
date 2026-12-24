@@ -396,6 +396,38 @@ fun CardPackQrDialog(s: Student, onDone: () -> Unit) {
     }
 }
 
+/** 보관함 왼쪽 계급·학년 밑: 폰으로 내 카드함 바로 열기 QR (12/24 관장님 "왼쪽 계급 밑에 qr 넣으면 되지"). 누르면 크게.
+ *  주소에는 출결번호와 연결표만 들어가고 이름은 안 넣어요. 관장님 계정은 안 보여 줌 */
+@Composable
+fun CardQrSide(s: Student, width: androidx.compose.ui.unit.Dp) {
+    val no = PokeGift.cardNo(s)
+    if (no.isBlank() || no == "0714") return
+    val link = "https://yujongho0714.github.io/attack/cards/?v=binder&no=$no&tk=${PokeGift.attToken(s.id)}"
+    val bmp = remember(link) { runCatching { qrModules(link) }.getOrNull() } ?: return
+    var big by remember(s.id) { mutableStateOf(false) }
+    if (big) CardPackQrDialog(s) { big = false }
+    Column(
+        Modifier.padding(top = 10.dp).clip(RoundedCornerShape(12.dp)).clickable { big = true },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.foundation.Image(
+            bitmap = bmp, contentDescription = "내 카드함 QR",
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+            modifier = Modifier.size(minOf(width, 210.dp)).clip(RoundedCornerShape(10.dp)),
+        )
+        Text("폰으로 찍으면\n내 카드함이 열려요", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            color = gameMuted(), modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+    }
+}
+
+/** QR 을 칸 하나 = 점 하나로 만들어요 (화면에서 또렷하게 키움, 바로 그려져서 안 버벅임) */
+private fun qrModules(link: String): androidx.compose.ui.graphics.ImageBitmap {
+    val m = com.google.zxing.qrcode.QRCodeWriter().encode(link, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+        mapOf(com.google.zxing.EncodeHintType.MARGIN to 3, com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M))
+    val px = IntArray(m.width * m.height) { if (m.get(it % m.width, it / m.width)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+    return android.graphics.Bitmap.createBitmap(px, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 /** 게임 설치 QR: 폰 카메라로 찍으면 설치 안내 화면이 떠요 */
 @Composable
 fun InstallQrDialog(onDone: () -> Unit) {

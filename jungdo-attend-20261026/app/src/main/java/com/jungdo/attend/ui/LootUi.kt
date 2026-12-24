@@ -282,6 +282,7 @@ fun CollectionDialog(s: Student, startTab: Int = 0, onClose: () -> Unit) {
                     Spacer(Modifier.size(6.dp))
                     RankHeader(s.level)
                     if (s.grade.isNotBlank()) Text(s.grade, fontSize = 16.sp, color = gameMuted())
+                    CardQrSide(s, leftW)
                     Spacer(Modifier.size(10.dp))
                     CharSizeBar(charScale, { charScale = it })
                 }
