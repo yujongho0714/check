@@ -23,6 +23,7 @@ data class BulkJob(
     val status: String,
     val items: List<BulkItem>,
     val results: Map<Int, String>,
+    val img: String = "",            // 사진 문자면 bulkImg/{img}
 ) {
     val sent get() = results.values.count { it == "OK" }
     val failedIdx get() = results.filterValues { it != "OK" }.keys.sorted()
@@ -30,12 +31,15 @@ data class BulkJob(
 
 object BulkStatus {
     const val PENDING = "PENDING"   // 서버가 아직 안 가져감 / 이어서 보낼 것
+    /** 사진 문자. 이름을 따로 둬서 사진을 모르는 옛 앱이 글만 보내 버리지 않아요 */
+    const val PENDING_MMS = "PENDING_MMS"
     const val SENDING = "SENDING"
     const val DONE = "DONE"
 }
 
 object Bulk {
     fun col() = Repo.db.collection("bulk")
+    fun images() = Repo.db.collection("bulkImg")   // PC 가 줄여서 올린 사진 { b64 }
     fun groups() = Repo.db.collection("groups")
 
     // ── 그룹 ──
@@ -86,7 +90,7 @@ object Bulk {
     fun retryFailed(job: BulkJob) {
         val upd = HashMap<String, Any?>()
         job.failedIdx.forEach { upd["results.$it"] = FieldValue.delete() }
-        upd["status"] = BulkStatus.PENDING
+        upd["status"] = if (job.img.isBlank()) BulkStatus.PENDING else BulkStatus.PENDING_MMS
         upd["lastMs"] = System.currentTimeMillis()
         col().document(job.id).update(upd)
     }
@@ -101,7 +105,7 @@ object Bulk {
             val i = (k as? String)?.toIntOrNull(); val s = v as? String
             if (i != null && s != null) i to s else null
         }?.toMap() ?: emptyMap()
-        return BulkJob(d.id, d.getString("title") ?: "", d.getLong("createdMs") ?: 0L, d.getString("status") ?: BulkStatus.PENDING, items, res)
+        return BulkJob(d.id, d.getString("title") ?: "", d.getLong("createdMs") ?: 0L, d.getString("status") ?: BulkStatus.PENDING, items, res, d.getString("img") ?: "")
     }
 }
 

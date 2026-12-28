@@ -44,6 +44,10 @@ object SmsSync {
     fun isBusy() = busy.get()
     /** 12/15 지난 문자 가져오기 결과: 폰 문자함에서 찾은 받은 문자 수 (SMS · MMS) */
     @Volatile var rangeSms = 0; @Volatile var rangeMms = 0
+    /** 12/28 삼성 메시지의 채팅+(RCS) 보관함. 처음 한 번 1년치, 그 뒤로는 3일 겹쳐 새 것만. 읽은 수와 못 읽은 이유를 PC 에 알려요 */
+    private val IM_URI = android.net.Uri.parse("content://im/chat")
+    private const val FIRST_IM_DAYS = 365L
+    @Volatile var imState = ""; @Volatile var rangeIm = 0
 
     /** 12/3: PC 에 보여 줄 문자 폰 상태 (권한 · 마지막 동기화 · 폰 문자함의 가장 최근 문자 시각) */
     @Volatile var lastRunAt = 0L; @Volatile var lastResult = 0; @Volatile var newestSms = 0L; @Volatile var newestMms = 0L; @Volatile var lastErr = ""
@@ -53,7 +57,7 @@ object SmsSync {
         return mapOf(
             "smsRead" to (a.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED),
             "smsRecv" to (a.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED),
-            "syncAt" to lastRunAt, "syncN" to lastResult, "newestSms" to maxOf(newestSms, newestMms), "syncErr" to lastErr, "smsApp" to def,
+            "syncAt" to lastRunAt, "syncN" to lastResult, "newestSms" to maxOf(newestSms, newestMms), "syncErr" to lastErr, "im" to imState, "smsApp" to def,
             // 12/23: 채팅+ 문자를 읽는 알림 허용 · 연락처 허용 상태도 PC 에 알려요
             "notiOn" to MsgNotiListener.enabled(a), "notiAt" to MsgNotiListener.lastAt, "contactOn" to (a.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED),
         )
@@ -84,7 +88,7 @@ object SmsSync {
     private fun sha(s: String): String =
         MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
-    private class Row(val dir: String, val phone: String, val at: Long, val body: String)
+    private class Row(val dir: String, val phone: String, val at: Long, val body: String, val chat: Boolean = false)
     /** 올렸거나 이미 서버에 있던 문서 번호를 최근 4000개 기억 (겹쳐 읽을 때 서버에 다시 묻지 않게) */
     private fun rememberKnown(p: android.content.SharedPreferences, ids: List<String>) {
         if (ids.isEmpty()) return
@@ -102,7 +106,7 @@ object SmsSync {
     /** 12/15 지난 문자 가져오기: rangeFrom~rangeTo 사이 받은 문자(SMS · MMS)만 다시 훑어서 없는 것만 올려요. 평소 기록(mark)은 안 건드려요 */
     suspend fun run(ctx: Context, students: List<Student>, rangeFrom: Long? = null, rangeTo: Long? = null): Int = withContext(Dispatchers.IO) {
         val range = rangeFrom != null && rangeTo != null
-        if (range) { rangeSms = 0; rangeMms = 0 }
+        if (range) { rangeSms = 0; rangeMms = 0; rangeIm = 0 }
         val app = ctx.applicationContext
         if (app.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) { lastRunAt = System.currentTimeMillis(); lastResult = -1; lastErr = "문자 읽기 권한 없음"; return@withContext -1 }
         if (!busy.compareAndSet(false, true)) return@withContext 0
@@ -200,6 +204,39 @@ object SmsSync {
                 }
             }.onFailure { lastErr = "MMS: " + (it.message ?: "") }
 
+            // 12/28 채팅+(RCS): 예전에는 알림으로만 읽어서 12/15 전 것과 내가 보낸 것이 PC 에 없었어요
+            val imark = p.getLong("imark", 0L)
+            var imLast = imark
+            runCatching {
+                val from = if (range) rangeFrom!! else if (imark == 0L) now - FIRST_IM_DAYS * DAY_MS else imark - OVERLAP_MS
+                app.contentResolver.query(IM_URI, null, "date > ?", arrayOf(from.toString()), "date ASC").use { c ->
+                    if (c == null) { imState = "보관함 없음"; return@use }
+                    fun col(vararg n: String) = n.firstNotNullOfOrNull { k -> c.getColumnIndex(k).takeIf { it >= 0 } } ?: -1
+                    val cA = col("address", "remote_uri"); val cD = col("date"); val cB = col("body"); val cT = col("type")
+                    if (cA < 0 || cD < 0 || cB < 0 || cT < 0) { imState = "모르는 모양: " + c.columnNames.joinToString(",").take(300); return@use }
+                    var n = 0
+                    while (c.moveToNext() && rows.size < MAX_PER_RUN) {
+                        val at = c.getLong(cD).let { if (it in 1L..99_999_999_999L) it * 1000L else it }
+                        if (at >= inTo) continue
+                        imLast = maxOf(imLast, at)
+                        val type = c.getInt(cT); if (type != 1 && type != 2) continue
+                        val out = type == 2
+                        if (range && out) continue
+                        val addr = c.getString(cA) ?: ""
+                        if (addr.contains("bot", true) || addr.contains(',') || addr.contains(';')) continue       // 기업 알림 · 단체 채팅
+                        val phone = Repo.normalizePhone(addr); if (phone.length !in 9..12) continue
+                        val raw = (c.getString(cB) ?: "").trim()
+                        val body = if (raw.isBlank() || raw.startsWith("{") || raw.startsWith("<")) "(사진 · 파일 문자)" else raw
+                        if (body.contains("(광고)") || body.contains("무료수신거부")) continue
+                        n++; if (range) rangeIm++
+                        val kind = if (out) "out" else "in"
+                        if (!range && ledger[key(kind, phone, body)]?.any { kotlin.math.abs(it - at) <= SAME_WINDOW_MS } == true) continue
+                        rows += Row(kind, phone, at, body, true)
+                    }
+                    imState = "읽음 $n"
+                }
+            }.onFailure { imState = "못 읽음: " + (it.message ?: it.javaClass.simpleName).take(200) }
+
             // 12/7: 이미 올라가 있는 문자는 다시 안 올려요 (겹쳐 읽은 부분 · 앱을 새로 깔았을 때)
             //  · 같은 문서를 다시 쓰면 '처리 완료'·답장 기록이 지워지니까 아예 건너뛰어요
             //  · 문자가 올 때 바로 올린 것(문서 번호가 달라요)은 번호+내용+15분 안이면 같은 문자로 봐요
@@ -213,10 +250,13 @@ object SmsSync {
                 Inbox.col().whereGreaterThanOrEqualTo("at", minAt).get().await().documents.forEach { d ->
                     have += d.id
                     val dir = d.getString("dir") ?: "in"
+                    // 알림으로 올린 채팅+ 문자는 보낸 사람이 번호 대신 이름일 수 있어서 내용만으로도 찾아요
+                    if (dir == "in" && Repo.normalizePhone(d.getString("from") ?: "").length < 9) near.getOrPut(key("name", "", d.getString("body") ?: "")) { ArrayList() }.add(d.getLong("at") ?: 0L)
                     near.getOrPut(key(dir, d.getString("from") ?: "", d.getString("body") ?: "")) { ArrayList() }.add(d.getLong("at") ?: 0L)
                 }
                 rows.removeAll { r ->
-                    (docId(r) in have || near[key(r.dir, r.phone, r.body)]?.any { kotlin.math.abs(it - r.at) <= SAME_WINDOW_MS } == true).also { if (it) skipped += docId(r) }
+                    (docId(r) in have || near[key(r.dir, r.phone, r.body)]?.any { kotlin.math.abs(it - r.at) <= SAME_WINDOW_MS } == true ||
+                        (r.chat && r.dir == "in" && near[key("name", "", r.body)]?.any { kotlin.math.abs(it - r.at) <= SAME_WINDOW_MS } == true)).also { if (it) skipped += docId(r) }
                 }
             }
 
@@ -234,14 +274,15 @@ object SmsSync {
                         "dir" to r.dir, "src" to "sync",
                         "handled" to (out || range || r.at < now - DAY_MS),                             // 최근 하루 안에 온 문자만 '안 읽음'
                         "createdAt" to FieldValue.serverTimestamp(),
-                    ))
+                        // 지난 채팅+ 문자를 한꺼번에 올릴 때 옛 결석이 저절로 들어가 수련비가 바뀌지 않게
+                    ) + (if (r.chat) mapOf("via" to "채팅+") else emptyMap()) + (if (r.chat && r.at < now - DAY_MS) mapOf("absAutoOff" to true) else emptyMap()))
                 }
                 batch.commit().await()
                 uploaded += chunk.size
                 rememberKnown(p, chunk.map { docId(it) })
             }
             rememberKnown(p, skipped)
-            if (!range) p.edit().putLong("mark", if (!hitMax) maxOf(lastSeen, if (first) now else mark) else lastSeen).putLong("mmark", maxOf(mLast, mmark, mFrom)).putBoolean("mmsOutV", true).apply()   // 올린 데까지 기억
+            if (!range) p.edit().putLong("mark", if (!hitMax) maxOf(lastSeen, if (first) now else mark) else lastSeen).putLong("mmark", maxOf(mLast, mmark, mFrom)).putBoolean("mmsOutV", true).putLong("imark", imLast).apply()   // 올린 데까지 기억
             if (!range) { lastRunAt = System.currentTimeMillis(); lastResult = uploaded }
             uploaded
         } finally { busy.set(false) }

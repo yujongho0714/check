@@ -404,6 +404,14 @@ let DRV_AUTO = null;
   else showLogin(); }
 
 /* ═════════════ 실시간 데이터 ═════════════ */
+/* 12/28 석 달보다 오래된 문자: 서버에는 있는데 화면이 최근 90일만 불러와서 안 보였어요. [문자] 탭을 열 때 한 번 더 불러와요 */
+const IN_CUT = Date.now() - 90 * 864e5, INOLD = { list: null, busy: false };
+function inboxAll(){ S.inbox = [...(S.inboxRaw || []), ...(INOLD.list || [])].map(inboxFix); }
+async function inboxOlder(){
+  if (INOLD.list || INOLD.busy) return; INOLD.busy = true;
+  try { INOLD.list = (await getDocs(query(collection(db, 'inbox'), where('at', '<', IN_CUT), orderBy('at', 'desc'), limit(4000)))).docs.map(d => ({ id: d.id, ...d.data(), handled: true })); inboxAll(); if (S.tab === 'chat') drawChat(); }
+  catch(e){ toast('오래된 문자를 못 불러왔어요: ' + (e.code || e.message)); } finally { INOLD.busy = false; }
+}
 const S = { chatHidden: {}, students: [], todayEv: [], groups: [], bulk: [], bulkAll: [], inbox: [], dev: {}, tab: 'today' };
 let unsubs = [];
 /* 12/23 '오늘 기록'은 날짜에 묶여 있어서, 화면을 켜 둔 채 자정이 지나면 새 날짜로 다시 연결해요 */
@@ -416,7 +424,7 @@ function daySub(after, err){
   unsubs.push(() => { clearInterval(t); document.removeEventListener('visibilitychange', v); if (un) un(); });
 }
 function onAuth(user){
-  unsubs.forEach(u => u()); unsubs = [];
+  unsubs.forEach(u => u()); unsubs = []; INOLD.list = null;
   if (!user){ showLogin(); if (TODO) todoPost({ login: true }); return; }
   if (TODO){ todoStart(user); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
@@ -429,13 +437,13 @@ function onAuth(user){
     daySub(() => { if (BUS.drive) driveDraw(); }, () => {});
     driveOpen(''); return;
   }
-  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); if (S.inboxRaw){ S.inbox = S.inboxRaw.map(inboxFix); scheduleAutoAbs(); } staffFix(); staffSeed(); feeSnapSoon(); backupSoon(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
+  unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); if (S.inboxRaw){ inboxAll(); scheduleAutoAbs(); } staffFix(); staffSeed(); feeSnapSoon(); backupSoon(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
   daySub(() => { rerender(['today']); careRedraw(); }, err);
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
-  unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', Date.now() - 90 * 864e5), orderBy('at', 'desc'), limit(2500)), snap => { S.inboxRaw = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.inbox = S.inboxRaw.map(inboxFix); rerender(['absent', 'chat']); updChatBadge(); scheduleAutoAbs(); }, () => {}));
+  unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', IN_CUT), orderBy('at', 'desc'), limit(2500)), snap => { S.inboxRaw = snap.docs.map(d => ({ id: d.id, ...d.data() })); inboxAll(); rerender(['absent', 'chat']); updChatBadge(); scheduleAutoAbs(); }, () => {}));
   unsubs.push(onSnapshot(doc(db, 'config', 'pcChat'), d => { S.chatHidden = (d.exists() && d.get('hidden')) || {}; S.chatGone = (d.exists() && d.get('gone')) || {}; rerender(['chat']); }, () => {}));
-  ['server', 'kiosk'].forEach(w => unsubs.push(onSnapshot(doc(db, 'status', w), d => { S.dev[w] = d.exists() ? d.data() : null; renderDev(); }, () => {})));
+  ['server', 'kiosk'].forEach(w => unsubs.push(onSnapshot(doc(db, 'status', w), d => { const had = mmsOn(); S.dev[w] = d.exists() ? d.data() : null; renderDev(); if (had !== mmsOn()) rerender(['bulk']); }, () => {})));
   const t = setInterval(renderDev, 30000); unsubs.push(() => clearInterval(t));
   tabFromHash(); render();
   if (location.hash === '#drive') driveOpen('');
@@ -1294,7 +1302,39 @@ function editStudent(s){
 const phoneRow = (l, n) => `<div class="row prow" style="margin-bottom:6px"><input type="text" class="pl" value="${esc(l)}" style="width:90px"><input type="text" class="pn" value="${esc(n ? prettyPhone(n) : '')}" placeholder="010-0000-0000" style="width:170px"><button class="btn small ghost" data-delp>빼기</button></div>`;
 
 /* ─── 단체 문자 ─── */
-const BS = { sel: new Set(), kuk: new Set(), F: newF(), group: '', allPhones: false, text: '', title: '' };
+/* 12/28 사진 문자: 사진은 PC에서 270KB 아래로 줄여 bulkImg 에 올리고, 문자 폰(새 앱)이 한 명씩 MMS로 보내요 (사진 위 · 글 아래)
+   상태를 PENDING_MMS 로 따로 둬서 사진을 모르는 옛 앱은 손대지 않아요 */
+const MMS_IMG = 270 * 1024, MMS_TXT = 1000;
+const mmsOn = () => !!(S.dev.server && S.dev.server.mms);
+const bulkPend = j => j && j.img ? 'PENDING_MMS' : 'PENDING';
+const imgTag = j => j && j.img ? '[사진] ' : '';
+async function mmsShrink(file){
+  const url = URL.createObjectURL(file);
+  try {
+    const im = new Image(); im.src = url;
+    try { await im.decode(); } catch(e){ throw new Error('이 사진은 PC에서 못 열어요. JPG나 PNG로 저장해서 넣어 주세요'); }
+    const toBlob = (cv, q) => new Promise(r => cv.toBlob(r, 'image/jpeg', q));
+    let k = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight));
+    for (let n = 0; n < 14; n++, k *= .85){
+      const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, cv.width, cv.height);
+      for (const q of [.92, .85, .78, .7, .6]){
+        const b = await toBlob(cv, q);
+        if (b && b.size <= MMS_IMG){
+          const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+          return { data, b64: data.slice(data.indexOf(',') + 1), w: cv.width, h: cv.height, size: b.size, name: file.name || '붙여넣은 사진' };
+        }
+      }
+    }
+    throw new Error('사진을 줄이지 못했어요. 다른 사진으로 해 주세요');
+  } finally { URL.revokeObjectURL(url); }
+}
+async function mmsUpload(img){
+  if (img.id) return img.id;
+  const r = await addDoc(collection(db, 'bulkImg'), { b64: img.b64, w: img.w, h: img.h, size: img.size, createdMs: Date.now() });
+  return (img.id = r.id);
+}
+const BS = { img: null, sel: new Set(), kuk: new Set(), F: newF(), group: '', allPhones: false, text: '', title: '' };
 function rBulk(p){
   const kids = active().sort(byName);
   // 국기원 문자 탭을 열면 다음 국기원 대상자를 바로 불러와요 (다른 걸 이미 골랐으면 그대로)
@@ -1328,17 +1368,22 @@ function rBulk(p){
       <div class="row"><h2 class="grow">문자 내용</h2><button class="btn small ghost" onclick="document.getElementById('qsmsBtn').click()">💬 한 명에게 카톡처럼 보내기</button></div>
       <input type="text" id="btitle" placeholder="제목 (기록용, 예: 11월 국기원 심사 안내)" value="${esc(BS.title)}" style="width:100%;margin-bottom:8px">
       <textarea id="btext" style="min-height:170px" placeholder="{호칭} 안녕하세요! {이름} …">${esc(BS.text)}</textarea>
+      <div class="card" style="margin:8px 0;padding:10px 12px"><div class="row">
+        ${BS.img ? `<img src="${BS.img.data}" alt="붙인 사진" id="bimgv" style="width:84px;height:84px;object-fit:contain;background:#f3f4f6;border:1px solid var(--line);border-radius:8px;cursor:zoom-in">` : ''}
+        <div class="grow"><b>사진</b> <span class="muted">${BS.img ? `${esc(BS.img.name)} · ${BS.img.w}×${BS.img.h} · ${Math.round(BS.img.size / 1024)}KB` : '1장 · 글 위에 붙어서 한 통으로 가요 (복사한 사진은 글 칸에 Ctrl+V)'}</span>
+        ${mmsOn() ? '' : '<div style="color:var(--bad);font-size:13px;margin-top:4px">문자 폰의 정도 출결 앱을 새 버전으로 바꿔야 사진을 보낼 수 있어요</div>'}</div>
+        <input type="file" id="bimgf" accept="image/*" style="display:none"><button class="btn small ghost" id="bimgb">${BS.img ? '바꾸기' : '사진 붙이기'}</button>${BS.img ? '<button class="btn small ghost" id="bimgx">빼기</button>' : ''}</div></div>
       <p class="muted">{이름}=성 뺀 이름(형제는 "윤우, 서연") · {성명}=전체 이름 · {호칭}=어머님/아버님 · {날짜}=오늘 날짜. 같은 번호(형제)는 1통만 가요.</p>
       <label><input type="checkbox" id="ballp" ${BS.allPhones ? 'checked' : ''}> 등록된 번호 모두에게 (끄면 대표 번호 1개만)</label>
       <h3>미리보기 · ${items.list.length}통${items.noPhone.length ? ` <span class="tag t-bad">번호 없음: ${esc(items.noPhone.join(', '))}</span>` : ''}</h3>
-      ${items.list[0] ? `<div class="muted">${esc(items.list[0].n)} → ${esc(prettyPhone(items.list[0].p))}</div><div class="preview">${esc(items.list[0].t)}</div>` : '<p class="muted">아이를 고르고 문구를 쓰면 여기 보여요</p>'}
-      <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn" id="bsend" ${items.list.length && BS.text.trim() ? '' : 'disabled'}>문자 폰으로 ${items.list.length}통 보내기</button></div>
+      ${items.list[0] ? `<div class="muted">${esc(items.list[0].n)} → ${esc(prettyPhone(items.list[0].p))}</div><div class="preview">${BS.img ? `<img src="${BS.img.data}" alt="" style="display:block;max-width:100%;max-height:420px;border-radius:8px;${items.list[0].t ? 'margin-bottom:10px' : ''}">` : ''}${esc(items.list[0].t)}</div>` : '<p class="muted">아이를 고르고 문구를 쓰면 여기 보여요</p>'}
+      <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="btest" ${BS.text.trim() || BS.img ? '' : 'disabled'}>내 번호로 1통 시험</button><button class="btn" id="bsend" ${items.list.length && (BS.text.trim() || BS.img) ? '' : 'disabled'}>문자 폰으로 ${items.list.length}통 보내기</button></div>
       <h3>최근 단체 문자</h3>
       ${S.bulk.map(j => { const n = (j.items || []).length; const res = j.results || {}; const ok = Object.values(res).filter(v => v === 'OK').length; const fail = Object.values(res).filter(v => v !== 'OK').length;
-        return `<div class="card" style="margin-bottom:8px"><div class="row"><b class="grow">${esc(j.title || '단체 문자')}</b><span class="muted">${new Date(j.createdMs || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
+        return `<div class="card" style="margin-bottom:8px"><div class="row"><b class="grow">${esc(j.title || '단체 문자')}${j.img ? ' <span class="tag t-gray">사진</span>' : ''}</b><span class="muted">${new Date(j.createdMs || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
           <div class="bar" style="margin:6px 0"><i style="width:${n ? Math.round((ok + fail) * 100 / n) : 0}%"></i></div>
           <div class="row"><span class="muted grow">${j.status === 'DONE' ? '끝' : j.status === 'SENDING' ? '보내는 중' : '대기 (문자 폰이 가져가요)'} · 성공 ${ok} / ${n}${fail ? ` · <span style="color:var(--bad)">실패 ${fail}</span>` : ''}</span>
-          ${n > 1 ? `<button class="btn small ghost" data-gr="${j.id}">👥 단체방 열기</button>` : ''}${fail ? `<button class="btn small" data-jr="${j.id}">실패만 다시</button>` : ''}</div></div>`; }).join('') || '<p class="muted">아직 없어요</p>'}
+          ${n > 1 ? `<button class="btn small ghost" data-gr="${j.id}">👥 단체방 열기</button>` : ''}${fail ? `<button class="btn small" data-jr="${j.id}">실패만 다시</button>` : ''}</div>${fail ? `<details style="margin-top:6px"><summary style="cursor:pointer;color:var(--bad);font-size:13px">못 받은 분 ${fail}명 보기</summary>${(j.items || []).map((it, i) => res[i] && res[i] !== 'OK' ? `<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--line)"><b>${esc(it.n)}</b> ${esc(prettyPhone(it.p))} <span class="muted">${esc(res[i])}</span></div>` : '').join('')}</details>` : ''}</div>`; }).join('') || '<p class="muted">아직 없어요</p>'}
     </div></div>`;
   const reb = () => rBulk(p);
   p.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => { const t = b.dataset.tg; BS.kuk.clear(); BS.group = '';
@@ -1352,7 +1397,7 @@ function rBulk(p){
   };
   bindFilterBar($('#bbar'), BS.F, drawKids); drawKids();
   $('#bgroup').onchange = e => { BS.group = e.target.value; const g = S.groups.find(x => x.id === BS.group); BS.kuk.clear(); BS.sel = new Set(g ? g.ids.filter(id => kids.some(s => s.id === id)) : []); if (g) BS.title = g.name; reb(); };
-  $('#ball').onclick = () => { shownNow().forEach(s => BS.sel.add(s.id)); reb(); };
+  $('#ball').onclick = () => { shownNow().forEach(s => BS.sel.add(s.id)); BS.tg = ''; if (/^\d+월 (국기원|줄넘기 주니어) 심사 안내$/.test(BS.title)) BS.title = ''; reb(); };
   $('#bnone').onclick = () => { BS.sel.clear(); BS.kuk.clear(); BS.group = ''; reb(); };
   $('#bdemo').onclick = () => { BS.sel = new Set(kids.filter(s => s.demo).map(s => s.id)); BS.title = BS.title || '시범단'; reb(); };
   $('#bgold').onclick = () => { const k = kids.filter(s => BS.sel.has(s.id)); if (!k.length) return toast('먼저 아이를 고르세요'); sendGold(k); };
@@ -1360,18 +1405,42 @@ function rBulk(p){
   $('#btitle').oninput = e => { BS.title = e.target.value; };
   $('#btext').oninput = e => { BS.text = e.target.value; };
   $('#btext').onblur = reb;
+  const takeImg = async f => { if (!f) return; if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name || '')) return toast('사진 파일만 붙일 수 있어요');
+    toast('사진을 줄이고 있어요'); try { BS.img = await mmsShrink(f); if (S.tab === 'bulk') reb(); toast('사진을 붙였어요'); } catch(e){ alert(e.message); } };
+  $('#bimgb').onclick = () => $('#bimgf').click();
+  $('#bimgf').onchange = e => takeImg(e.target.files[0]);
+  $('#btext').onpaste = e => { const f = [...((e.clipboardData || {}).files || [])].find(x => /^image\//.test(x.type)); if (f && !e.clipboardData.getData('text/plain')){ e.preventDefault(); takeImg(f); } };
+  if (BS.img){ $('#bimgx').onclick = () => { BS.img = null; reb(); };
+    $('#bimgv').onclick = () => { const m = modal(`<img src="${BS.img.data}" alt="" style="display:block;max-width:100%"><div class="row" style="margin-top:10px"><span class="muted grow">받는 분께 가는 사진 그대로예요</span><button class="btn ghost" id="mclose">닫기</button></div>`); m.querySelector('#mclose').onclick = closeModal; }; }
+  // 보내기 전 확인: 사진이 있으면 새 앱인지, 글이 너무 길지 않은지
+  const mmsBad = list => { if (!BS.img) return ''; if (!mmsOn()) return '문자 폰의 정도 출결 앱을 새 버전으로 바꾼 뒤에 사진을 보낼 수 있어요.\n(앱을 켜면 새 버전 안내가 떠요)';
+    const long = list.find(x => x.t.length > MMS_TXT); return long ? `글이 ${long.t.length}자예요. 사진 문자는 ${MMS_TXT}자까지만 보내 주세요.` : ''; };
+  const putBulk = async (title, items) => { const now = Date.now(); const img = BS.img ? await mmsUpload(BS.img) : '';
+    await addDoc(collection(db, 'bulk'), { title, createdMs: now, lastMs: now, status: img ? 'PENDING_MMS' : 'PENDING', ...(img ? { img } : {}), items, results: {} }); };
+  let busy = false;
+  $('#btest').onclick = async () => { if (busy) return;
+    const tel = normPhone(prompt('시험 문자를 받을 번호', prettyPhone(lsGet('jdpc_testtel'))) || ''); if (!tel) return; if (tel.length < 9) return toast('번호를 다시 봐 주세요');
+    const first = buildItems(BS.text, kids.filter(s => BS.sel.has(s.id)), BS.allPhones).list[0]; const it = [{ n: '시험', p: tel, t: first ? first.t : buildReply(BS.text, ['홍길동'], '어머님') }];
+    const bad = mmsBad(it); if (bad) return alert(bad);
+    lsSet('jdpc_testtel', tel); busy = true;
+    try { await putBulk('💬 시험 문자', it); toast('시험 1통을 보냈어요. 폰에서 확인해 주세요'); } catch(e){ alert('보내기 실패: ' + (e.code || e.message)); } finally { busy = false; } };
   $('#ballp').onchange = e => { BS.allPhones = e.target.checked; reb(); };
-  $('#bsend').onclick = async () => {
-    const it = buildItems(BS.text, kids.filter(s => BS.sel.has(s.id)), BS.allPhones).list;
+  $('#bsend').onclick = async () => { if (busy) return;
+    const { list: it, noPhone } = buildItems(BS.text, kids.filter(s => BS.sel.has(s.id)), BS.allPhones);
     if (!it.length) return;
-    if (!confirm(`${it.length}통을 보낼까요?\n문자 폰이 순서대로 보내요 (관장님 폰 요금).`)) return;
-    const now = Date.now();
-    await addDoc(collection(db, 'bulk'), { title: BS.title.trim() || `단체 문자 ${it.length}통`, createdMs: now, lastMs: now, status: 'PENDING', items: it, results: {} });
-    toast('문자 폰으로 보냈어요'); BS.sel.clear(); BS.kuk.clear(); reb();
+    const bad = mmsBad(it); if (bad) return alert(bad);
+    if (!confirm(`${BS.img ? '사진 문자 ' : ''}${it.length}통을 보낼까요?\n문자 폰이 순서대로 보내요 (관장님 폰 요금).${noPhone.length ? `\n\n번호가 없어서 못 받는 아이 ${noPhone.length}명: ${noPhone.join(', ')}` : ''}`)) return;
+    busy = true;
+    try { await putBulk(BS.title.trim() || `단체 문자 ${it.length}통`, it); } catch(e){ alert('보내기 실패: ' + (e.code || e.message)); return; } finally { busy = false; }
+    toast('문자 폰으로 보냈어요'); BS.sel.clear(); BS.kuk.clear(); BS.img = null; reb();
   };
   p.querySelectorAll('[data-gr]').forEach(b => b.onclick = () => { CH.cur = 'g:' + b.dataset.gr; document.querySelector('#tabs [data-t=chat]').click(); });
-  p.querySelectorAll('[data-jr]').forEach(b => b.onclick = async () => { const j = S.bulk.find(x => x.id === b.dataset.jr); const upd = { status: 'PENDING', lastMs: Date.now() };
-    Object.entries(j.results || {}).forEach(([k, v]) => { if (v !== 'OK') upd['results.' + k] = deleteField(); }); await updateDoc(doc(db, 'bulk', j.id), upd); toast('실패한 것만 다시 보내요'); });
+  p.querySelectorAll('[data-jr]').forEach(b => b.onclick = async () => { const j = S.bulk.find(x => x.id === b.dataset.jr); if (j.status !== 'DONE') return toast('아직 보내는 중이에요. 끝난 뒤에 눌러 주세요');
+    // 갔는지 모르는 분은 두 번 받을 수 있어서 따로 물어봐요
+    const maybe = Object.entries(j.results || {}).filter(([, v]) => String(v).startsWith('확인 필요:')).map(([k]) => +k); const incl = !maybe.length || confirm(`이미 받았을 수 있는 분이 ${maybe.length}명 있어요: ${maybe.map(i => (j.items[i] || {}).n).join(', ')}\n\n[확인] 이분들도 다시 보내기\n[취소] 이분들은 빼고 보내기`);
+    if (!incl && !Object.entries(j.results || {}).some(([k, v]) => v !== 'OK' && !maybe.includes(+k))) return toast('다시 보낼 분이 없어요');
+    const upd = { status: bulkPend(j), lastMs: Date.now() };
+    Object.entries(j.results || {}).forEach(([k, v]) => { if (v !== 'OK' && (incl || !maybe.includes(+k))) upd['results.' + k] = deleteField(); }); await updateDoc(doc(db, 'bulk', j.id), upd); toast('실패한 것만 다시 보내요'); });
 }
 const givenName = n => (n.trim().length === 3 && /^[가-힣]+$/.test(n.trim())) ? n.trim().slice(1) : n.trim();
 function buildReply(tpl, names, label){
@@ -1682,7 +1751,7 @@ setInterval(() => scheduleAutoAbs(), 10 * 60 * 1000);
    채팅+ 문자는 삼성 메시지 앱 안에만 있어서 지난 것은 못 가져와요. */
 function smsPullModal(){
   const ref = doc(db, 'config', 'smsPull'), sel = new Set(); const ms = []; for (let i = 0; i < 13; i++) ms.push(monthAdd(thisMonth(), -i));
-  const r = modal(`<h2>지난 문자 가져오기</h2><p class="muted" style="margin-top:0">고른 달에 문자 폰이 받은 문자(일반 · 긴 문자 · 사진 문자)를 폰 문자함에서 다시 찾아, PC에 없는 것만 올려요. 이미 있는 문자는 그대로 둬요. 문자 폰 앱이 켜져 있어야 해요.<br>채팅+로 받은 지난 문자는 삼성 메시지 앱 안에만 있어서 가져올 수 없어요.</p>
+  const r = modal(`<h2>지난 문자 가져오기</h2><p class="muted" style="margin-top:0">고른 달에 문자 폰이 받은 문자(일반 · 긴 문자 · 사진 문자)를 폰 문자함에서 다시 찾아, PC에 없는 것만 올려요. 이미 있는 문자는 그대로 둬요. 문자 폰 앱이 켜져 있어야 해요.<br>채팅+ 문자는 문자 폰 앱이 새 버전일 때 같이 찾아요.</p>
     <div id="spL" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0"></div>
     <div id="spSt" class="muted" style="min-height:20px"></div>
     <div class="row" style="margin-top:12px"><div class="grow"></div><button class="btn ghost" id="spC">닫기</button><button class="btn" id="spGo">가져오기</button></div>`);
@@ -1690,7 +1759,7 @@ function smsPullModal(){
   draw();
   r.querySelector('#spL').onclick = e => { const b = e.target.closest('[data-sp]'); if (!b) return; sel.has(b.dataset.sp) ? sel.delete(b.dataset.sp) : sel.add(b.dataset.sp); draw(); };
   const un = onSnapshot(ref, d => { const x = d.exists() ? d.data() : null; const el = r.querySelector('#spSt'); if (!el || !x || !x.reqAt) return;
-    el.innerHTML = x.status === '끝' ? (x.err ? `<span style="color:var(--bad)">못 가져왔어요: ${esc(x.err)}</span>` : `<b style="color:var(--ok)">끝 · 새로 올린 문자 ${x.n || 0}통</b> <span class="muted">(${esc(String(x.month || '').split(',').map(m => +m.slice(5) + '월').join(', '))})</span>${x.found != null ? `<div class="muted" style="margin-top:4px">폰 문자함에서 찾은 받은 문자 ${x.found}통 (일반 ${x.foundSms || 0} · 긴/사진 ${x.foundMms || 0}) · 이미 PC에 있던 문자 ${Math.max(0, x.found - (x.n || 0))}통${(x.n || 0) === 0 ? '<br>폰에는 있는데 여기 없는 문자는 채팅+ 문자예요. 지난 채팅+ 문자는 폰 문자함에 없어서 가져올 수 없어요.' : ''}</div>` : ''}`)
+    el.innerHTML = x.status === '끝' ? (x.err ? `<span style="color:var(--bad)">못 가져왔어요: ${esc(x.err)}</span>` : `<b style="color:var(--ok)">끝 · 새로 올린 문자 ${x.n || 0}통</b> <span class="muted">(${esc(String(x.month || '').split(',').map(m => +m.slice(5) + '월').join(', '))})</span>${x.found != null ? `<div class="muted" style="margin-top:4px">폰 문자함에서 찾은 받은 문자 ${x.found}통 (일반 ${x.foundSms || 0} · 긴/사진 ${x.foundMms || 0} · 채팅+ ${x.foundIm || 0}) · 이미 PC에 있던 문자 ${Math.max(0, x.found - (x.n || 0))}통${(x.n || 0) === 0 ? (/^읽음/.test(x.imState || '') ? '' : '<br>지난 채팅+ 문자는 이 폰에서 읽지 못했어요.') : ''}</div>` : ''}`)
       : x.status === '가져오는 중' ? `문자 폰이 ${x.now ? +String(x.now).slice(5) + '월' : ''} 문자를 가져오는 중…` : '문자 폰에 요청했어요. 폰 앱이 켜져 있으면 곧 시작해요…'; }, () => {});
   const close = () => { try { un(); } catch(e){} closeModal(); };
   r.querySelector('#spC').onclick = close;
@@ -1866,7 +1935,7 @@ function buildConvs(){
   });
   S.bulkAll.forEach(j => (j.items || []).forEach((it, i) => {
     const r = (j.results || {})[i];
-    put(it.p, { at: j.createdMs || 0, me: true, text: it.t || '', st: r === 'OK' ? 'ok' : r ? 'fail' : (j.status === 'DONE' ? 'fail' : 'wait'), err: r && r !== 'OK' ? r : '', title: j.title });
+    put(it.p, { at: j.createdMs || 0, me: true, text: imgTag(j) + (it.t || ''), st: r === 'OK' ? 'ok' : r ? 'fail' : (j.status === 'DONE' ? 'fail' : 'wait'), err: r && r !== 'OK' ? r : '', title: j.title });
   }));
   if (CH.showAttend) CH.ev.forEach(e => {
     if (!e.message) return;
@@ -1902,7 +1971,7 @@ function rChat(p){
   $('#catt').onchange = e => { CH.showAttend = e.target.checked; if (CH.showAttend) loadChatEvents(); drawChat(); };
   $('#cnew').onclick = newChatPicker;
   if (CH.showAttend) loadChatEvents();
-  drawChat();
+  drawChat(); inboxOlder();
 }
 function drawChat(){ if (!$('#clistBody')) return; drawList(); drawRoom(); }
 function drawList(){
@@ -2024,13 +2093,13 @@ function groupMsgs(j){
   const from = j.createdMs || 0;
   const res = j.results || {}; const n = (j.items || []).length;
   const ok = Object.values(res).filter(v => v === 'OK').length, fail = Object.values(res).filter(v => v !== 'OK').length;
-  const out = [{ at: from, me: true, all: true, text: (j.items[0] || {}).t || '', st: j.status === 'DONE' ? (fail ? 'fail' : 'ok') : 'wait', info: `${n}명에게 · 성공 ${ok}${fail ? ` · 실패 ${fail}` : ''}${j.status !== 'DONE' ? ' · 보내는 중' : ''}` }];
+  const out = [{ at: from, me: true, all: true, text: imgTag(j) + ((j.items[0] || {}).t || ''), st: j.status === 'DONE' ? (fail ? 'fail' : 'ok') : 'wait', info: `${n}명에게 · 성공 ${ok}${fail ? ` · 실패 ${fail}` : ''}${j.status !== 'DONE' ? ' · 보내는 중' : ''}` }];
   S.inbox.forEach(x => { const p = normPhone(x.from); if (phones.has(p) && (x.at || 0) >= from) out.push({ at: x.at || 0, me: x.dir === 'out', p, text: x.body || '', unread: x.dir !== 'out' && !x.handled, id: x.id, ...(x.dir === 'out' ? { st: 'ok' } : {}) }); });
   // 같은 방에서 다시 보낸 것 (모두 / 답장 없는 분만)
   S.bulkAll.filter(o => o.parent === j.id).forEach(o => { const r = o.results || {}; const n = (o.items || []).length; const ok = Object.values(r).filter(v => v === 'OK').length, fl = Object.values(r).filter(v => v !== 'OK').length;
-    out.push({ at: o.createdMs || 0, me: true, all: true, label: o.label || '📢 모두에게', text: (o.items[0] || {}).t || '', st: o.status === 'DONE' ? (fl ? 'fail' : 'ok') : 'wait', info: `${n}명에게 · 성공 ${ok}${fl ? ` · 실패 ${fl}` : ''}${o.status !== 'DONE' ? ' · 보내는 중' : ''}` }); });
+    out.push({ at: o.createdMs || 0, me: true, all: true, label: o.label || '📢 모두에게', text: imgTag(o) + ((o.items[0] || {}).t || ''), st: o.status === 'DONE' ? (fl ? 'fail' : 'ok') : 'wait', info: `${n}명에게 · 성공 ${ok}${fl ? ` · 실패 ${fl}` : ''}${o.status !== 'DONE' ? ' · 보내는 중' : ''}` }); });
   S.bulkAll.forEach(o => { if (o.id === j.id || o.parent || (o.createdMs || 0) < from || (o.items || []).length !== 1) return; const it = o.items[0]; const p = normPhone(it.p);
-    if (phones.has(p)) { const r = (o.results || {})[0]; out.push({ at: o.createdMs, me: true, p, text: it.t, st: r === 'OK' ? 'ok' : r ? 'fail' : (o.status === 'DONE' ? 'fail' : 'wait'), err: r && r !== 'OK' ? r : '' }); } });
+    if (phones.has(p)) { const r = (o.results || {})[0]; out.push({ at: o.createdMs, me: true, p, text: imgTag(o) + (it.t || ''), st: r === 'OK' ? 'ok' : r ? 'fail' : (o.status === 'DONE' ? 'fail' : 'wait'), err: r && r !== 'OK' ? r : '' }); } });
   out.sort((a, b) => a.at - b.at);
   const h = S.chatHidden['g:' + j.id] || 0;
   return { out: out.filter(x => x.at > h), phones };

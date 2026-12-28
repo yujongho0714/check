@@ -218,7 +218,7 @@ class SmsService : Service() {
                 val merge = com.google.firebase.firestore.SetOptions.merge()
                 try {
                     val months = month.split(',').map { it.trim() }.filter { Regex("^\\d{4}-\\d{2}$").matches(it) }
-                    var total = 0; var sms = 0; var mms = 0
+                    var total = 0; var sms = 0; var mms = 0; var im = 0
                     for (m in months) {
                         val (y, mo) = m.split('-').map { it.toInt() }
                         val cal = java.util.Calendar.getInstance(); cal.clear(); cal.set(y, mo - 1, 1, 0, 0, 0)
@@ -227,9 +227,9 @@ class SmsService : Service() {
                         var guard = 0
                         var w = 0; while (SmsSync.isBusy() && w++ < 240) delay(500)   // 평소 동기화가 도는 중이면 끝날 때까지
                         while (guard++ < 10) { val n = SmsSync.run(this@SmsService, students, from, to); total += maxOf(0, n); if (n < 0) throw Exception("문자 읽기 권한이 없어요"); if (n < 2900) break }
-                        sms += SmsSync.rangeSms; mms += SmsSync.rangeMms
+                        sms += SmsSync.rangeSms; mms += SmsSync.rangeMms; im += SmsSync.rangeIm
                     }
-                    ref.set(mapOf("status" to "끝", "n" to total, "found" to sms + mms, "foundSms" to sms, "foundMms" to mms, "err" to "", "doneAt" to System.currentTimeMillis()), merge)
+                    ref.set(mapOf("status" to "끝", "n" to total, "found" to sms + mms + im, "foundIm" to im, "imState" to SmsSync.imState, "foundSms" to sms, "foundMms" to mms, "err" to "", "doneAt" to System.currentTimeMillis()), merge)
                 } catch (e: Exception) {
                     ref.set(mapOf("status" to "끝", "err" to (e.message ?: "실패"), "doneAt" to System.currentTimeMillis()), merge)
                 }
@@ -318,7 +318,7 @@ class SmsService : Service() {
             }
         }
         // 단체 문자 감시 + 한 통씩 보내는 일꾼
-        bulkListener = Bulk.col().whereEqualTo("status", BulkStatus.PENDING).addSnapshotListener { snap, _ ->
+        bulkListener = Bulk.col().whereIn("status", listOf(BulkStatus.PENDING, BulkStatus.PENDING_MMS)).addSnapshotListener { snap, _ ->
             snap?.documents?.sortedBy { it.getLong("createdMs") ?: 0L }?.forEach { enqueueBulk(it.id) }
         }
         scope.launch {
@@ -338,7 +338,7 @@ class SmsService : Service() {
         // 1분마다: 살아있음 신호 + 놓친 신호 다시 확인
         scope.launch {
             while (isActive) {
-                runCatching { Repo.heartbeat("server", mapOf("running" to true) + SmsSync.health(this@SmsService)) }
+                runCatching { Repo.heartbeat("server", mapOf("running" to true, "mms" to true) + SmsSync.health(this@SmsService)) }
                 sweep()
                 delay(60_000)
             }
@@ -356,19 +356,35 @@ class SmsService : Service() {
         val snap = try {
             Repo.db.runTransaction<com.google.firebase.firestore.DocumentSnapshot?> { tx ->
                 val s = tx.get(ref)
-                if (s.getString("status") != BulkStatus.PENDING) null
+                if (s.getString("status") != BulkStatus.PENDING && s.getString("status") != BulkStatus.PENDING_MMS) null
                 else { tx.update(ref, mapOf("status" to BulkStatus.SENDING, "lastMs" to System.currentTimeMillis())); s }
             }.await()
         } catch (e: Exception) { info("인터넷 확인 필요: ${e.message}"); return } ?: return
         val job = Bulk.toJob(snap)
         var fail = 0
+        // 12/28 사진 문자: 사진은 한 번만 내려받아 모두에게 써요 (인터넷 오류면 3분 뒤 저절로 이어서 보냄)
+        var jpeg: ByteArray? = null
+        var stop: String? = null
+        if (job.img.isNotBlank()) {
+            jpeg = Bulk.images().document(job.img).get().await().getString("b64")
+                ?.let { runCatching { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }.getOrNull() }?.takeIf { it.isNotEmpty() }
+            if (jpeg == null) stop = "사진을 찾지 못해 보내지 않음"
+        }
+        var inRow = 0
+        // 보내던 중에 앱이 꺼졌던 한 분은 이미 갔을 수 있어서 저절로 다시 보내지 않아요 (사진 문자만)
+        val half = (snap.getLong("trying") ?: -1L).toInt()
         for ((i, item) in job.items.withIndex()) {
             if (job.results.containsKey(i)) continue // 이미 보낸 것은 건너뜀 (이어 보내기)
+            if (jpeg != null && i == half) { fail++; ref.update(mapOf("results.$i" to "${MmsSender.UNSURE} 보내는 중에 앱이 꺼졌음", "trying" to -1, "lastMs" to System.currentTimeMillis())); continue }
+            if (stop != null) { fail++; ref.update(mapOf("results.$i" to stop, "lastMs" to System.currentTimeMillis())); continue }
             while (inFlight.isNotEmpty()) { delay(500) } // 등원·하원 문자가 우선
             info("단체 문자 ${i + 1}/${job.items.size} · ${item.names}")
-            val err = SmsSender.send(this, item.phone, item.text)
-            if (err != null) fail++
-            ref.update(mapOf("results.$i" to (err ?: "OK"), "lastMs" to System.currentTimeMillis()))
+            if (jpeg != null) kotlinx.coroutines.withTimeoutOrNull(10_000L) { ref.update(mapOf("trying" to i, "lastMs" to System.currentTimeMillis())).await() }
+            val err = if (jpeg != null) MmsSender.send(this, item.phone, item.text, jpeg) else SmsSender.send(this, item.phone, item.text)
+            if (err != null) { fail++; inRow++ } else inRow = 0
+            // 사진 문자가 3통 이어서 실패하면 폰 · 통신사 문제라 나머지는 보내지 않고 멈춰요 (PC 에서 [실패만 다시])
+            if (jpeg != null && inRow >= 3) stop = "아직 안 보냄 (앞의 3통이 이어서 실패해 멈춤)"
+            ref.update(mapOf("results.$i" to (err ?: "OK"), "lastMs" to System.currentTimeMillis()) + (if (jpeg != null) mapOf("trying" to -1) else emptyMap()))
             delay(1_200)
         }
         ref.update(mapOf("status" to BulkStatus.DONE, "lastMs" to System.currentTimeMillis()))
@@ -398,11 +414,11 @@ class SmsService : Service() {
     private suspend fun sweep() {
         try {
             Repo.events().whereEqualTo("status", Status.PENDING).get().await().documents.sortedBy { it.getLong("clientTime") ?: 0L }.forEach { enqueue(it.id) }
-            Bulk.col().whereEqualTo("status", BulkStatus.PENDING).get().await().documents.forEach { enqueueBulk(it.id) }
+            Bulk.col().whereIn("status", listOf(BulkStatus.PENDING, BulkStatus.PENDING_MMS)).get().await().documents.forEach { enqueueBulk(it.id) }
             // 단체 문자 도중 앱이 꺼졌으면(3분 넘게 소식 없음) 이어서 보내도록 되돌림
             Bulk.col().whereEqualTo("status", BulkStatus.SENDING).get().await().documents
                 .filter { (it.getLong("lastMs") ?: 0L) < System.currentTimeMillis() - 3 * 60_000 && it.id !in bulkInFlight }
-                .forEach { it.reference.update("status", BulkStatus.PENDING) }
+                .forEach { it.reference.update("status", if (it.getString("img").isNullOrBlank()) BulkStatus.PENDING else BulkStatus.PENDING_MMS) }
             // 발송 도중 앱이 강제 종료돼 'SENDING'에 멈춘 건 → 실패 처리 (중복 발송 위험 때문에 자동 재발송은 안 함)
             val stale = System.currentTimeMillis() - 5 * 60_000
             Repo.events().whereEqualTo("status", Status.SENDING).get().await().documents
