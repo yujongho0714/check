@@ -1342,6 +1342,13 @@ function rBulk(p){
   const shownNow = () => sortF(applyF(kids, BS.F), BS.F.sort);
   const chosen = kids.filter(s => BS.sel.has(s.id));
   const items = buildItems(BS.text, chosen, BS.allPhones);
+  // 12/28 전체 선택 · 그룹 고치기/지우기 · 뺀 아이 (절반 넘게 골랐을 때 빠진 아이 이름을 보여 줘서 새로 온 아이도 놓치지 않게)
+  const G = S.groups.find(g => g.id === BS.group); if (!G) BS.group = '';
+  const allOn = kids.length > 0 && chosen.length === kids.length;
+  const out = chosen.length * 2 >= kids.length && !allOn ? kids.filter(s => !BS.sel.has(s.id)) : [];
+  const gIds = G ? G.ids.filter(id => kids.some(s => s.id === id)) : [];
+  const gDiff = G && (gIds.length !== chosen.length || gIds.some(id => !BS.sel.has(id)));
+  const keep = $('#bkids') ? $('#bkids').scrollTop : 0;
   p.innerHTML = `
     <div class="grid2" style="grid-template-columns:minmax(320px,1.2fr) minmax(300px,1fr)">
     <div>
@@ -1354,13 +1361,16 @@ function rBulk(p){
         </div>
         <div class="row" style="margin-top:8px">${KUKKIWON.map(b => `<button class="pill ${BS.kuk.has(b) ? 'on' : ''}" data-kuk="${b}">${b} ${kids.filter(s => normBelt(s.belt) === b).length}명</button>`).join('')}</div>
       </div>
+      <div class="row" style="margin-bottom:8px;gap:10px"><button class="btn" id="bevery">${allOn ? '전체 해제' : `전체 선택 (${kids.length}명)`}</button><span class="muted grow">고른 뒤 아래 이름을 누르면 그 아이만 빠져요</span></div>
       <div class="row" style="margin-bottom:8px">
         <select id="bgroup"><option value="">그룹 고르기</option>${S.groups.map(g => `<option value="${g.id}" ${BS.group === g.id ? 'selected' : ''}>${esc(g.name)} (${g.ids.length})</option>`).join('')}</select>
+        ${G ? `${gDiff ? '<button class="btn small" id="bgsave">바뀐 명단을 이 그룹에 저장</button>' : ''}<button class="btn small ghost" id="bgren">이름 바꾸기</button><button class="btn small ghost" id="bgdel" style="color:var(--bad)">그룹 삭제</button>` : ''}
         <button class="pill" id="ball">보이는 아이 모두 선택</button><button class="pill" id="bnone">선택 해제</button>
         <button class="pill" id="bdemo">시범단</button>
-        <button class="pill" id="bsave">선택을 그룹으로 저장</button>
+        <button class="pill" id="bsave">선택을 새 그룹으로 저장</button>
         <button class="pill" id="bgold" style="border-color:#f5c518">💰 선택한 아이들에게 골드</button>
       </div>
+      ${out.length ? `<div class="card" id="bout" style="margin-bottom:8px;padding:10px 12px"><b>빠진 아이 ${out.length}명</b> <span class="muted">문자가 안 가요 · 누르면 다시 넣어요</span><div class="kids" style="margin-top:6px;max-height:120px;overflow:auto">${out.map(s => `<button class="kid" data-back="${s.id}">${esc(s.name)} <span class="muted">${esc(gradeOf(s))}</span></button>`).join('')}</div></div>` : ''}
       <div id="bbar"></div>
       <div class="kids" id="bkids" style="max-height:330px;margin-top:8px"></div>
     </div>
@@ -1395,13 +1405,25 @@ function rBulk(p){
     $('#bkids').innerHTML = shownNow().map(s => `<button class="kid ${BS.sel.has(s.id) ? 'on' : ''}" data-k="${s.id}">${esc(s.name)} <span class="muted">${ageKey(s) ? ageKey(s) + '세 ' : ''}${esc(gradeOf(s))}</span> ${s.belt ? `<span class="muted">· ${esc(normBelt(s.belt))}</span>` : ''}</button>`).join('') || '<span class="muted">조건에 맞는 아이가 없어요</span>';
     $('#bkids').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const id = b.dataset.k; BS.sel.has(id) ? BS.sel.delete(id) : BS.sel.add(id); reb(); });
   };
-  bindFilterBar($('#bbar'), BS.F, drawKids); drawKids();
+  bindFilterBar($('#bbar'), BS.F, drawKids); drawKids(); $('#bkids').scrollTop = keep;
+  $('#bevery').onclick = () => { BS.kuk.clear(); BS.tg = ''; BS.group = ''; BS.sel = new Set(allOn ? [] : kids.map(s => s.id)); if (/^\d+월 (국기원|줄넘기 주니어) 심사 안내$/.test(BS.title)) BS.title = ''; reb(); };
+  p.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { BS.sel.add(b.dataset.back); reb(); });
+  if (G){
+    const act = async (f, ok) => { try { await f(); toast(ok); } catch(e){ alert('못 했어요: ' + (e.code || e.message)); } };
+    if (gDiff) $('#bgsave').onclick = () => { if (!chosen.length) return toast('한 명도 없는 그룹은 저장할 수 없어요. 지우려면 [그룹 삭제]를 눌러 주세요');
+      const add = chosen.filter(s => !gIds.includes(s.id)).map(s => s.name), del = kids.filter(s => gIds.includes(s.id) && !BS.sel.has(s.id)).map(s => s.name);
+      if (!confirm(`'${G.name}' 그룹을 ${chosen.length}명으로 바꿀까요?${del.length ? `\n\n빼는 아이 ${del.length}명: ${del.join(', ')}` : ''}${add.length ? `\n\n넣는 아이 ${add.length}명: ${add.join(', ')}` : ''}`)) return;
+      act(() => updateDoc(doc(db, 'groups', G.id), { studentIds: chosen.map(s => s.id), updatedAt: serverTimestamp() }), '그룹을 바꿨어요'); };
+    $('#bgren').onclick = () => { const n = (prompt('그룹 이름', G.name) || '').trim(); if (n && n !== G.name) act(() => updateDoc(doc(db, 'groups', G.id), { name: n, updatedAt: serverTimestamp() }), '이름을 바꿨어요'); };
+    $('#bgdel').onclick = () => { if (confirm(`'${G.name}' 그룹을 삭제할까요?\n그룹만 없어지고 원생 명단과 보낸 문자는 그대로예요.`)) act(async () => { await deleteDoc(doc(db, 'groups', G.id)); BS.group = ''; reb(); }, '그룹을 삭제했어요'); };
+  }
   $('#bgroup').onchange = e => { BS.group = e.target.value; const g = S.groups.find(x => x.id === BS.group); BS.kuk.clear(); BS.sel = new Set(g ? g.ids.filter(id => kids.some(s => s.id === id)) : []); if (g) BS.title = g.name; reb(); };
   $('#ball').onclick = () => { shownNow().forEach(s => BS.sel.add(s.id)); BS.tg = ''; if (/^\d+월 (국기원|줄넘기 주니어) 심사 안내$/.test(BS.title)) BS.title = ''; reb(); };
   $('#bnone').onclick = () => { BS.sel.clear(); BS.kuk.clear(); BS.group = ''; reb(); };
   $('#bdemo').onclick = () => { BS.sel = new Set(kids.filter(s => s.demo).map(s => s.id)); BS.title = BS.title || '시범단'; reb(); };
   $('#bgold').onclick = () => { const k = kids.filter(s => BS.sel.has(s.id)); if (!k.length) return toast('먼저 아이를 고르세요'); sendGold(k); };
-  $('#bsave').onclick = async () => { if (!BS.sel.size) return toast('먼저 아이를 고르세요'); const name = prompt('그룹 이름'); if (!name) return; await addDoc(collection(db, 'groups'), { name: name.trim(), studentIds: [...BS.sel], updatedAt: serverTimestamp() }); toast('그룹을 저장했어요'); };
+  $('#bsave').onclick = async () => { if (!BS.sel.size) return toast('먼저 아이를 고르세요'); const name = prompt('그룹 이름'); if (!name) return; if (!name.trim()) return; if (S.groups.some(g => g.name === name.trim())) return toast('같은 이름의 그룹이 있어요. 다른 이름으로 해 주세요');
+    try { const r = await addDoc(collection(db, 'groups'), { name: name.trim(), studentIds: chosen.map(s => s.id), updatedAt: serverTimestamp() }); if (!S.groups.some(g => g.id === r.id)) S.groups.push({ id: r.id, name: name.trim(), ids: chosen.map(s => s.id) }); BS.group = r.id; reb(); toast('그룹을 저장했어요'); } catch(e){ alert('저장 못 했어요: ' + (e.code || e.message)); } };
   $('#btitle').oninput = e => { BS.title = e.target.value; };
   $('#btext').oninput = e => { BS.text = e.target.value; };
   $('#btext').onblur = reb;
