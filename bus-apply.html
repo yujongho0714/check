@@ -146,7 +146,12 @@ input,select,textarea,button{max-width:100%}
 #help>div{flex-wrap:wrap;justify-content:center;max-width:100%}#help>div button{padding:10px 14px!important}
 header{box-sizing:border-box;max-width:100%;overflow:hidden}
 #fz{position:absolute;right:12px;top:12px;display:flex;gap:4px;z-index:3}#fz button{font:inherit;font-weight:900;border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:10px;min-width:40px;height:36px;padding:0 8px;cursor:pointer}#fz button:disabled{opacity:.35}@media (max-width:360px){#fz span{display:none}}#fz span{align-self:center;color:#cbd5e1;font-size:12px;font-weight:700;margin-right:2px}
+/* 12/28 말랑한 버튼 (B안): 두꺼운 밑단은 빼고 둥글게. 눌리고 튀는 움직임은 squish.js (못 쓰는 옛 폰은 예전 눌림 그대로) */
+.btn{border-radius:28px}.kinds button,.spm button{border-radius:24px}.stop{border-radius:22px}.part{border-radius:20px}.chip,.rb,.ch{border-radius:18px}.tabs{border-radius:26px}.tabs button{border-radius:22px}.seg{border-radius:24px}.seg button{border-radius:20px}.cd{border-radius:14px}.copy{border-radius:16px}
+@supports (scale:1){button:not(:disabled):active,.btn:not(:disabled):active,.kinds button:active,.spm button:not(:disabled):active{transform:none}.qh:not(:disabled):active{transform:translateY(-50%)}
+.btn,.btn.gold,.btn:not(:disabled):active,.btn.gold:not(:disabled):active,.kinds button,.spm button,.kinds button:active,.spm button:not(:disabled):active{box-shadow:none}.dock .btn,.dock .btn:not(:disabled):active{box-shadow:0 8px 20px rgba(12,20,40,.25)}}
 </style>
+<script src="squish.js?v=1228" data-sound="off"></script>
 </head>
 <body>
 <script>
