@@ -1334,6 +1334,13 @@ async function mmsUpload(img){
   const r = await addDoc(collection(db, 'bulkImg'), { b64: img.b64, w: img.w, h: img.h, size: img.size, createdMs: Date.now() });
   return (img.id = r.id);
 }
+let bulkDrop = null;
+{ // 사진을 빈 곳에 놓아도 브라우저가 그 사진을 열어 화면이 바뀌지 않게 막고, 단체 문자 탭이면 사진으로 붙여요
+  const has = e => { const t = [...((e.dataTransfer || {}).types || [])]; return t.includes('Files') || t.includes('text/uri-list'); };
+  const on = () => S.tab === 'bulk' && bulkDrop && !$('#modalRoot .modal'); let t = 0;
+  addEventListener('dragover', e => { if (!has(e)) return; e.preventDefault(); if (on()){ e.dataTransfer.dropEffect = 'copy'; bulkDrop.over(); clearTimeout(t); t = setTimeout(() => bulkDrop && bulkDrop.out(), 250); } }, true);
+  addEventListener('drop', e => { if (!has(e)) return; e.preventDefault(); if (on()){ clearTimeout(t); bulkDrop.drop(e.dataTransfer); } }, true);
+}
 const BS = { img: null, sel: new Set(), kuk: new Set(), F: newF(), group: '', allPhones: false, text: '', title: '' };
 function rBulk(p){
   const kids = active().sort(byName);
@@ -1378,9 +1385,9 @@ function rBulk(p){
       <div class="row"><h2 class="grow">문자 내용</h2><button class="btn small ghost" onclick="document.getElementById('qsmsBtn').click()">💬 한 명에게 카톡처럼 보내기</button></div>
       <input type="text" id="btitle" placeholder="제목 (기록용, 예: 11월 국기원 심사 안내)" value="${esc(BS.title)}" style="width:100%;margin-bottom:8px">
       <textarea id="btext" style="min-height:170px" placeholder="{호칭} 안녕하세요! {이름} …">${esc(BS.text)}</textarea>
-      <div class="card" style="margin:8px 0;padding:10px 12px"><div class="row">
+      <div class="card" id="bimgbox" style="margin:8px 0;padding:14px 12px;border:2px dashed #b6c2d6"><div class="row">
         ${BS.img ? `<img src="${BS.img.data}" alt="붙인 사진" id="bimgv" style="width:84px;height:84px;object-fit:contain;background:#f3f4f6;border:1px solid var(--line);border-radius:8px;cursor:zoom-in">` : ''}
-        <div class="grow"><b>사진</b> <span class="muted">${BS.img ? `${esc(BS.img.name)} · ${BS.img.w}×${BS.img.h} · ${Math.round(BS.img.size / 1024)}KB` : '1장 · 글 위에 붙어서 한 통으로 가요 (복사한 사진은 글 칸에 Ctrl+V)'}</span>
+        <div class="grow"><b>사진</b> <span class="muted">${BS.img ? `${esc(BS.img.name)} · ${BS.img.w}×${BS.img.h} · ${Math.round(BS.img.size / 1024)}KB` : '여기로 끌어다 놓거나 [사진 붙이기]를 누르세요 · 1장 · 글 위에 붙어서 한 통으로 가요'}</span>
         ${mmsOn() ? '' : '<div style="color:var(--bad);font-size:13px;margin-top:4px">문자 폰의 정도 출결 앱을 새 버전으로 바꿔야 사진을 보낼 수 있어요</div>'}</div>
         <input type="file" id="bimgf" accept="image/*" style="display:none"><button class="btn small ghost" id="bimgb">${BS.img ? '바꾸기' : '사진 붙이기'}</button>${BS.img ? '<button class="btn small ghost" id="bimgx">빼기</button>' : ''}</div></div>
       <p class="muted">{이름}=성 뺀 이름(형제는 "윤우, 서연") · {성명}=전체 이름 · {호칭}=어머님/아버님 · {날짜}=오늘 날짜. 같은 번호(형제)는 1통만 가요.</p>
@@ -1430,6 +1437,12 @@ function rBulk(p){
   const takeImg = async f => { if (!f) return; if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name || '')) return toast('사진 파일만 붙일 수 있어요');
     toast('사진을 줄이고 있어요'); try { BS.img = await mmsShrink(f); if (S.tab === 'bulk') reb(); toast('사진을 붙였어요'); } catch(e){ alert(e.message); } };
   $('#bimgb').onclick = () => $('#bimgf').click();
+  // 끌어다 놓기: 단체 문자 화면 어디에 놓아도 붙어요
+  const box = on => { const b = $('#bimgbox'); if (b){ b.style.borderColor = on ? '#2563eb' : '#b6c2d6'; b.style.background = on ? '#e8f0ff' : ''; } };
+  bulkDrop = { over: () => box(true), out: () => box(false), drop: dt => { box(false);
+    const fs = [...(dt.files || [])], f = fs.find(x => /^image\//.test(x.type)) || fs[0];
+    if (!f) return alert('사진 파일이 아니라 주소만 넘어왔어요.\n사진을 컴퓨터에 저장한 뒤 그 파일을 끌어다 놓거나, 사진을 복사해서 글 칸에 Ctrl+V 해 주세요.');
+    if (fs.length > 1) toast('사진은 1장만 붙어요. 첫 번째 사진을 붙일게요'); takeImg(f); } };
   $('#bimgf').onchange = e => takeImg(e.target.files[0]);
   $('#btext').onpaste = e => { const f = [...((e.clipboardData || {}).files || [])].find(x => /^image\//.test(x.type)); if (f && !e.clipboardData.getData('text/plain')){ e.preventDefault(); takeImg(f); } };
   if (BS.img){ $('#bimgx').onclick = () => { BS.img = null; reb(); };
