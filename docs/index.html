@@ -1355,7 +1355,9 @@ function rBulk(p){
   const out = chosen.length * 2 >= kids.length && !allOn ? kids.filter(s => !BS.sel.has(s.id)) : [];
   const gIds = G ? G.ids.filter(id => kids.some(s => s.id === id)) : [];
   const gDiff = G && (gIds.length !== chosen.length || gIds.some(id => !BS.sel.has(id)));
-  const keep = $('#bkids') ? $('#bkids').scrollTop : 0;
+  const keep = $('#bkids') ? $('#bkids').scrollTop : 0, keepS = $('#bsel') ? $('#bsel').scrollTop : 0;
+  // 고른 아이를 학년별로 묶어서 보여 줘요
+  const byG = new Map(); chosen.forEach(s => { const g = gradeOf(s) || '학년 없음'; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(s); });
   p.innerHTML = `
     <div class="grid2" style="grid-template-columns:minmax(320px,1.2fr) minmax(300px,1fr)">
     <div>
@@ -1368,7 +1370,7 @@ function rBulk(p){
         </div>
         <div class="row" style="margin-top:8px">${KUKKIWON.map(b => `<button class="pill ${BS.kuk.has(b) ? 'on' : ''}" data-kuk="${b}">${b} ${kids.filter(s => normBelt(s.belt) === b).length}명</button>`).join('')}</div>
       </div>
-      <div class="row" style="margin-bottom:8px;gap:10px"><button class="btn" id="bevery">${allOn ? '전체 해제' : `전체 선택 (${kids.length}명)`}</button><span class="muted grow">고른 뒤 아래 이름을 누르면 그 아이만 빠져요</span></div>
+      <div class="row" style="margin-bottom:8px;gap:10px"><button class="btn" id="bevery">${allOn ? '전체 해제' : `전체 선택 (${kids.length}명)`}</button><span class="muted grow">고른 뒤 이름을 누르면 그 아이만 빠져요</span></div>
       <div class="row" style="margin-bottom:8px">
         <select id="bgroup"><option value="">그룹 고르기</option>${S.groups.map(g => `<option value="${g.id}" ${BS.group === g.id ? 'selected' : ''}>${esc(g.name)} (${g.ids.length})</option>`).join('')}</select>
         ${G ? `${gDiff ? '<button class="btn small" id="bgsave">바뀐 명단을 이 그룹에 저장</button>' : ''}<button class="btn small ghost" id="bgren">이름 바꾸기</button><button class="btn small ghost" id="bgdel" style="color:var(--bad)">그룹 삭제</button>` : ''}
@@ -1377,7 +1379,6 @@ function rBulk(p){
         <button class="pill" id="bsave">선택을 새 그룹으로 저장</button>
         <button class="pill" id="bgold" style="border-color:#f5c518">💰 선택한 아이들에게 골드</button>
       </div>
-      ${out.length ? `<div class="card" id="bout" style="margin-bottom:8px;padding:10px 12px"><b>빠진 아이 ${out.length}명</b> <span class="muted">문자가 안 가요 · 누르면 다시 넣어요</span><div class="kids" style="margin-top:6px;max-height:120px;overflow:auto">${out.map(s => `<button class="kid" data-back="${s.id}">${esc(s.name)} <span class="muted">${esc(gradeOf(s))}</span></button>`).join('')}</div></div>` : ''}
       <div id="bbar"></div>
       <div class="kids" id="bkids" style="max-height:330px;margin-top:8px"></div>
     </div>
@@ -1392,6 +1393,10 @@ function rBulk(p){
         <input type="file" id="bimgf" accept="image/*" style="display:none"><button class="btn small ghost" id="bimgb">${BS.img ? '바꾸기' : '사진 붙이기'}</button>${BS.img ? '<button class="btn small ghost" id="bimgx">빼기</button>' : ''}</div></div>
       <p class="muted">{이름}=성 뺀 이름(형제는 "윤우, 서연") · {성명}=전체 이름 · {호칭}=어머님/아버님 · {날짜}=오늘 날짜. 같은 번호(형제)는 1통만 가요.</p>
       <label><input type="checkbox" id="ballp" ${BS.allPhones ? 'checked' : ''}> 등록된 번호 모두에게 (끄면 대표 번호 1개만)</label>
+      ${chosen.length ? `<div class="card" id="bselbox" style="margin:12px 0 8px;padding:12px;border-color:#93b4f5">
+        <div class="row"><b class="grow" style="font-size:16px">받는 아이 ${chosen.length}명 <span class="muted" style="font-weight:400">· 문자 ${items.list.length}통${chosen.length - items.noPhone.length > items.list.length ? ' (번호가 같은 형제는 1통)' : ''}</span></b><button class="btn small ghost" id="bselt">${BS.selHide ? '펼치기' : '접기'}</button></div>
+        ${BS.selHide ? '' : `<div id="bsel" style="max-height:300px;overflow:auto;margin-top:8px">${[...byG].map(([g, l]) => `<div style="display:grid;grid-template-columns:74px 1fr;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><div style="padding-top:4px"><b>${esc(g)}</b><div class="muted" style="font-size:12.5px">${l.length}명</div></div><div style="display:flex;flex-wrap:wrap;gap:5px">${l.map(s => `<button data-off="${s.id}" title="누르면 빠져요" style="border:1px solid ${s.phones.length ? '#c9d8f5' : 'var(--bad)'};background:#f4f8ff;color:var(--ink);border-radius:6px;padding:4px 8px;font:inherit;font-size:14.5px;cursor:pointer">${esc(s.name)}${s.phones.length ? '' : ' <span style="color:var(--bad);font-size:12px">번호 없음</span>'} <span style="color:#8a94a6">×</span></button>`).join('')}</div></div>`).join('')}</div>`}</div>` : ''}
+      ${out.length ? `<div class="card" id="bout" style="margin-bottom:8px;padding:10px 12px"><b>빠진 아이 ${out.length}명</b> <span class="muted">문자가 안 가요 · 누르면 다시 넣어요</span><div class="kids" style="margin-top:6px;max-height:120px;overflow:auto">${out.map(s => `<button class="kid" data-back="${s.id}">${esc(s.name)} <span class="muted">${esc(gradeOf(s))}</span></button>`).join('')}</div></div>` : ''}
       <h3>미리보기 · ${items.list.length}통${items.noPhone.length ? ` <span class="tag t-bad">번호 없음: ${esc(items.noPhone.join(', '))}</span>` : ''}</h3>
       ${items.list[0] ? `<div class="muted">${esc(items.list[0].n)} → ${esc(prettyPhone(items.list[0].p))}</div><div class="preview">${BS.img ? `<img src="${BS.img.data}" alt="" style="display:block;max-width:100%;max-height:420px;border-radius:8px;${items.list[0].t ? 'margin-bottom:10px' : ''}">` : ''}${esc(items.list[0].t)}</div>` : '<p class="muted">아이를 고르고 문구를 쓰면 여기 보여요</p>'}
       <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="btest" ${BS.text.trim() || BS.img ? '' : 'disabled'}>내 번호로 1통 시험</button><button class="btn" id="bsend" ${items.list.length && (BS.text.trim() || BS.img) ? '' : 'disabled'}>문자 폰으로 ${items.list.length}통 보내기</button></div>
@@ -1412,7 +1417,9 @@ function rBulk(p){
     $('#bkids').innerHTML = shownNow().map(s => `<button class="kid ${BS.sel.has(s.id) ? 'on' : ''}" data-k="${s.id}">${esc(s.name)} <span class="muted">${ageKey(s) ? ageKey(s) + '세 ' : ''}${esc(gradeOf(s))}</span> ${s.belt ? `<span class="muted">· ${esc(normBelt(s.belt))}</span>` : ''}</button>`).join('') || '<span class="muted">조건에 맞는 아이가 없어요</span>';
     $('#bkids').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const id = b.dataset.k; BS.sel.has(id) ? BS.sel.delete(id) : BS.sel.add(id); reb(); });
   };
-  bindFilterBar($('#bbar'), BS.F, drawKids); drawKids(); $('#bkids').scrollTop = keep;
+  bindFilterBar($('#bbar'), BS.F, drawKids); drawKids(); $('#bkids').scrollTop = keep; if ($('#bsel')) $('#bsel').scrollTop = keepS;
+  if ($('#bselt')) $('#bselt').onclick = () => { BS.selHide = !BS.selHide; reb(); };
+  p.querySelectorAll('[data-off]').forEach(b => b.onclick = () => { BS.sel.delete(b.dataset.off); reb(); });
   $('#bevery').onclick = () => { BS.kuk.clear(); BS.tg = ''; BS.group = ''; BS.sel = new Set(allOn ? [] : kids.map(s => s.id)); if (/^\d+월 (국기원|줄넘기 주니어) 심사 안내$/.test(BS.title)) BS.title = ''; reb(); };
   p.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { BS.sel.add(b.dataset.back); reb(); });
   if (G){
