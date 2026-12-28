@@ -440,6 +440,7 @@ function onAuth(user){
   unsubs.push(onSnapshot(collection(db, 'students'), snap => { S.students = snap.docs.map(toStudent); if (S.inboxRaw){ inboxAll(); scheduleAutoAbs(); } staffFix(); staffSeed(); feeSnapSoon(); backupSoon(); rerender(['today','roster','bulk','month','absent','fee','unpaid','stats','life','staff']); }, err));
   daySub(() => { rerender(['today']); careRedraw(); }, err);
   unsubs.push(onSnapshot(collection(db, 'groups'), snap => { S.groups = snap.docs.map(d => ({ id: d.id, name: d.get('name') || '', ids: d.get('studentIds') || [] })); rerender(['bulk']); }, err));
+  unsubs.push(onSnapshot(query(collection(db, 'bulk'), where('keep', '==', true)), snap => { S.keepJobs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdMs || 0) - (a.createdMs || 0)); if (S.tab === 'bulk' && $('#keepBtn')) $('#keepBtn').textContent = keepLabel(); if (KEEP.draw) KEEP.draw(); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'bulk'), orderBy('createdMs', 'desc'), limit(300)), snap => { S.bulkAll = snap.docs.map(d => ({ id: d.id, ...d.data() })); S.bulk = S.bulkAll.slice(0, 15); rerender(['bulk', 'chat']); }, err));
   unsubs.push(onSnapshot(query(collection(db, 'inbox'), where('at', '>=', IN_CUT), orderBy('at', 'desc'), limit(2500)), snap => { S.inboxRaw = snap.docs.map(d => ({ id: d.id, ...d.data() })); inboxAll(); rerender(['absent', 'chat']); updChatBadge(); scheduleAutoAbs(); }, () => {}));
   unsubs.push(onSnapshot(doc(db, 'config', 'pcChat'), d => { S.chatHidden = (d.exists() && d.get('hidden')) || {}; S.chatGone = (d.exists() && d.get('gone')) || {}; rerender(['chat']); }, () => {}));
@@ -1334,6 +1335,74 @@ async function mmsUpload(img){
   const r = await addDoc(collection(db, 'bulkImg'), { b64: img.b64, w: img.w, h: img.h, size: img.size, createdMs: Date.now() });
   return (img.id = r.id);
 }
+/* 12/28 보낸 명단 보관함: 단체로 보낸 문자는 keep:true 로 남아요. 열면 누가 받았고 누가 안 받았는지 보이고, 안 받은 아이에게 같은 내용을 보내요
+   · set: 사진 두 장처럼 같이 보낸 문자 묶음 · keepOf: 나중에 더 보낸 것 (원래 명단에 합쳐서 셈) */
+const KEEP = { draw: null };
+const keepRoots = () => { const seen = new Set(); return (S.keepJobs || []).filter(j => !j.keepOf).filter(j => { const k = j.set || j.id; if (seen.has(k)) return false; seen.add(k); return true; }); };
+const keepParts = j => (j.set ? (S.keepJobs || []).filter(x => !x.keepOf && x.set === j.set) : (S.keepJobs || []).filter(x => x.id === j.id)).sort((a, b) => a.createdMs - b.createdMs);
+const keepName = j => j.keepName || j.title || '단체 문자';
+const keepLabel = () => `보낸 명단 보관함 (${keepRoots().length})`;
+// 아이마다: ok 받음 · wait 보내는 중 · fail 실패 · none 안 보냄
+function keepState(j){
+  const parts = keepParts(j), names = new Map(); active().forEach(s => names.set(s.name, (names.get(s.name) || 0) + 1));
+  const per = parts.map(pt => { const items = []; [pt, ...(S.keepJobs || []).filter(x => x.keepOf === pt.id)].forEach(x => (x.items || []).forEach((it, i) => items.push({ p: normPhone(it.p), ns: String(it.n || '').split(', '), r: (x.results || {})[i] }))); return items; });
+  return active().slice().sort(byName).map(s => { const ph = s.phones.map(normPhone).filter(x => x.length >= 9);
+    const st = per.map(items => { const m = items.filter(it => ph.includes(it.p) || (names.get(s.name) === 1 && it.ns.includes(s.name)));
+      return !m.length ? 'none' : m.some(x => x.r === 'OK') ? 'ok' : m.some(x => !x.r) ? 'wait' : 'fail'; });
+    const why = per.flat().find(it => ph.includes(it.p) && it.r && it.r !== 'OK');
+    return { s, st, ph, why: why ? why.r : '', all: ['fail', 'none', 'wait', 'ok'].find(k => st.includes(k)) || 'none' }; });
+}
+function keepListModal(){
+  KEEP.draw = () => { const rs = keepRoots(); const r = modal(`<h2>보낸 명단 보관함</h2><p class="muted">단체로 보낸 문자는 저절로 여기 남아요. 누르면 받은 아이와 안 받은 아이를 볼 수 있어요.</p>
+      <div style="max-height:60vh;overflow:auto">${rs.map(j => { const l = keepState(j), ok = l.filter(x => x.all === 'ok').length, no = l.filter(x => x.all === 'none' || x.all === 'fail').length;
+        return `<button class="card" data-kj="${j.id}" style="display:block;width:100%;text-align:left;margin-bottom:8px;cursor:pointer;font:inherit;color:inherit"><b style="font-size:16px">${esc(keepName(j))}</b> <span class="muted">${new Date(j.createdMs || 0).toLocaleDateString('ko-KR')}</span><div style="margin-top:4px">받은 아이 ${ok}명${no ? ` · <span style="color:var(--bad)">안 받은 아이 ${no}명</span>` : ''}</div></button>`; }).join('') || '<p class="muted">아직 보관된 명단이 없어요</p>'}</div>
+      <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="kclose">닫기</button></div>`);
+    r.querySelector('#kclose').onclick = () => { KEEP.draw = null; closeModal(); };
+    r.querySelectorAll('[data-kj]').forEach(b => b.onclick = () => keepOpen(b.dataset.kj)); keepBack(r); };
+  KEEP.draw();
+}
+const keepBack = r => { r.querySelector('.modal').onclick = e => { if (e.target.classList.contains('modal')){ KEEP.draw = null; closeModal(); } }; };
+function keepOpen(id){
+  const V = { q: '', tab: 'no', pick: new Set() }; let busy = false;
+  const r = modal('<div id="kbody"></div>'); keepBack(r);
+  const body = r.querySelector('#kbody');
+  body.innerHTML = `<div class="row"><h2 class="grow" id="kt"></h2><button class="btn small ghost" id="kren">이름 바꾸기</button><button class="btn small ghost" id="kdel" style="color:var(--bad)">보관함에서 빼기</button></div><p class="muted" id="ksub"></p>
+    <input type="text" id="kq" placeholder="이름 · 초성 · 전화번호로 찾기" style="width:100%;font-size:17px"><div class="row" id="ktabs" style="margin:10px 0;gap:8px"></div>
+    <div id="kl" style="max-height:46vh;overflow:auto"></div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="kback">목록으로</button><span class="grow muted" id="kn" style="text-align:right"></span><button class="btn" id="ksend"></button></div>`;
+  const $k = s => body.querySelector(s), root = () => (S.keepJobs || []).find(x => x.id === id);
+  const draw = () => { const j = root(); if (!j || !document.contains(body)) return;
+    const l = keepState(j), parts = keepParts(j), q = V.q.trim(), qd = q.replace(/\D/g, '');
+    const no = l.filter(x => x.all === 'none' || x.all === 'fail'), yes = l.filter(x => x.all === 'ok' || x.all === 'wait');
+    V.pick.forEach(i => { if (!no.some(x => x.s.id === i)) V.pick.delete(i); });
+    $k('#kt').textContent = keepName(j); $k('#ksub').textContent = `${new Date(j.createdMs).toLocaleString('ko-KR', { month:'long', day:'numeric', hour:'numeric', minute:'2-digit' })} · 문자 ${parts.length > 1 ? parts.length + '통씩' : '1통씩'}`;
+    // 이름을 찾으면 받은 아이 · 안 받은 아이를 가리지 않고 다 보여 줘요
+    const shown = q ? l.filter(x => nameMatch(x.s.name, q) || (qd.length >= 3 && x.ph.some(p => p.includes(qd)))) : V.tab === 'no' ? no : yes;
+    $k('#ktabs').innerHTML = q ? `<span class="muted">찾은 아이 ${shown.length}명</span>` : `<button class="pill ${V.tab === 'no' ? 'on' : ''}" data-kt="no">안 받은 아이 ${no.length}명</button><button class="pill ${V.tab === 'yes' ? 'on' : ''}" data-kt="yes">받은 아이 ${yes.length}명</button>${V.tab === 'no' && no.length ? '<button class="pill" id="kall">모두 고르기</button>' : ''}`;
+    const tag = x => x.all === 'ok' ? '<span style="color:#15803d;font-weight:700">받음</span>' : x.all === 'wait' ? '<span class="muted">보내는 중</span>' : !x.ph.length ? '<span style="color:var(--bad)">번호 없음</span>' : x.all === 'fail' ? `<span style="color:var(--bad)">실패 · ${esc(x.why)}</span>` : x.st.includes('ok') ? '<span style="color:var(--bad)">일부만 받음</span>' : '<span style="color:var(--bad);font-weight:700">안 보냄</span>';
+    $k('#kl').innerHTML = shown.map(x => { const can = (x.all === 'none' || x.all === 'fail') && x.ph.length; return `<label class="row" style="padding:9px 6px;border-top:1px solid var(--line);gap:10px;${can ? 'cursor:pointer' : ''}"><input type="checkbox" data-kp="${x.s.id}" ${V.pick.has(x.s.id) ? 'checked' : ''} ${can ? '' : 'disabled'} style="width:20px;height:20px"><b style="font-size:16px;min-width:70px">${esc(x.s.name)}</b><span class="muted">${esc(gradeOf(x.s))}</span><span class="muted grow">${esc(x.ph[0] ? prettyPhone(x.ph[0]) : '')}</span>${tag(x)}</label>`; }).join('') || `<p class="muted">${q ? '찾는 아이가 없어요' : V.tab === 'no' ? '모두 받았어요' : '아직 없어요'}</p>`;
+    $k('#ksend').textContent = V.pick.size ? `${V.pick.size}명에게 같은 내용 보내기` : '보낼 아이를 고르세요'; $k('#ksend').disabled = !V.pick.size || busy;
+    $k('#ktabs').querySelectorAll('[data-kt]').forEach(b => b.onclick = () => { V.tab = b.dataset.kt; draw(); });
+    if ($k('#kall')) $k('#kall').onclick = () => { no.filter(x => x.ph.length).forEach(x => V.pick.add(x.s.id)); draw(); };
+    $k('#kl').querySelectorAll('[data-kp]').forEach(c => c.onchange = () => { c.checked ? V.pick.add(c.dataset.kp) : V.pick.delete(c.dataset.kp); draw(); }); };
+  KEEP.draw = draw; draw();
+  const kq = $k('#kq'); kq.oninput = e => { V.q = kq.value; if (!e.isComposing) draw(); }; kq.addEventListener('compositionend', () => { V.q = kq.value; draw(); });
+  $k('#kback').onclick = keepListModal;
+  $k('#kren').onclick = async () => { const n = (prompt('명단 이름', keepName(root())) || '').trim(); if (n) try { await updateDoc(doc(db, 'bulk', id), { keepName: n }); } catch(e){ alert('못 바꿨어요: ' + (e.code || e.message)); } };
+  $k('#kdel').onclick = async () => { if (!confirm('이 명단을 보관함에서 뺄까요?\n이미 보낸 문자 기록은 그대로예요.')) return; try { for (const x of keepParts(root())) await updateDoc(doc(db, 'bulk', x.id), { keep: false }); keepListModal(); } catch(e){ alert('못 뺐어요: ' + (e.code || e.message)); } };
+  $k('#ksend').onclick = async () => { if (busy) return; const parts = keepParts(root()), st = keepState(root());
+    if (parts.some(x => x.img) && !mmsOn()) return alert('문자 폰 앱이 새 버전이어야 사진을 보낼 수 있어요');
+    // 문자마다 아직 못 받은 아이에게만 보내요 (둘 중 하나만 받은 아이는 나머지 하나만)
+    const jobs = []; for (const pt of parts){ const i = parts.indexOf(pt); const ks = st.filter(x => V.pick.has(x.s.id) && x.ph.length && (x.st[i] === 'none' || x.st[i] === 'fail')).map(x => x.s); if (!ks.length) continue;
+      const ts = new Set((pt.items || []).map(x => x.t)); const tpl = pt.tpl != null ? pt.tpl : ts.size === 1 ? [...ts][0] : null;
+      if (tpl == null) return alert('이 문자는 아이마다 내용이 달라서 여기서 다시 보낼 수 없어요. 단체 문자 화면에서 새로 써 주세요.');
+      jobs.push([pt, buildItems(tpl, ks, false).list]); }
+    if (!jobs.length) return; const who = st.filter(x => V.pick.has(x.s.id)).map(x => x.s.name);
+    if (!confirm(`${who.join(', ')}\n\n${who.length}명에게 '${keepName(root())}' ${parts.length > 1 ? `문자 ${parts.length}통` : '문자'}을 보낼까요?`)) return;
+    busy = true; draw(); let now = Date.now();
+    try { for (const [pt, items] of jobs){ now++; await addDoc(collection(db, 'bulk'), { title: `${pt.title || '단체 문자'} (추가)`, keep: true, keepOf: pt.id, createdMs: now, lastMs: now, status: pt.img ? 'PENDING_MMS' : 'PENDING', ...(pt.img ? { img: pt.img } : {}), items, results: {} }); } V.pick.clear(); toast('문자 폰으로 보냈어요'); }
+    catch(e){ alert('보내기 실패: ' + (e.code || e.message)); } finally { busy = false; draw(); } };
+}
 let bulkDrop = null;
 { // 사진을 빈 곳에 놓아도 브라우저가 그 사진을 열어 화면이 바뀌지 않게 막고, 단체 문자 탭이면 사진으로 붙여요
   const has = e => { const t = [...((e.dataTransfer || {}).types || [])]; return t.includes('Files') || t.includes('text/uri-list'); };
@@ -1400,14 +1469,17 @@ function rBulk(p){
       <h3>미리보기 · ${items.list.length}통${items.noPhone.length ? ` <span class="tag t-bad">번호 없음: ${esc(items.noPhone.join(', '))}</span>` : ''}</h3>
       ${items.list[0] ? `<div class="muted">${esc(items.list[0].n)} → ${esc(prettyPhone(items.list[0].p))}</div><div class="preview">${BS.img ? `<img src="${BS.img.data}" alt="" style="display:block;max-width:100%;max-height:420px;border-radius:8px;${items.list[0].t ? 'margin-bottom:10px' : ''}">` : ''}${esc(items.list[0].t)}</div>` : '<p class="muted">아이를 고르고 문구를 쓰면 여기 보여요</p>'}
       <div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn ghost" id="btest" ${BS.text.trim() || BS.img ? '' : 'disabled'}>내 번호로 1통 시험</button><button class="btn" id="bsend" ${items.list.length && (BS.text.trim() || BS.img) ? '' : 'disabled'}>문자 폰으로 ${items.list.length}통 보내기</button></div>
-      <h3>최근 단체 문자</h3>
+      <div class="row" style="margin-top:18px"><h3 class="grow" style="margin:0">최근 단체 문자</h3><button class="btn small" id="keepBtn">${keepLabel()}</button></div>
       ${S.bulk.map(j => { const n = (j.items || []).length; const res = j.results || {}; const ok = Object.values(res).filter(v => v === 'OK').length; const fail = Object.values(res).filter(v => v !== 'OK').length;
         return `<div class="card" style="margin-bottom:8px"><div class="row"><b class="grow">${esc(j.title || '단체 문자')}${j.img ? ' <span class="tag t-gray">사진</span>' : ''}</b><span class="muted">${new Date(j.createdMs || 0).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit' })}</span></div>
           <div class="bar" style="margin:6px 0"><i style="width:${n ? Math.round((ok + fail) * 100 / n) : 0}%"></i></div>
           <div class="row"><span class="muted grow">${j.status === 'DONE' ? '끝' : j.status === 'SENDING' ? '보내는 중' : '대기 (문자 폰이 가져가요)'} · 성공 ${ok} / ${n}${fail ? ` · <span style="color:var(--bad)">실패 ${fail}</span>` : ''}</span>
-          ${n > 1 ? `<button class="btn small ghost" data-gr="${j.id}">👥 단체방 열기</button>` : ''}${fail ? `<button class="btn small" data-jr="${j.id}">실패만 다시</button>` : ''}</div>${fail ? `<details style="margin-top:6px"><summary style="cursor:pointer;color:var(--bad);font-size:13px">못 받은 분 ${fail}명 보기</summary>${(j.items || []).map((it, i) => res[i] && res[i] !== 'OK' ? `<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--line)"><b>${esc(it.n)}</b> ${esc(prettyPhone(it.p))} <span class="muted">${esc(res[i])}</span></div>` : '').join('')}</details>` : ''}</div>`; }).join('') || '<p class="muted">아직 없어요</p>'}
+          ${n > 1 ? (j.keep && !j.keepOf ? `<button class="btn small ghost" data-kv="${j.id}">받은 아이 · 안 받은 아이</button>` : j.keepOf ? '' : `<button class="btn small ghost" data-kk="${j.id}">명단 보관</button>`) : ''}${n > 1 ? `<button class="btn small ghost" data-gr="${j.id}">👥 단체방 열기</button>` : ''}${fail ? `<button class="btn small" data-jr="${j.id}">실패만 다시</button>` : ''}</div>${fail ? `<details style="margin-top:6px"><summary style="cursor:pointer;color:var(--bad);font-size:13px">못 받은 분 ${fail}명 보기</summary>${(j.items || []).map((it, i) => res[i] && res[i] !== 'OK' ? `<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--line)"><b>${esc(it.n)}</b> ${esc(prettyPhone(it.p))} <span class="muted">${esc(res[i])}</span></div>` : '').join('')}</details>` : ''}</div>`; }).join('') || '<p class="muted">아직 없어요</p>'}
     </div></div>`;
   const reb = () => rBulk(p);
+  $('#keepBtn').onclick = keepListModal;
+  p.querySelectorAll('[data-kv]').forEach(b => b.onclick = () => keepOpen(b.dataset.kv));
+  p.querySelectorAll('[data-kk]').forEach(b => b.onclick = async () => { try { await updateDoc(doc(db, 'bulk', b.dataset.kk), { keep: true }); toast('보관함에 넣었어요'); } catch(e){ alert('못 넣었어요: ' + (e.code || e.message)); } });
   p.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => { const t = b.dataset.tg; BS.kuk.clear(); BS.group = '';
     if (BS.tg === t) { BS.tg = ''; BS.sel.clear(); } else { BS.tg = t; BS.sel = new Set(kids.filter(t === 'kuk' ? isKukkiT : isJuniorT).map(s => s.id)); BS.title = t === 'kuk' ? `${nextKukkiM()}월 국기원 심사 안내` : `${nextMonthM()}월 줄넘기 주니어 심사 안내`; }
     reb(); });
@@ -1458,7 +1530,7 @@ function rBulk(p){
   const mmsBad = list => { if (!BS.img) return ''; if (!mmsOn()) return '문자 폰의 정도 출결 앱을 새 버전으로 바꾼 뒤에 사진을 보낼 수 있어요.\n(앱을 켜면 새 버전 안내가 떠요)';
     const long = list.find(x => x.t.length > MMS_TXT); return long ? `글이 ${long.t.length}자예요. 사진 문자는 ${MMS_TXT}자까지만 보내 주세요.` : ''; };
   const putBulk = async (title, items) => { const now = Date.now(); const img = BS.img ? await mmsUpload(BS.img) : '';
-    await addDoc(collection(db, 'bulk'), { title, createdMs: now, lastMs: now, status: img ? 'PENDING_MMS' : 'PENDING', ...(img ? { img } : {}), items, results: {} }); };
+    await addDoc(collection(db, 'bulk'), { title, createdMs: now, lastMs: now, status: img ? 'PENDING_MMS' : 'PENDING', ...(img ? { img } : {}), ...(items.length > 1 ? { keep: true, tpl: BS.text } : {}), items, results: {} }); };
   let busy = false;
   $('#btest').onclick = async () => { if (busy) return;
     const tel = normPhone(prompt('시험 문자를 받을 번호', prettyPhone(lsGet('jdpc_testtel'))) || ''); if (!tel) return; if (tel.length < 9) return toast('번호를 다시 봐 주세요');
