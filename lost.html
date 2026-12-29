@@ -86,7 +86,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, limit, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const KEEP_DAYS = 14;   // 키오스크 앱 BodyShot.KEEP_DAYS 와 같게
-const PAGE = 6;
+const PAGE = 9;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -146,9 +146,9 @@ $('#kind').onclick = e => { const b = e.target.closest('button'); if (b) { S.kin
 const lin = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 const F = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
 function lab(d){ const n = d.length / 4, o = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const r = lin[d[i * 4]], g = lin[d[i * 4 + 1]], b = lin[d[i * 4 + 2]];
-  const x = F((.4124 * r + .3576 * g + .1805 * b) / .95047), y = F(.2126 * r + .7152 * g + .0722 * b), z = F((.0193 * r + .1192 * g + .9505 * b) / 1.08883); o[i * 3] = (116 * y - 16) * .55; o[i * 3 + 1] = 500 * (x - y); o[i * 3 + 2] = 200 * (y - z); } return o; }   // 밝기는 조명마다 달라서 덜 봄
-function palette(p, w, h){   // 물건의 대표 색 4개와 넓이 (가운데 쪽을 더 믿음)
-  const n = p.length / 3, W = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i % w) / w - .5, y = Math.floor(i / w) / h - .5; W[i] = Math.exp(-(x * x + y * y) * 5); }
+  const x = F((.4124 * r + .3576 * g + .1805 * b) / .95047), y = F(.2126 * r + .7152 * g + .0722 * b), z = F((.0193 * r + .1192 * g + .9505 * b) / 1.08883); o[i * 3] = (116 * y - 16) * .8; o[i * 3 + 1] = 500 * (x - y); o[i * 3 + 2] = 200 * (y - z); } return o; }   // 밝기는 조명마다 달라서 덜 봄
+function palette(p, w, h){   // 물건의 대표 색 4개와 넓이 (가운데 쪽을 조금 더 믿음)
+  const n = p.length / 3, W = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i % w) / w - .5, y = Math.floor(i / w) / h - .5; W[i] = Math.exp(-(x * x + y * y) * 1); }
   const K = 4, c = []; let far = Math.floor(n / 2 + w / 2); for (let k = 0; k < K; k++) { c.push([p[far * 3], p[far * 3 + 1], p[far * 3 + 2]]); let best = -1; for (let i = 0; i < n; i++) { let m = 1e9; for (const q of c) m = Math.min(m, (p[i * 3] - q[0]) ** 2 + (p[i * 3 + 1] - q[1]) ** 2 + (p[i * 3 + 2] - q[2]) ** 2); if (m * W[i] > best) { best = m * W[i]; far = i; } } }
   let ws; for (let t = 0; t < 12; t++) { const s = c.map(() => [0, 0, 0, 0]); for (let i = 0; i < n; i++) { let m = 1e9, a = 0; c.forEach((q, k) => { const d = (p[i * 3] - q[0]) ** 2 + (p[i * 3 + 1] - q[1]) ** 2 + (p[i * 3 + 2] - q[2]) ** 2; if (d < m) { m = d; a = k; } }); for (let j = 0; j < 3; j++) s[a][j] += p[i * 3 + j] * W[i]; s[a][3] += W[i]; }
     s.forEach((q, k) => { if (q[3]) c[k] = [q[0] / q[3], q[1] / q[3], q[2] / q[3]]; }); const all = s.reduce((a, q) => a + q[3], 0); ws = s.map(q => q[3] / all); }
@@ -156,7 +156,7 @@ function palette(p, w, h){   // 물건의 대표 색 4개와 넓이 (가운데 �
 }
 function score(t, pal, kind){   // 몸 사진에서 물건 색이 가장 비슷하게 모인 칸의 점수
   const [, y0, y1, x0, x1, bw, bh] = KIND[kind], { w, h, p } = t, sum = pal.map(() => new Float32Array((w + 1) * (h + 1)));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 3; let tot = 0; const v = pal.map(({ q }) => { const e = Math.exp(-((p[i] - q[0]) ** 2 + (p[i + 1] - q[1]) ** 2 + (p[i + 2] - q[2]) ** 2) / 200); tot += e; return e; });
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 3; let tot = 0; const v = pal.map(({ q }) => { const e = Math.exp(-((p[i] - q[0]) ** 2 + (p[i + 1] - q[1]) ** 2 + (p[i + 2] - q[2]) ** 2) / 400); tot += e; return e; });
     v.forEach((e, k) => { const s = sum[k], j = (y + 1) * (w + 1) + x + 1; s[j] = (tot > 1 ? e / tot : e) + s[j - 1] + s[j - w - 1] - s[j - w - 2]; }); }
   const W = Math.max(3, Math.round(bw * w)), H = Math.max(3, Math.round(bh * h)); let best = 0;
   for (let y = Math.floor(y0 * h); y + H <= Math.ceil(y1 * h); y += 2) for (let x = Math.floor(x0 * w); x + W <= Math.ceil(x1 * w); x += 2) { let s = 0; pal.forEach((c, k) => { const m = sum[k], a = (y + H) * (w + 1) + x, b = y * (w + 1) + x; s += Math.min(c.w, (m[a + W] - m[a] - m[b + W] + m[b]) / (W * H)); }); if (s > best) best = s; }
@@ -179,7 +179,7 @@ $('#go').onclick = async () => {
   } finally { b.disabled = false; b.textContent = '누구 것인지 찾기'; }
 };
 const cell = (x, t) => `<button data-id="${esc(x.id)}"><img src="${src(esc(x.thumb))}" alt=""><span><b>${esc(x.name)}</b>${t}</span></button>`;
-function drawRes(){ $('#res').classList.remove('hide'); $('#resT').textContent = '색이 비슷한 아이부터 보여요'; $('#resG').innerHTML = S.rank.slice(0, S.n).map(({ x }, i) => cell(x, `${i + 1}번째 · ${md(x.day)}`)).join('');
+function drawRes(){ $('#res').classList.remove('hide'); $('#resT').textContent = '색이 비슷한 아이부터 보여요'; $('#resG').innerHTML = S.rank.slice(0, S.n).map(({ x }, i) => cell(x, `${md(x.day)} 등원`)).join('');
   $('#resM').textContent = '색으로 고른 후보예요. 사진을 눌러 크게 보고 확인해 주세요. 검정 · 흰색 물건은 비슷한 아이가 많을 수 있어요.'; $('#more').classList.toggle('hide', S.n >= S.rank.length); }
 $('#more').onclick = () => { S.n += PAGE; drawRes(); };
 const day = $('#day'); day.value = dayOf(Date.now()); day.min = back(KEEP_DAYS); day.max = day.value; day.onchange = drawDay;
