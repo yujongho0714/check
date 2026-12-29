@@ -118,6 +118,7 @@ import com.jungdo.attend.ui.game.gameMuted
 import com.jungdo.attend.ui.game.gamePageBackground
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import com.jungdo.attend.ui.game.PixelText
 import com.jungdo.attend.ui.game.PixelIcon
@@ -182,6 +183,10 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     if (!preview) KeepScreenOnFullScreen(ctx as? Activity)
     BackHandler(enabled = !showAdmin && !preview) { /* 아이들이 뒤로가기로 나가지 못하게 */ }
 
+    // 12/29 전신사진: 찍지 않을 아이 목록을 지켜보고, 하루 한 번 오래된 사진을 지움
+    DisposableEffect(Unit) { val r = if (preview) null else com.jungdo.attend.data.BodyShot.startSync(); onDispose { r?.remove() } }
+    LaunchedEffect(day) { if (!preview) runCatching { com.jungdo.attend.data.BodyShot.cleanup() } }
+
     // 1분마다 "키오스크 살아있음" 신호 → 관장님 폰에서 연결 상태 확인
     LaunchedEffect(Unit) {
         if (preview) return@LaunchedEffect   // 미리보기는 "키오스크 연결됨" 신호를 보내면 안 됨
@@ -216,6 +221,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     LaunchedEffect(staffMode, staffModeTick) { if (staffMode) { delay(30_000); staffMode = false } }
     LaunchedEffect(staffDone) { if (staffDone != null) { delay(3_500); staffDone = null } }
 
+    var shotJob by remember { mutableStateOf<Triple<List<Student>, String, String>?>(null) }   // 전신사진 찍을 아이들 · 이름 · 등원
+    val shotScope = androidx.compose.runtime.rememberCoroutineScope()
     fun attend(s: Student, type: String, force: Boolean = false) {
         if (adjusting) { android.widget.Toast.makeText(ctx, "조절·미리보기 중이라 출결은 기록되지 않아요", android.widget.Toast.LENGTH_SHORT).show(); return }   // 기록·보상·문자 없음
         val last = latest[s.id]
@@ -238,8 +245,13 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         selected = null; dup = null; withSibs = emptySet()
         doneAwards = awards
         doneStudents = group
-        done = names to type
-        if (prefs.ttsOn) tts?.speak("$names ${EventType.label(type)}", TextToSpeech.QUEUE_FLUSH, null, "att")
+        // 12/29 등원 전신사진: 켜 둔 키오스크만. 사진을 찍은 다음 완료 화면을 보여 줘요 (출결은 위에서 이미 저장됨)
+        val shoot = if (type == EventType.IN) com.jungdo.attend.data.BodyShot.targets(ctx, prefs, group) else emptyList()
+        if (shoot.isNotEmpty()) shotJob = Triple(shoot, names, type) else done = names to type
+        if (prefs.ttsOn) {
+            tts?.speak("$names ${EventType.label(type)}", TextToSpeech.QUEUE_FLUSH, null, "att")
+            if (shoot.isNotEmpty()) tts?.speak("발자국에 서 주세요", TextToSpeech.QUEUE_ADD, null, "shot")
+        }
     }
 
     // 관장님 선물: 출결번호만 눌러도 바로 받음 (등원/하원을 안 눌러도 됨)
@@ -353,6 +365,17 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                         Box(Modifier.padding(top = 10.dp)) { GiftRow(a) }
                     }
                 }
+            }
+        }
+    }
+
+    // ── 등원 전신사진 (12/29) ──
+    shotJob?.let { (kids, names, type) ->
+        Dialog(onDismissRequest = { }, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+            BodyShotScreen(names, prefs.bodyShotSec, prefs.bodyShotBack) { photo ->
+                shotJob = null
+                done = names to type
+                if (photo != null) shotScope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { com.jungdo.attend.data.BodyShot.save(prefs, kids, photo) } }
             }
         }
     }

@@ -68,6 +68,12 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.zxing:core:3.5.3")   // 포켓몬 한 번에 받기 QR   // 마이룸 웹 화면 (앱 안 그림을 안전한 주소로 열기)
 
+    // 12/29 등원 전신사진 (키오스크 카메라)
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+
     // Firebase (실시간 DB + 로그인)
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-firestore")

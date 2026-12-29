@@ -21,6 +21,26 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("tts", true)
         set(v) = sp.edit().putBoolean("tts", v).apply()
 
+    /** 12/29 키오스크: 등원할 때 전신사진 찍기 (처음엔 꺼짐) */
+    var bodyShotOn: Boolean
+        get() = sp.getBoolean("bodyShot", false)
+        set(v) = sp.edit().putBoolean("bodyShot", v).apply()
+
+    /** 뒤로 물러설 시간 (초) */
+    var bodyShotSec: Int
+        get() = sp.getInt("bodyShotSec", 5)
+        set(v) = sp.edit().putInt("bodyShotSec", v.coerceIn(3, 8)).apply()
+
+    /** 전신사진을 뒤쪽 카메라로 찍기 */
+    var bodyShotBack: Boolean
+        get() = sp.getBoolean("bodyShotBack", false)
+        set(v) = sp.edit().putBoolean("bodyShotBack", v).apply()
+
+    /** 오늘 이미 찍은 아이 ("날짜|id,id") */
+    var bodyShotDone: String
+        get() = sp.getString("bodyShotDone", "") ?: ""
+        set(v) = sp.edit().putString("bodyShotDone", v).apply()
+
     /** 게임 효과음 켜기/끄기 (버튼 누를 때 소리) */
     var fxSound: Boolean
         get() = sp.getBoolean("fxSound", true)

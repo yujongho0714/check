@@ -225,6 +225,9 @@ private fun SettingsTab(onReset: () -> Unit, onAdjustPopup: () -> Unit) {
         }
 
         HorizontalDivider()
+        BodyShotSettings()
+
+        HorizontalDivider()
         GameFxSettings()
 
         HorizontalDivider()
