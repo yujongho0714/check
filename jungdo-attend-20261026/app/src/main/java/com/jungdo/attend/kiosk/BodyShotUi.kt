@@ -61,10 +61,12 @@ import kotlinx.coroutines.delay
 
 /** 번호를 누르고 이만큼은 안 찍고 기다림 (12/30 종호 님 "누르고 5초 뒤부터 찍히게") */
 private const val MIN_SEC = 5
+/** 사람은 보이는데 전신이 아닐 때 기다리는 시간 */
+private const val PART_SEC = 20
 
 /**
  * 전신사진 찍는 화면: 머리부터 발까지 다 보이면 저절로 찍고 onDone(사진). 못 찍으면 onDone(null)
- *  - maxSec 안에 전신이 안 잡히면 그냥 찍고 넘어감 (줄이 안 막히게)
+ *  - 전신이 아니면 안 찍음. 시간이 지나면 onDone(null) → 등원만 되고 폰의 '사진 없는 아이'에 나옴
  *  - 카메라가 안 켜져도 정해진 시간이 지나면 무조건 끝나서 등원이 막히지 않아요
  *  - extra: 화면 아래에 같이 보여 줄 버튼 (형제 · 하원 · 취소)
  */
@@ -82,6 +84,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
     var ready by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf(Body.NONE) }
     var shooting by remember { mutableStateOf(false) }
+    var checked by remember { mutableStateOf(false) }   // 전신 확인이 한 번이라도 됐는지 (안 되는 기기면 시간이 됐을 때 그냥 찍음)
     var count by remember { mutableIntStateOf(MIN_SEC) }   // 찍기 시작할 때까지 남은 초
 
     DisposableEffect(Unit) {
@@ -91,7 +94,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
         val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
         val preview = Preview.Builder().build()
         // 전신 확인이 안 되는 기기에서도 시간이 되면 찍히게, 확인 부품이 없으면 그냥 넘어감
-        val check = runCatching { BodyCheck { r -> main.execute { if (!gone) body = r } } }.getOrNull()
+        val check = runCatching { BodyCheck { r -> main.execute { if (!gone) { body = r; checked = true } } } }.getOrNull()
         val analysis = androidx.camera.core.ImageAnalysis.Builder().setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
         if (check != null) analysis.setAnalyzer(pool, check)
         val fut = ProcessCameraProvider.getInstance(ctx)
@@ -117,13 +120,17 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
 
     LaunchedEffect(ready) {
         if (!ready) { delay(4_000); finish(null); return@LaunchedEffect }
-        var full = 0; var passed = 0; var told = false
-        // 처음 5초는 자리 잡는 시간(MIN_SEC). 그 뒤로 전신이 0.5초쯤 이어서 보이면 찍음. 다 안 보이면 한 번 말해 줌
-        while (passed < MIN_SEC * 1000 || (passed < maxSec * 1000 && full < 5)) {
+        var full = 0; var passed = 0; var said = 0
+        // 처음 5초는 자리 잡는 시간(MIN_SEC). 그 뒤로 전신이 0.5초쯤 이어서 보일 때만 찍음
+        // 12/30 종호 님 "전신아닌데 왜찍혀": 전신이 아니면 안 찍음. 사람이 보이면 20초까지 기다리며 3초마다 말해 주고, 그래도 안 되면 사진 없이 등원만
+        while (true) {
             delay(100); passed += 100
             count = maxOf(0, MIN_SEC - passed / 1000)
             full = if (body == Body.FULL) full + 1 else 0
-            if (!told && passed >= MIN_SEC * 1000 - 1_000 && body == Body.PART) { told = true; sayCb("조금 더 뒤로 가 주세요") }
+            if (passed >= MIN_SEC * 1000 && full >= 5) break
+            if (body == Body.PART && passed >= 3_000 && passed - said >= 3_500) { said = passed; sayCb("뒤로 가 주세요. 발까지 보여야 찍혀요") }
+            if (!checked && passed >= maxSec * 1000) break
+            if (passed >= (if (body == Body.NONE) maxSec else maxOf(maxSec, PART_SEC)) * 1000) { finish(null); return@LaunchedEffect }
         }
         shooting = true
         runCatching {
@@ -154,7 +161,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
         ) {
             Text(names, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(
-                if (shooting) "찰칵" else if (good) "좋아요, 그대로 서 있어요" else if (body == Body.PART) "조금 더 뒤로 가 주세요" else "뒤로 가서 발자국에 서 주세요",
+                if (shooting) "찰칵" else if (good) "좋아요, 그대로 서 있어요" else if (body == Body.PART) "더 뒤로! 발까지 보여야 찍혀요" else "뒤로 가서 발자국에 서 주세요",
                 color = if (good) Color(0xFF86EFAC) else Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
             )
         }
@@ -188,7 +195,7 @@ fun BodyShotSettings() {
     }
 
     SectionTitle("등원 전신사진 (분실물 찾기)")
-    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, ${MIN_SEC}초 뒤부터 전신이 다 보이면 저절로 찍고 등원돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
+    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, ${MIN_SEC}초 뒤부터 전신이 다 보이면 저절로 찍고 등원돼요. 전신이 안 보이면 안 찍고 등원만 돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
     if (!BodyShot.hasCamera(ctx)) { Text("이 기기에는 카메라가 없어요", color = BadRed); return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("등원할 때 전신사진 찍기", fontSize = 18.sp, modifier = Modifier.weight(1f))
@@ -209,7 +216,7 @@ fun BodyShotSettings() {
     if (msg.isNotBlank()) Text(msg, color = BadRed)
 
     if (testing) Dialog(onDismissRequest = { testing = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BodyShotScreen("시험 촬영", sec, back, extra = { com.jungdo.attend.ui.game.GameTextButton("그만하기", 20.sp) { testing = false } }) { b -> testing = false; if (b == null) msg = "사진을 찍지 못했어요" else { msg = ""; result = BodyShot.crop(b, 1) } }
+        BodyShotScreen("시험 촬영", sec, back, extra = { com.jungdo.attend.ui.game.GameTextButton("그만하기", 20.sp) { testing = false } }) { b -> testing = false; if (b == null) msg = "전신이 안 보여서 안 찍었어요. 더 뒤에 서서 다시 해 보세요" else { msg = ""; result = BodyShot.crop(b, 1) } }
     }
     result?.let { b ->
         Dialog(onDismissRequest = { result = null }) {
