@@ -19,7 +19,7 @@ import java.io.ByteArrayOutputStream
  */
 object BodyShot {
     const val KEEP_DAYS = 14
-    private const val BIG = 960
+    private const val BIG = 1280   // 12/30 960 → 1280 (화질이 안 좋다고 하심). 하루 100명 · 14일이면 약 350MB
     private const val SMALL = 160
     @Volatile private var off: Set<String> = emptySet()
     @Volatile private var offLoaded = false
@@ -86,7 +86,8 @@ object BodyShot {
         val now = System.currentTimeMillis()
         val day = Repo.dayOf(now)
         val c = crop(photo, group.size)
-        val big = jpeg(c, BIG, 72)
+        var big = jpeg(c, BIG, 80)
+        if (big.length > 700_000) big = jpeg(c, BIG, 60)   // Firestore 한 칸은 1MB 까지
         val small = jpeg(c, SMALL, 78)
         group.forEach { s ->
             val id = "${day}_${s.id}"

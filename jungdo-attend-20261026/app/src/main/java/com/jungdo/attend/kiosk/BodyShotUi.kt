@@ -78,7 +78,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
     fun finish(b: Bitmap?) { if (!ended) { ended = true; finishCb(b) } }
 
     val view = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FIT_CENTER } }
-    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build() }
     var ready by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf(Body.NONE) }
     var shooting by remember { mutableStateOf(false) }
@@ -133,7 +133,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
                         val b = image.toBitmap()
                         val deg = image.imageInfo.rotationDegrees
                         // 큰 사진을 그대로 돌리면 메모리를 많이 써서 줄이면서 돌림
-                        val k = minOf(1f, 1600f / maxOf(b.width, b.height))
+                        val k = minOf(1f, 2000f / maxOf(b.width, b.height))
                         Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postScale(k, k); postRotate(deg.toFloat()) }, true)
                     }.getOrNull()
                     image.close()
