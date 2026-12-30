@@ -80,8 +80,9 @@ object BodyShot {
         return if (w >= b.width) b else Bitmap.createBitmap(b, (b.width - w) / 2, 0, w, b.height)
     }
 
+    /** inAt: 등원한 뒤에 따로 찍은 사진이면 등원한 시각 (폰 화면에서 등원 순서대로 보이게) */
     /** 저장. 화면이 멈추지 않게 뒤쪽 스레드에서 부를 것. 인터넷이 끊기면 보관했다가 나중에 올라가요 */
-    fun save(p: Prefs, group: List<Student>, photo: Bitmap) {
+    fun save(p: Prefs, group: List<Student>, photo: Bitmap, inAt: Long? = null) {
         val now = System.currentTimeMillis()
         val day = Repo.dayOf(now)
         val c = crop(photo, group.size)
@@ -91,7 +92,7 @@ object BodyShot {
             val id = "${day}_${s.id}"
             val batch = Repo.db.batch()
             batch.set(images().document(id), mapOf("day" to day, "b64" to big))
-            batch.set(shots().document(id), mapOf("studentId" to s.id, "name" to s.name, "day" to day, "at" to now, "n" to group.size, "thumb" to small), SetOptions.merge())
+            batch.set(shots().document(id), mapOf("studentId" to s.id, "name" to s.name, "day" to day, "at" to (inAt ?: now), "saved" to now, "n" to group.size, "thumb" to small), SetOptions.merge())
             batch.commit()
         }
         p.bodyShotDone = Repo.today() + "|" + (doneIds(p) + group.map { it.id }).joinToString(",")

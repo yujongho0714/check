@@ -58,6 +58,11 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
 .hr{display:flex;align-items:baseline;gap:8px;margin:14px 0 8px;scroll-margin-top:66px;font-size:20px;font-weight:900}
 .hr em{font-style:normal;font-size:14px;font-weight:700;color:var(--sub)}
 .nav{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;position:sticky;bottom:0;padding:10px 0 4px}
+#miss{margin-top:10px;padding:12px;border:1.5px solid #e9a5a5;border-radius:12px;background:#fff5f5}
+#miss b{color:var(--bad);font-size:16px}
+#miss div{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+#miss span{padding:7px 11px;border-radius:9px;background:#fff;border:1px solid #e9c5c5;font-size:16px;font-weight:700}
+#miss i{font-style:normal;font-weight:400;font-size:13px;color:var(--sub);margin-left:5px}
 .off{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .off b{flex:1}
 .off button{font:inherit;font-weight:700;border:1.5px solid var(--line);border-bottom-width:3px;border-radius:9px;background:#fff;padding:7px 12px;color:var(--ink)}
@@ -76,7 +81,7 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
   <section id="app" class="hide">
     <div class="tabs"><button data-t="day" class="on">등원 사진 보기</button><button data-t="find">분실물 찍어서 찾기</button></div>
     <div class="card" id="tDay"><div class="dayr"><button id="dPrev" aria-label="전날">◀</button><input type="date" id="day"><button id="dNext" aria-label="다음 날">▶</button></div>
-      <p class="muted" id="dayM"></p><div class="seg" id="hours"></div><div id="dayG"></div></div>
+      <p class="muted" id="dayM"></p><div id="miss" class="hide"></div><div class="seg" id="hours"></div><div id="dayG"></div></div>
     <div id="tFind" class="hide">
     <div class="card">
       <h2>분실물 사진</h2>
@@ -131,6 +136,13 @@ onAuthStateChanged(auth, u => { $('#lock').classList.toggle('hide', !!u); $('#ap
 // 사진은 보는 날짜 것만 받아요 (출결과 같이 쓰는 무료 사용량을 아끼려고). 14일치는 '분실물 찍어서 찾기'를 누를 때 한 번만
 const GOT = new Set(); let gotAll = false;
 const take = q => { const have = new Set(S.shots.map(x => x.id)); q.docs.forEach(d => { const x = { id: d.id, ...d.data() }; if (x.thumb && !have.has(x.id) && !S.off.includes(x.studentId)) S.shots.push(x); }); };
+// 등원 기록: 사진이 없는 아이를 찾으려고 보는 날짜 것만 받아요. 전신사진을 쓰기 시작한 날부터
+const FIRST = '2026-12-30', EV = new Map();
+const evTake = (d, q) => { const m = EV.get(d) || EV.set(d, new Map()).get(d); q.docs.forEach(x => { const e = x.data(); if (e.day !== d || e.type !== 'IN' || !e.studentId || String(e.name || '').trim() === '유종호') return; const w = m.get(e.studentId); if (!w || e.clientTime < w.at) m.set(e.studentId, { name: e.name, at: e.clientTime }); }); };
+async function getEv(d){ if (d < FIRST || EV.has(d)) return; evTake(d, await getDocs(query(collection(db, 'events'), where('day', '==', d)))); }
+function drawMiss(){ const d = day.value, m = EV.get(d), box = $('#miss'), has = new Set(S.shots.filter(x => x.day === d).map(x => x.studentId));
+  const l = m ? [...m].filter(([id]) => !has.has(id) && !S.off.includes(id)).map(([, v]) => v).sort((a, b) => a.at - b.at) : []; box.classList.toggle('hide', !l.length);
+  box.innerHTML = l.length ? `<b>등원했는데 사진 없는 아이 ${l.length}명</b><div>${l.map(x => `<span>${esc(x.name)}<i>${tm(x.at)}</i></span>`).join('')}</div>` : ''; }
 async function getDay(d){ if (gotAll || GOT.has(d)) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '==', d)))); GOT.add(d); }
 async function getAll(){ if (gotAll) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '>=', back(KEEP_DAYS))))); gotAll = true; }
 async function load(){
@@ -214,10 +226,12 @@ $('#dPrev').onclick = () => move(-1); $('#dNext').onclick = () => move(1); day.o
 const hourOf = x => new Date(x.at).getHours(), hName = h => `${h < 12 ? '오전 ' : ''}${h % 12 || 12}시`;
 const dayList = () => S.shots.filter(x => x.day === day.value).sort((a, b) => a.at - b.at || a.name.localeCompare(b.name, 'ko'));
 async function drawDay(){
-  const want = day.value; if (!gotAll && !GOT.has(want)) { $('#dayM').textContent = '사진을 불러오는 중이에요'; $('#dayG').innerHTML = ''; try { await getDay(want); } catch (e) { if (day.value === want) $('#dayM').textContent = '사진을 못 불러왔어요. 날짜를 다시 눌러 주세요.'; return; } if (day.value !== want) return; }
+  const want = day.value; $('#miss').classList.add('hide'); getEv(want).then(() => { if (day.value === want && (gotAll || GOT.has(want))) drawMiss(); }).catch(() => {});
+  if (!gotAll && !GOT.has(want)) { $('#dayM').textContent = '사진을 불러오는 중이에요'; $('#dayG').innerHTML = ''; try { await getDay(want); } catch (e) { if (day.value === want) $('#dayM').textContent = '사진을 못 불러왔어요. 날짜를 다시 눌러 주세요.'; return; } if (day.value !== want) return; }
   const now = dayOf(Date.now()); day.min = back(KEEP_DAYS); day.max = now; $('#dPrev').disabled = day.value <= day.min; $('#dNext').disabled = day.value >= now;
   const l = dayList(), g = new Map(); l.forEach(x => { const h = hourOf(x); g.has(h) || g.set(h, []); g.get(h).push(x); });
   $('#dayM').textContent = l.length ? `${md(day.value)} · ${l.length}명 · 등원한 순서예요` : '이날 찍힌 사진이 없어요. 키오스크 설정에서 전신사진이 켜져 있어야 쌓여요.';
+  drawMiss();
   $('#hours').innerHTML = [...g].map(([h, a]) => `<button data-h="${h}">${hName(h)}</button>`).join(''); $('#hours').classList.toggle('hide', !l.length);
   $('#dayG').innerHTML = [...g].map(([h, a]) => `<div class="hr" id="h${h}">${hName(h)}<em>${a.length}명</em></div><div class="grid">${a.map(x => cell(x, tm(x.at))).join('')}</div>`).join('');
 }
@@ -226,8 +240,9 @@ document.querySelector('.tabs').onclick = e => { const b = e.target.closest('[da
 // 앱을 켜 둔 채 다시 보면 오늘 새로 찍힌 사진만 더 받아요
 let seen = Date.now();
 async function fresh(){ if (document.hidden || !auth.currentUser || Date.now() - seen < 20000) return; seen = Date.now(); const t = dayOf(seen); if (!gotAll && !GOT.has(t)) return;
-  const n = S.shots.length, last = S.shots.reduce((m, x) => Math.max(m, x.at), new Date(t + 'T00:00:00').getTime());
-  try { take(await getDocs(query(collection(db, 'bodyShot'), where('at', '>', last)))); if (S.shots.length !== n && day.value === t) drawDay(); } catch (e) {} }
+  const n = S.shots.length, t0 = new Date(t + 'T00:00:00').getTime(), last = S.shots.reduce((m, x) => Math.max(m, x.saved || x.at), t0), le = [...(EV.get(t) || new Map()).values()].reduce((m, x) => Math.max(m, x.at), t0);
+  try { const [a, b] = await Promise.all([getDocs(query(collection(db, 'bodyShot'), where('saved', '>', last))), getDocs(query(collection(db, 'events'), where('clientTime', '>', le)))]);
+    take(a); evTake(t, b); if (day.value === t) S.shots.length !== n ? drawDay() : drawMiss(); } catch (e) {} }
 document.addEventListener('visibilitychange', fresh); setInterval(fresh, 60000);
 document.addEventListener('click', e => { const b = e.target.closest('.grid [data-id]'); if (!b) return; const cmp = !!b.closest('#resG'); S.list = cmp ? S.rank.slice(0, S.n).map(r => r.x.id) : dayList().map(x => x.id); show(b.dataset.id, cmp); });
 async function show(id, cmp){

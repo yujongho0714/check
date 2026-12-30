@@ -226,6 +226,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
 
     // 12/30 등원 카메라: 그날 처음 번호를 누르면 바로 켜지고, 찍은 다음에 등원이 기록돼요 (찍기 전에 취소하면 아무것도 안 남음)
     var shotFor by remember { mutableStateOf<Student?>(null) }
+    var shotOnly by remember { mutableStateOf(false) }   // 이미 등원한 아이의 사진만 찍기 (등원 · 문자 · 경험치는 다시 안 함)
     val shotScope = androidx.compose.runtime.rememberCoroutineScope()
     fun attend(s: Student, type: String, force: Boolean = false, shotDone: Boolean = false) {
         if (adjusting) { android.widget.Toast.makeText(ctx, "조절·미리보기 중이라 출결은 기록되지 않아요", android.widget.Toast.LENGTH_SHORT).show(); return }   // 기록·보상·문자 없음
@@ -383,9 +384,9 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     // ── 등원 카메라 (12/30) ──
     shotFor?.let { st ->
         fun say(t: String) { if (prefs.ttsOn) tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "shot") }
-        fun close() { shotFor = null; withSibs = emptySet() }
+        fun close() { shotFor = null; shotOnly = false; withSibs = emptySet() }
         LaunchedEffect(st.id) { say("${st.name}, 뒤로 가서 발자국에 서 주세요") }
-        val sibs = students.filter {
+        val sibs = if (shotOnly) emptyList() else students.filter {
             it.id != st.id && !it.isStaff && latest[it.id] == null && it.inDay != day &&
                 ((st.siblingKey.isNotBlank() && it.siblingKey == st.siblingKey) || (st.attendNo.isNotBlank() && it.attendNo == st.attendNo) || st.sharesPhone(it))
         }
@@ -394,11 +395,19 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                 (listOf(st) + sibs.filter { it.id in withSibs }).joinToString(", ") { it.name }, prefs.bodyShotWait, prefs.bodyShotBack, say = { say(it) },
                 extra = {
                     sibs.forEach { sb -> GamePill((if (sb.id in withSibs) "✔ " else "") + sb.name + " 같이", sb.id in withSibs, 20.sp) { withSibs = if (sb.id in withSibs) withSibs - sb.id else withSibs + sb.id } }
-                    GameTextButton("하원이에요", 20.sp) { close(); selected = st }
+                    if (!shotOnly) GameTextButton("하원이에요", 20.sp) { close(); selected = st }
                     GameTextButton("취소", 20.sp) { close() }
                 },
             ) { photo ->
-                shotFor = null
+                val only = shotOnly
+                shotFor = null; shotOnly = false
+                if (only) {
+                    val inAt = events.filter { it.studentId == st.id && it.type == EventType.IN }.minOfOrNull { it.clientTime }
+                    if (photo != null) shotScope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { com.jungdo.attend.data.BodyShot.save(prefs, listOf(st), photo, inAt) } }
+                    val m = if (photo != null) "사진을 찍었어요" else "사진을 못 찍었어요. 다시 해 주세요"
+                    say(m); android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_SHORT).show()
+                    return@BodyShotScreen
+                }
                 val group = listOf(st) + sibs.filter { it.id in withSibs }
                 val kids = com.jungdo.attend.data.BodyShot.targets(ctx, prefs, group)
                 val fresh = allStudents.firstOrNull { it.id == st.id } ?: st
@@ -486,6 +495,11 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
             val btnW = if (landscape) 340.dp else maxOf(stageW, 340.dp)
             // 오늘 마지막 기록으로 맞는 버튼을 또렷하게 (흐린 버튼도 누를 수 있음) → 등원/하원 잘못 누름 방지
             val lastType = latest[s.id]?.type
+            // 12/30 등원은 했는데 오늘 사진이 없는 아이: 사진만 찍기
+            if (!adjusting && events.any { it.studentId == s.id && it.type == EventType.IN } && com.jungdo.attend.data.BodyShot.targets(ctx, prefs, listOf(s)).isNotEmpty()) {
+                GameButton("등원 사진 찍기", onClick = { selected = null; withSibs = emptySet(); shotOnly = true; shotFor = s }, modifier = Modifier.width(btnW).height(72.dp), fontSize = 26.sp, color = theme.good, sound = null)
+                Spacer(Modifier.height(10.dp))
+            }
             Row(Modifier.width(btnW), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // 등원·하원은 효과음 없이 이름 음성(TTS)만 나와요 (sound = null)
                 BigButton("등원", if (lastType == EventType.IN) theme.primary.copy(alpha = 0.4f) else theme.primary, Modifier.weight(1f), lay.btn) { attend(s, EventType.IN) }
