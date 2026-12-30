@@ -66,6 +66,7 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
 .off{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .off b{flex:1}
 .off button{font:inherit;font-weight:700;border:1.5px solid var(--line);border-bottom-width:3px;border-radius:9px;background:#fff;padding:7px 12px;color:var(--ink)}
+.own.hide{display:none!important}
 </style>
 </head>
 <body>
@@ -98,14 +99,16 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
     </div>
     <div class="card hide" id="res"><h2 id="resT"></h2><div class="grid" id="resG"></div><p class="muted" id="resM"></p><button class="btn g" id="more">다음 후보 보기</button></div>
     </div>
-    <div class="card"><h2>사진을 찍지 않을 아이</h2><p class="muted" style="margin-top:0">부모님이 원하지 않으면 여기에 넣어 주세요. 형제와 같이 등원해도 찍지 않아요. 넣으면 남아 있던 사진도 지워요.</p>
+    <div class="card own hide"><h2>지도진에게 보여 주기</h2><p class="muted" style="margin:0 0 12px">링크를 받은 지도진은 등원 사진만 볼 수 있어요. 수련비 · 문자 · 원생 명단은 안 보여요. 링크는 지도진에게만 보내 주세요.</p>
+      <button class="btn" id="lkSend">지도진 링크 보내기</button><button class="btn g" id="lkNew" style="margin-top:9px">새 링크로 바꾸기</button><p class="muted" id="lkM"></p></div>
+    <div class="card own hide"><h2>사진을 찍지 않을 아이</h2><p class="muted" style="margin-top:0">부모님이 원하지 않으면 여기에 넣어 주세요. 형제와 같이 등원해도 찍지 않아요. 넣으면 남아 있던 사진도 지워요.</p>
       <input type="search" id="q" placeholder="이름 찾기" style="margin:10px 0"><div id="offL"></div></div>
   </section>
 </div>
 <div id="pop" class="hide"></div>
 <script type="module">
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, limit, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const $ = s => document.querySelector(s);
 // 앱 설치: 크롬이 설치 신호를 주면 버튼을, 신호가 없으면 방법을 보여 줌. 이미 앱으로 열었으면 숨김
@@ -127,11 +130,19 @@ const src = b => 'data:image/jpeg;base64,' + b;
 
 const app = initializeApp({ projectId: 'jungdo-attend-c2f06', apiKey: 'AIzaSyAGSpegv6NbN1oG2zWJw7a-44LhmjMnMFw', authDomain: 'jungdo-attend-c2f06.firebaseapp.com' }, 'lostfinder');   // 이름을 따로 둬서 같은 폰의 학부모 화면 · 게임 로그인과 섞이지 않게
 const auth = getAuth(app), db = getFirestore(app);
+/* 12/30 지도진: 관장님이 만든 링크(#k=열쇠)를 누르면 바로 들어와 등원 사진만 봄. 열쇠는 config/lostLink 에 있고 도장 계정만 읽음
+   Firestore 규칙이 이 이름에게 bodyShot · bodyShotImg 읽기만 허락해요. 새 링크를 만들면 예전 링크와 폰은 끊겨요 */
+const VIEWER = 'viewer@jungdo.staff', isStaff = () => !!auth.currentUser && auth.currentUser.email === VIEWER;
+const LINK_KEY = (location.hash.match(/^#k=([\w-]{20,})$/) || [])[1] || '';
+if (LINK_KEY && /KAKAOTALK/i.test(navigator.userAgent)) location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);   // 카톡 안이 아니라 크롬에서 열어야 로그인이 남아요
 const S = { shots: [], kids: [], off: [], kind: 'top', rank: [], list: [], n: PAGE, item: '' };
 
 $('#open').onclick = async () => { $('#lm').textContent = ''; try { await signInWithEmailAndPassword(auth, $('#em').value.trim(), $('#pw').value); } catch (e) { $('#lm').textContent = '로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'; } };
 $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#open').click(); };
-onAuthStateChanged(auth, u => { $('#lock').classList.toggle('hide', !!u); $('#app').classList.toggle('hide', !u); if (u) load(); });
+let first = true;
+onAuthStateChanged(auth, async u => {
+  if (first) { first = false; if (LINK_KEY && (!u || u.email === VIEWER)) { try { await signInWithEmailAndPassword(auth, VIEWER, LINK_KEY); history.replaceState(null, '', location.pathname); u = auth.currentUser; } catch (e) { $('#lm').textContent = '이 링크는 이제 안 열려요. 관장님께 새 링크를 받아 주세요.'; if (u) { await signOut(auth); } u = null; } } }
+  $('#lock').classList.toggle('hide', !!u); $('#app').classList.toggle('hide', !u); document.querySelectorAll('.own').forEach(x => x.classList.toggle('hide', !u || isStaff())); if (u) load(); });
 
 // 사진은 보는 날짜 것만 받아요 (출결과 같이 쓰는 무료 사용량을 아끼려고). 14일치는 '분실물 찍어서 찾기'를 누를 때 한 번만
 const GOT = new Set(); let gotAll = false;
@@ -139,15 +150,15 @@ const take = q => { const have = new Set(S.shots.map(x => x.id)); q.docs.forEach
 // 등원 기록: 사진이 없는 아이를 찾으려고 보는 날짜 것만 받아요. 전신사진을 쓰기 시작한 날부터
 const FIRST = '2026-12-30', EV = new Map();
 const evTake = (d, q) => { const m = EV.get(d) || EV.set(d, new Map()).get(d); q.docs.forEach(x => { const e = x.data(); if (e.day !== d || e.type !== 'IN' || !e.studentId || String(e.name || '').trim() === '유종호') return; const w = m.get(e.studentId); if (!w || e.clientTime < w.at) m.set(e.studentId, { name: e.name, at: e.clientTime }); }); };
-async function getEv(d){ if (d < FIRST || EV.has(d)) return; evTake(d, await getDocs(query(collection(db, 'events'), where('day', '==', d)))); }
+async function getEv(d){ if (isStaff() || d < FIRST || EV.has(d)) return; evTake(d, await getDocs(query(collection(db, 'events'), where('day', '==', d)))); }
 function drawMiss(){ const d = day.value, m = EV.get(d), box = $('#miss'), has = new Set(S.shots.filter(x => x.day === d).map(x => x.studentId));
   const l = m ? [...m].filter(([id]) => !has.has(id) && !S.off.includes(id)).map(([, v]) => v).sort((a, b) => a.at - b.at) : []; box.classList.toggle('hide', !l.length);
   box.innerHTML = l.length ? `<b>등원했는데 사진 없는 아이 ${l.length}명</b><div>${l.map(x => `<span>${esc(x.name)}<i>${tm(x.at)}</i></span>`).join('')}</div>` : ''; }
 async function getDay(d){ if (gotAll || GOT.has(d)) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '==', d)))); GOT.add(d); }
 async function getAll(){ if (gotAll) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '>=', back(KEEP_DAYS))))); gotAll = true; }
 async function load(){
-  try { const c = await getDoc(doc(db, 'config', 'bodyShot')); S.off = (c.exists() && c.data().off) || []; await drawDay(); drawOff(); clean(); }
-  catch (e) { if (e.code === 'permission-denied') { $('#lm').textContent = '이 계정으로는 볼 수 없어요. 출결 PC에 들어가는 도장 계정으로 로그인해 주세요.'; signOut(auth); return; } $('#dayM').textContent = '등원 사진을 못 불러왔어요. 인터넷을 확인하고 다시 열어 주세요. (' + (e.code || e.message) + ')'; }
+  try { if (isStaff()) { await getDay(day.value); await drawDay(); return; } const c = await getDoc(doc(db, 'config', 'bodyShot')); S.off = (c.exists() && c.data().off) || []; await drawDay(); drawOff(); clean(); }
+  catch (e) { if (e.code === 'permission-denied') { $('#lm').textContent = isStaff() ? '아직 지도진이 볼 수 있게 열리지 않았어요. 관장님께 말씀해 주세요.' : '이 계정으로는 볼 수 없어요. 출결 PC에 들어가는 도장 계정으로 로그인해 주세요.'; signOut(auth); return; } $('#dayM').textContent = '등원 사진을 못 불러왔어요. 인터넷을 확인하고 다시 열어 주세요. (' + (e.code || e.message) + ')'; }
 }
 async function kids(){ if (S.kids.length) return; const k = await getDocs(collection(db, 'students')); S.kids = k.docs.map(d => ({ id: d.id, name: d.data().name || '', grade: d.data().grade || '', status: d.data().status || 'ACTIVE' })).sort((x, y) => x.name.localeCompare(y.name, 'ko')); }
 function stat(){ const d = new Set(S.shots.map(x => x.day)).size; $('#stat').textContent = S.shots.length ? `비교할 등원 사진 ${S.shots.length}장 (${d}일치)` : '아직 등원 사진이 없어요. 키오스크 설정에서 전신사진을 켜면 여기에 쌓여요.'; }
@@ -241,7 +252,7 @@ document.querySelector('.tabs').onclick = e => { const b = e.target.closest('[da
 let seen = Date.now();
 async function fresh(){ if (document.hidden || !auth.currentUser || Date.now() - seen < 20000) return; seen = Date.now(); const t = dayOf(seen); if (!gotAll && !GOT.has(t)) return;
   const n = S.shots.length, t0 = new Date(t + 'T00:00:00').getTime(), last = S.shots.reduce((m, x) => Math.max(m, x.saved || x.at), t0), le = [...(EV.get(t) || new Map()).values()].reduce((m, x) => Math.max(m, x.at), t0);
-  try { const [a, b] = await Promise.all([getDocs(query(collection(db, 'bodyShot'), where('saved', '>', last))), getDocs(query(collection(db, 'events'), where('clientTime', '>', le)))]);
+  try { const [a, b] = await Promise.all([getDocs(query(collection(db, 'bodyShot'), where('saved', '>', last))), isStaff() ? { docs: [] } : getDocs(query(collection(db, 'events'), where('clientTime', '>', le)))]);
     take(a); evTake(t, b); if (day.value === t) S.shots.length !== n ? drawDay() : drawMiss(); } catch (e) {} }
 document.addEventListener('visibilitychange', fresh); setInterval(fresh, 60000);
 document.addEventListener('click', e => { const b = e.target.closest('.grid [data-id]'); if (!b) return; const cmp = !!b.closest('#resG'); S.list = cmp ? S.rank.slice(0, S.n).map(r => r.x.id) : dayList().map(x => x.id); show(b.dataset.id, cmp); });
@@ -254,6 +265,20 @@ async function show(id, cmp){
   $('#popX').onclick = () => p.classList.add('hide');
   try { const d = await getDoc(doc(db, 'bodyShotImg', id)); if (p.dataset.id !== id || !$('#bigI')) return; if (d.exists()) { $('#bigI').src = src(d.data().b64); $('#bigM').textContent = ''; } else $('#bigM').textContent = '큰 사진이 없어요'; } catch (e) { if ($('#bigM')) $('#bigM').textContent = '큰 사진을 못 불러왔어요'; }
 }
+/* ── 지도진 링크 ── */
+const newKey = () => { const a = crypto.getRandomValues(new Uint8Array(24)); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_'); };
+async function linkKey(renew){   // 로그인은 관장님 것과 따로 둔 자리에서 해서 관장님 로그인이 안 바뀜
+  const ref = doc(db, 'config', 'lostLink'), d = await getDoc(ref), old = d.exists() ? d.data().k : ''; if (old && !renew) return old;
+  const k = newKey(), a2 = getAuth(getApps().find(x => x.name === 'lostlink') || initializeApp(app.options, 'lostlink'));
+  if (old) { await signInWithEmailAndPassword(a2, VIEWER, old); await setDoc(ref, { k, was: old, at: Date.now() }); try { await updatePassword(a2.currentUser, k); } catch (e) { await setDoc(ref, { k: old, at: Date.now() }); throw e; } }
+  else { await setDoc(ref, { k, at: Date.now() }); try { await createUserWithEmailAndPassword(a2, VIEWER, k); } catch (e) { await setDoc(ref, { k: '', at: Date.now() }); throw e; } }
+  await signOut(a2); return k; }
+const linkBusy = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { $('#lkM').textContent = '링크를 못 만들었어요. 다시 눌러 주세요. (' + (e.code || e.message) + ')'; } finally { b.disabled = false; } };
+const linkOf = k => location.origin + location.pathname + '#k=' + k;
+$('#lkSend').onclick = e => linkBusy(e.currentTarget, async () => { const url = linkOf(await linkKey(false)); $('#lkM').textContent = '';
+  if (navigator.share) { try { await navigator.share({ title: '등원 사진 보기', text: '용인대 정도 태권도 2관 등원 사진이에요. 지도진만 봐 주세요.', url }); return; } catch (x) { if (x.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); $('#lkM').textContent = '링크를 복사했어요. 카톡에 붙여넣어 보내 주세요.'; } catch (x) { $('#lkM').textContent = url; } });
+$('#lkNew').onclick = e => { if (!confirm('새 링크로 바꾸면 지금까지 받은 지도진은 모두 못 보게 돼요. 새 링크를 다시 보내야 해요. 바꿀까요?')) return; linkBusy(e.currentTarget, async () => { await linkKey(true); $('#lkM').textContent = '새 링크로 바꿨어요. [지도진 링크 보내기]를 눌러 다시 보내 주세요.'; }); };
 function drawOff(){ if (S.off.length && !S.kids.length) { kids().then(() => S.kids.length && drawOff()).catch(() => {}); return; } const q = $('#q').value.trim(), on = S.kids.filter(k => S.off.includes(k.id)), hit = q ? S.kids.filter(k => k.name.includes(q) && !S.off.includes(k.id) && k.status === 'ACTIVE').slice(0, 8) : [];
   const li = (k, t, v) => `<div class="off"><b>${esc(k.name)} <span class="muted">${esc(k.grade)}</span></b><button data-off="${esc(k.id)}" data-v="${v}">${t}</button></div>`;
   $('#offL').innerHTML = hit.map(k => li(k, '찍지 않기', 1)).join('') + on.map(k => li(k, '다시 찍기', 0)).join('') || '<p class="muted">지금은 없어요</p>'; }
