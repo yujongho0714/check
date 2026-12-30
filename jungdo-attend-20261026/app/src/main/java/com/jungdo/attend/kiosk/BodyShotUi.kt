@@ -59,6 +59,9 @@ import com.jungdo.attend.ui.Muted
 import com.jungdo.attend.ui.SectionTitle
 import kotlinx.coroutines.delay
 
+/** 번호를 누르고 이만큼은 안 찍고 기다림 (12/30 종호 님 "누르고 5초 뒤부터 찍히게") */
+private const val MIN_SEC = 5
+
 /**
  * 전신사진 찍는 화면: 머리부터 발까지 다 보이면 저절로 찍고 onDone(사진). 못 찍으면 onDone(null)
  *  - maxSec 안에 전신이 안 잡히면 그냥 찍고 넘어감 (줄이 안 막히게)
@@ -79,6 +82,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
     var ready by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf(Body.NONE) }
     var shooting by remember { mutableStateOf(false) }
+    var count by remember { mutableIntStateOf(MIN_SEC) }   // 찍기 시작할 때까지 남은 초
 
     DisposableEffect(Unit) {
         var provider: ProcessCameraProvider? = null
@@ -114,11 +118,12 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
     LaunchedEffect(ready) {
         if (!ready) { delay(4_000); finish(null); return@LaunchedEffect }
         var full = 0; var passed = 0; var told = false
-        // 전신이 0.5초쯤 이어서 보이면 찍음. 다 안 보이면 4초 뒤에 한 번 말해 줌
-        while (passed < maxSec * 1000 && full < 5) {
+        // 처음 5초는 자리 잡는 시간(MIN_SEC). 그 뒤로 전신이 0.5초쯤 이어서 보이면 찍음. 다 안 보이면 한 번 말해 줌
+        while (passed < MIN_SEC * 1000 || (passed < maxSec * 1000 && full < 5)) {
             delay(100); passed += 100
+            count = maxOf(0, MIN_SEC - passed / 1000)
             full = if (body == Body.FULL) full + 1 else 0
-            if (!told && passed >= 4_000 && body == Body.PART) { told = true; sayCb("조금 더 뒤로 가 주세요") }
+            if (!told && passed >= MIN_SEC * 1000 - 1_000 && body == Body.PART) { told = true; sayCb("조금 더 뒤로 가 주세요") }
         }
         shooting = true
         runCatching {
@@ -153,6 +158,11 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
                 color = if (good) Color(0xFF86EFAC) else Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
             )
         }
+        if (ready && !shooting && count > 0) Text(
+            "$count", color = Color.White, fontSize = 150.sp, fontWeight = FontWeight.Black,
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 24f)),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 90.dp),
+        )
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp).background(Color(0xF2FFFFFF)).padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -178,7 +188,7 @@ fun BodyShotSettings() {
     }
 
     SectionTitle("등원 전신사진 (분실물 찾기)")
-    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, 전신이 다 보이면 저절로 찍고 등원돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
+    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, ${MIN_SEC}초 뒤부터 전신이 다 보이면 저절로 찍고 등원돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
     if (!BodyShot.hasCamera(ctx)) { Text("이 기기에는 카메라가 없어요", color = BadRed); return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("등원할 때 전신사진 찍기", fontSize = 18.sp, modifier = Modifier.weight(1f))
