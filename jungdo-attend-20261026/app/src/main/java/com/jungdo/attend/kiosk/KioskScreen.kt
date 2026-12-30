@@ -324,16 +324,15 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                // 12/30 등원 카메라 상태 (2초마다 다시 봄)
-                if (!preview) {
-                    val cam by androidx.compose.runtime.produceState<String?>("", Unit) { while (true) { value = com.jungdo.attend.data.BodyShot.problem(ctx, prefs); delay(2_000) } }
-                    if (cam != "") PixelText(if (cam == null) "{dot_on} 등원 카메라" else "{dot_off} 등원 카메라 $cam", color = if (cam == null) Color(0xFF86EFAC) else Color(0xFFFCA5A5), fontSize = 16.sp)
-                    Spacer(Modifier.width(20.dp))
-                }
                 val ok = server?.running == true && isOnline(server?.lastSeen, now)
                 PixelText(if (ok) "{dot_on} 문자 연결" else "{dot_off} 문자폰 꺼짐", color = if (ok) Color(0xFF86EFAC) else Color(0xFFFCA5A5), fontSize = 16.sp)
                 Spacer(Modifier.width(20.dp))
                 Text(Repo.timeText(now), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = gameNumFont())
+            }
+            // 12/30 전신사진을 켰는데 카메라가 준비 안 됐을 때만 까닭을 한 줄로 (2초마다 다시 봄)
+            if (!preview) {
+                val cam by androidx.compose.runtime.produceState<String?>(null, Unit) { while (true) { delay(2_000); value = if (prefs.bodyShotOn) com.jungdo.attend.data.BodyShot.problem(ctx, prefs) else null } }
+                cam?.let { Text("등원 카메라가 아직 안 켜져요: $it", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().background(BadRed).padding(8.dp)) }
             }
             // ── 출결번호 입력 (이름 목록은 보여주지 않음 → 다른 아이 이름을 눌러 장난치는 것 방지) ──
             PadPanel(
