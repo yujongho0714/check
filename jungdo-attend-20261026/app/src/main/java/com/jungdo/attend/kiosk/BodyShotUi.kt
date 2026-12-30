@@ -129,6 +129,8 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
             full = if (body == Body.FULL) full + 1 else 0
             if (passed >= MIN_SEC * 1000 && full >= 5) break
             if (body == Body.PART && passed >= 3_000 && passed - said >= 3_500) { said = passed; sayCb("뒤로 가 주세요. 발까지 보여야 찍혀요") }
+            if (body == Body.TURNED && passed >= MIN_SEC * 1000 && passed - said >= 3_500) { said = passed; sayCb("카메라를 봐 주세요") }
+            if (body == Body.TURNED && passed >= maxSec * 1000) break   // 전신은 됐는데 계속 다른 데를 보면 시간이 됐을 때 그냥 찍음
             if (!checked && passed >= maxSec * 1000) break
             if (passed >= (if (body == Body.NONE) maxSec else maxOf(maxSec, PART_SEC)) * 1000) { finish(null); return@LaunchedEffect }
         }
@@ -161,7 +163,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
         ) {
             Text(names, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(
-                if (shooting) "찰칵" else if (good) "좋아요, 그대로 서 있어요" else if (body == Body.PART) "더 뒤로! 발까지 보여야 찍혀요" else "뒤로 가서 발자국에 서 주세요",
+                if (shooting) "찰칵" else if (good) "좋아요, 그대로 서 있어요" else if (body == Body.TURNED) "좋아요! 이제 카메라를 봐요" else if (body == Body.PART) "더 뒤로! 발까지 보여야 찍혀요" else "뒤로 가서 발자국에 서 주세요",
                 color = if (good) Color(0xFF86EFAC) else Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
             )
         }
@@ -195,7 +197,7 @@ fun BodyShotSettings() {
     }
 
     SectionTitle("등원 전신사진 (분실물 찾기)")
-    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, ${MIN_SEC}초 뒤부터 전신이 다 보이면 저절로 찍고 등원돼요. 전신이 안 보이면 안 찍고 등원만 돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
+    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, ${MIN_SEC}초 뒤부터 전신이 다 보이고 얼굴이 정면이면 저절로 찍고 등원돼요. 전신이 안 보이면 안 찍고 등원만 돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
     if (!BodyShot.hasCamera(ctx)) { Text("이 기기에는 카메라가 없어요", color = BadRed); return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("등원할 때 전신사진 찍기", fontSize = 18.sp, modifier = Modifier.weight(1f))

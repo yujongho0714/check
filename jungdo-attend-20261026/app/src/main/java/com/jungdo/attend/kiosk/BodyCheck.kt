@@ -10,8 +10,8 @@ import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.PoseLandmark
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 
-/** 카메라에 보이는 몸 상태 */
-enum class Body { NONE, PART, FULL }
+/** 카메라에 보이는 몸 상태: 없음 · 일부 · 전신인데 얼굴이 정면이 아님 · 전신 + 정면 */
+enum class Body { NONE, PART, TURNED, FULL }
 
 /** 12/30 전신 확인: 머리부터 발까지 다 보이면 FULL. 태블릿 안에서만 계산해요 */
 class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
@@ -38,7 +38,7 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
         return judge(
             nose = pt(PoseLandmark.NOSE), shoulderL = pt(PoseLandmark.LEFT_SHOULDER), shoulderR = pt(PoseLandmark.RIGHT_SHOULDER),
             footL = pt(PoseLandmark.LEFT_ANKLE), footR = pt(PoseLandmark.RIGHT_ANKLE), aspect = w.toFloat() / h,
-        )
+        ).let { if (it == Body.FULL && !front(pt(PoseLandmark.NOSE), pt(PoseLandmark.LEFT_EAR), pt(PoseLandmark.RIGHT_EAR), pt(PoseLandmark.LEFT_SHOULDER), pt(PoseLandmark.RIGHT_SHOULDER))) Body.TURNED else it }
     }
 
     companion object {
@@ -47,6 +47,17 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
         private const val TOP = 0.05f      // 코는 이보다 아래 (머리 끝이 안 잘리게)
         private const val BOTTOM = 0.95f   // 발목은 이보다 위 (신발이 안 잘리게)
         private const val MIN_TALL = 0.35f // 코에서 발목까지가 화면 높이의 이만큼은 돼야 함 (뒤에 멀리 지나가는 아이 거르기)
+
+        private const val TURN = 0.28f     // 코가 두 귀 가운데에서 이만큼(귀 사이 길이 기준) 넘게 치우치면 옆을 본 것
+        private const val FACE_W = 0.22f   // 두 귀 사이가 어깨 너비의 이만큼은 돼야 정면 (옆모습은 귀가 겹침)
+
+        /** 얼굴이 정면인지. 카메라를 보고 서면 왼쪽 어깨 · 귀가 사진의 오른쪽에 있음 (뒤돌아 있으면 반대). 분석용 사진은 좌우가 안 뒤집힘 */
+        fun front(nose: FloatArray?, earL: FloatArray?, earR: FloatArray?, shoulderL: FloatArray?, shoulderR: FloatArray?): Boolean {
+            if (nose == null || earL == null || earR == null || shoulderL == null || shoulderR == null) return false
+            val face = earL[0] - earR[0]; val body = shoulderL[0] - shoulderR[0]
+            if (face <= 0f || body <= 0f || face < body * FACE_W) return false
+            return kotlin.math.abs(nose[0] - (earL[0] + earR[0]) / 2) <= face * TURN
+        }
 
         /** 각 점은 [가로 0~1, 세로 0~1, 확실한 정도] */
         fun judge(nose: FloatArray?, shoulderL: FloatArray?, shoulderR: FloatArray?, footL: FloatArray?, footR: FloatArray?, aspect: Float): Body {
