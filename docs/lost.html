@@ -123,7 +123,7 @@ const LIKE_MIN = .55;   // 물건 색이 옷에서 이만큼은 보여야 후보
 const LIKE_TOP = .8;    // 1등과 이만큼은 비슷해야 후보
 const LIKE_MAX = 12;
 // 옷 모양을 보는 AI (Marqo-FashionSigLIP, Apache-2.0). 이 폰 안에서만 돌고 사진은 밖으로 안 나감. 처음 한 번 약 100MB 받음
-const AI = { lib: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0', id: 'Marqo/marqo-fashionSigLIP', rev: 'c56244cc94f92419e8369fa71efdaf403b124ce8', pre: 30, color: .4, min: .6, gap: .07, max: 6 };   // pre 색으로 먼저 고를 아이 수 · color 색이 이만큼은 비슷 · min 모양 점수 · gap 1등과의 차이 · max 보여 줄 수
+const AI = { lib: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0', id: 'Marqo/marqo-fashionSigLIP', rev: 'c56244cc94f92419e8369fa71efdaf403b124ce8', pose: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0', man: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', pre: 30, color: .15, min: .6, gap: .07, max: 6 };   // pre 색으로 먼저 고를 아이 수 · color 색이 이만큼은 비슷 · min 모양 점수 · gap 1등과의 차이 · max 보여 줄 수
 const BIG_FROM = new Date('2026-12-30T14:36:00+09:00').getTime();   // 이때부터 아이 쪽으로 크게 잘라 찍음
 const KEEP_DAYS = 14;   // 키오스크 앱 BodyShot.KEEP_DAYS 와 같게
 const PAGE = 9;
@@ -232,29 +232,40 @@ function ai(){ return aiP ||= (async () => { const T = await import(AI.lib); T.e
   const [proc, model] = await Promise.all([T.AutoProcessor.from_pretrained(AI.id, o), T.SiglipVisionModel.from_pretrained(AI.id, { ...o, dtype: 'q8', device: 'wasm', progress_callback: e => { if (e.status === 'progress' && /onnx/.test(e.file || '') && e.total) aiPct = Math.round(e.loaded / e.total * 100); } })]);
   return async c => { const v = (await model(await proc(await T.RawImage.fromCanvas(c)))).image_embeds.data, n = Math.hypot(...v); return Float32Array.from(v, a => a / n); }; })().catch(e => { aiP = null; throw e; }); }
 function cut(im, w, h, [x0, y0, x1, y1]){ const c = document.createElement('canvas'), W = (x1 - x0) * w, H = (y1 - y0) * h, k = Math.min(1, 448 / Math.max(W, H)); c.width = Math.max(2, Math.round(W * k)); c.height = Math.max(2, Math.round(H * k)); c.getContext('2d').drawImage(im, x0 * w, y0 * h, W, H, 0, 0, c.width, c.height); return c; }
-async function vec(x, run){ const key = x.id + S.kind; if (VEC.has(key)) return VEC.get(key);   // 큰 사진은 색이 비슷한 아이 것만 받고, 앱을 켜 둔 동안은 다시 안 받음
-  const d = await getDoc(doc(db, 'bodyShotImg', x.id)); if (!d.exists()) return null; const im = new Image(); im.src = src(d.data().b64); await im.decode();
-  const [, y0, y1, x0, x1] = KIND[S.kind], v = await run(cut(im, im.naturalWidth, im.naturalHeight, [Math.max(0, x0 - .04), Math.max(0, y0 - .02), Math.min(1, x1 + .04), Math.min(1, y1 + .02)])); VEC.set(key, v); return v; }
+/* 사진에서 아이 찾기: 코 · 어깨 · 발목 자리를 보고 아이만 크게 잘라요. 멀리 작게 찍힌 사진도 비교할 수 있게 (12/30 낮 39장이 다 빠졌던 것 고침) */
+let poseP = null; function pose(){ return poseP ||= (async () => { const M = await import(AI.pose + '/vision_bundle.mjs'); return M.PoseLandmarker.createFromOptions(await M.FilesetResolver.forVisionTasks(AI.pose + '/wasm'), { baseOptions: { modelAssetPath: AI.man }, runningMode: 'IMAGE', numPoses: 4 }); })().catch(e => { poseP = null; throw e; }); }
+function frame(im, [x, y, w, h], H, fill){ const c = document.createElement('canvas'); c.height = H; c.width = Math.round(H * .75); const g = c.getContext('2d'); g.fillStyle = fill; g.fillRect(0, 0, c.width, H); const k = H / h; g.drawImage(im, -x * k, -y * k, im.naturalWidth * k, im.naturalHeight * k); return c; }
+async function body(x){   // 큰 사진에서 자른 아이(형제면 여러 명). 앱을 켜 둔 동안은 다시 안 받음
+  if (x.body) return x.body; const d = await getDoc(doc(db, 'bodyShotImg', x.id)); if (!d.exists()) return []; const im = new Image(); im.src = src(d.data().b64); await im.decode(); const w = im.naturalWidth, h = im.naturalHeight; let who = [];
+  try { const det = await pose(); who = det.detect(im).landmarks.map(l => { const a = l[0].y * h, z = Math.max(l[27].y, l[28].y) * h, t = z - a; return { t, ok: (l[0].visibility ?? 1) > .5 && l[0].y > 0 && t > h * .15, box: () => { const hh = t * 1.24 * 1.16, ww = hh * .75, cx = (l[11].x + l[12].x + l[23].x + l[24].x) / 4 * w; return [cx - ww / 2, a - .16 * t - .08 * hh, ww, hh]; } }; }).filter(q => q.ok).sort((a, b) => b.t - a.t).slice(0, Math.max(1, x.n || 1)); } catch (e) { if ((x.saved || 0) < BIG_FROM) throw e; console.warn('pose', e); }
+  if (!who.length && (x.saved || 0) < BIG_FROM) return x.body = [];
+  const boxes = who.length ? who.map(q => q.box()) : [[(w - h * .75) / 2, 0, h * .75, h]];
+  return x.body = boxes.map(b => { const s = frame(im, b, 120, '#f0f'), H = Math.min(900, Math.round(b[3])); return { t: { w: s.width, h: 120, p: lab(s.getContext('2d').getImageData(0, 0, s.width, 120).data) }, big: frame(im, b, H, '#bbb').toDataURL('image/jpeg', .9) }; }); }
+async function vec(x, run){ const key = x.id + S.kind; if (VEC.has(key)) return VEC.get(key); const out = [], [, y0, y1, x0, x1] = KIND[S.kind];
+  for (const b of await body(x)) { const im = new Image(); im.src = b.big; await im.decode(); out.push(await run(cut(im, im.naturalWidth, im.naturalHeight, [Math.max(0, x0 - .04), Math.max(0, y0 - .02), Math.min(1, x1 + .04), Math.min(1, y1 + .02)]))); }
+  VEC.set(key, out); return out; }
 const rest = () => new Promise(r => setTimeout(r));
 async function find(old){   // 12/30 종호 님 "오늘 기록은 따로 예전기록 찾아야만": 고른 날 하루만. 예전 것은 [예전 사진에서도 찾기]를 눌렀을 때만
   const f = $('#found').value || dayOf(Date.now()), b = old ? $('#older') : $('#go'), name = b.textContent, say = t => { b.textContent = t; }; $('#go').disabled = $('#older').disabled = true; $('#stat').textContent = '';
   try {
     say('등원 사진을 불러오는 중'); try { await (old ? getAll() : getDay(f)); } catch (e) { $('#stat').textContent = '등원 사진을 못 불러왔어요. 다시 눌러 주세요.'; return; }
-    const past = S.shots.filter(x => old ? x.day < f : x.day === f), list = past.filter(x => (x.saved || 0) >= BIG_FROM);   // 작게 찍힌 예전 사진은 뒤의 짐 색과 섞여서 뺌
-    Object.assign(S, { rank: [], n: PAGE, old, f, seen: list.length, small: past.length - list.length, by: 'ai' });
+    const past = S.shots.filter(x => old ? x.day < f : x.day === f), list = [];
+    Object.assign(S, { rank: [], n: PAGE, old, f, seen: 0, small: 0, by: 'ai' });
+    for (let i = 0; i < past.length; i++) { const x = past[i]; if ((x.saved || 0) < BIG_FROM && !x.body) { say(`작은 사진에서 아이 찾는 중 ${i + 1} / ${past.length}`); await rest(); try { await body(x); } catch (e) { console.warn('photo', e); } } if ((x.saved || 0) >= BIG_FROM || (x.body && x.body.length)) list.push(x); }
+    S.seen = list.length; S.small = past.length - list.length;
     if (list.length) {
       const X = Math.round(B.x * cv.width), Y = Math.round(B.y * cv.height), W = Math.max(2, Math.round(B.w * cv.width)), H = Math.max(2, Math.round(B.h * cv.height)), k = 56 / Math.max(W, H);
       tmp.width = Math.max(4, Math.round(W * k)); tmp.height = Math.max(4, Math.round(H * k)); tx.drawImage(cv, X, Y, W, H, 0, 0, tmp.width, tmp.height);
       const pal = palette(lab(tx.getImageData(0, 0, tmp.width, tmp.height).data), tmp.width, tmp.height);
       const o = document.createElement('canvas'); o.width = W; o.height = H; o.getContext('2d').drawImage(cv, X, Y, W, H, 0, 0, W, H); S.item = o.toDataURL('image/jpeg', .85);
-      const all = []; for (let i = 0; i < list.length; i++) { try { all.push({ x: list[i], v: score(await thumb(list[i]), pal, S.kind) }); } catch (e) { continue; } if (i % 25 === 0) { say(`색 비교하는 중 ${Math.round(i / list.length * 100)}%`); await rest(); } }
+      const all = []; for (let i = 0; i < list.length; i++) { try { all.push({ x: list[i], v: list[i].body && list[i].body.length ? Math.max(...list[i].body.map(q => score(q.t, pal, S.kind))) : score(await thumb(list[i]), pal, S.kind) }); } catch (e) { continue; } if (i % 25 === 0) { say(`색 비교하는 중 ${Math.round(i / list.length * 100)}%`); await rest(); } }
       all.sort((a, b) => b.v - a.v); const one = l => { const h = new Set(); return l.filter(q => !h.has(q.x.studentId) && h.add(q.x.studentId)); };   // 한 아이는 한 번만
       try {
         const near = all.filter(q => q.v >= AI.color).slice(0, AI.pre);
         if (near.length) {
           const t = setInterval(() => say(aiPct && aiPct < 100 ? `옷 보는 AI 받는 중 ${aiPct}% (처음 한 번만)` : 'AI 준비하는 중'), 300); let run; try { run = await ai(); } finally { clearInterval(t); }
           say('물건 모양 보는 중'); await rest(); const me = await run(cut(o, W, H, [0, 0, 1, 1])), got = []; let bad = 0;
-          for (let i = 0; i < near.length; i++) { say(`옷 모양 비교하는 중 ${i + 1} / ${near.length}`); await rest(); let v = null; try { v = await vec(near[i].x, run); } catch (e) { bad++; } if (v) got.push({ x: near[i].x, v: me.reduce((s, a, k) => s + a * v[k], 0) }); }
+          for (let i = 0; i < near.length; i++) { say(`옷 모양 비교하는 중 ${i + 1} / ${near.length}`); await rest(); let v = null; try { v = await vec(near[i].x, run); } catch (e) { bad++; } if (v && v.length) got.push({ x: near[i].x, v: Math.max(...v.map(q => me.reduce((s, a, k) => s + a * q[k], 0))) }); }
           if (bad && !got.length) throw new Error('no photo');
           got.sort((a, b) => b.v - a.v); S.rank = one(got.filter(q => q.v >= AI.min && q.v >= got[0].v - AI.gap)).slice(0, AI.max);
         }
@@ -267,7 +278,7 @@ $('#go').onclick = () => find(false); $('#older').onclick = () => find(true);
 const cell = (x, t) => `<button data-id="${esc(x.id)}"><img src="${src(esc(x.thumb))}" alt=""><span><b>${esc(x.name)}</b>${t}</span></button>`;
 function drawRes(){ const n = S.rank.length, w = S.old ? `${md(S.f)} 이전` : S.f === dayOf(Date.now()) ? '오늘' : md(S.f); $('#res').classList.remove('hide');
   $('#resT').textContent = n ? `${w} 사진에서 비슷한 아이 ${n}명` : S.seen ? `${w} 사진에는 비슷한 아이가 없어요` : `${w} 비교할 사진이 없어요`; $('#resG').innerHTML = S.rank.slice(0, S.n).map(({ x }) => cell(x, S.old ? `${md(x.day)} 등원` : tm(x.at))).join('');
-  $('#resM').textContent = (n ? '왼쪽 위가 가장 비슷해요. 눌러서 크게 보고 확인해 주세요. 주인이 그날 안 왔으면 다른 아이가 나올 수 있어요.' : S.seen ? '물건이 노란 칸에 잘 들어갔는지 봐 주세요.' : '') + (S.by === 'color' ? ' 이번에는 AI를 못 불러와서 색만 비교했어요.' : '') + (S.small ? ` 12월 30일 낮에 작게 찍힌 사진 ${S.small}장은 뺐어요.` : ''); $('#more').classList.toggle('hide', S.n >= n); $('#older').classList.toggle('hide', !!S.old); }
+  $('#resM').textContent = (n ? '왼쪽 위가 가장 비슷해요. 눌러서 크게 보고 확인해 주세요. 주인이 그날 안 왔으면 다른 아이가 나올 수 있어요.' : S.seen ? '물건이 노란 칸에 잘 들어갔는지 봐 주세요.' : '') + (S.by === 'color' ? ' 이번에는 AI를 못 불러와서 색만 비교했어요.' : '') + (S.small ? ` 아이를 못 찾은 사진 ${S.small}장은 뺐어요.` : ''); $('#more').classList.toggle('hide', S.n >= n); $('#older').classList.toggle('hide', !!S.old); }
 $('#more').onclick = () => { S.n += PAGE; drawRes(); };
 /* ── 등원 사진 보기: 시간별(1시 · 2시 …), 등원한 순서대로 ── */
 const day = $('#day'); day.value = dayOf(Date.now());
