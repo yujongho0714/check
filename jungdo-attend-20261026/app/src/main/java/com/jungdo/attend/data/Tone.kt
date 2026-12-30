@@ -14,7 +14,10 @@ object Tone {
     private const val GAIN_MIN = 0.88f
     private const val GAIN_MAX = 1.15f
     private const val TARGET = 128f    // 가운데(아이)의 밝기를 여기에 가깝게
-    private const val GAMMA_MIN = 0.68f // 이보다 더 밝게는 안 함 (거칠어지지 않게)
+    private const val GAMMA_MIN = 0.68f // 불을 끈 날: 이보다 더 밝게는 안 함 (거칠어지지 않게)
+    private const val GAMMA_LIT = 0.95f // 불을 켠 날: 검은 옷을 입었다고 전체가 뜨지 않게 거의 그대로
+    private const val DARK = 80f        // 사진 전체 밝기가 이 아래면 어두운 날, LIT 위면 밝은 날
+    private const val LIT = 130f
     private const val CONTRAST = 0.06f
 
     fun fix(src: Bitmap): Bitmap = runCatching {
@@ -30,9 +33,10 @@ object Tone {
         }
         if (n < 500) return src
         val avg = sum.sum() / 3
+        val bright = ((avg / n - DARK) / (LIT - DARK)).toFloat().coerceIn(0f, 1f)
         val gain = FloatArray(3) { (1 + (avg / sum[it] - 1) * WB).toFloat().coerceIn(GAIN_MIN, GAIN_MAX) }
         mid.sort()
-        val gamma = (ln(TARGET / 255f) / ln(mid[mid.size / 2].coerceIn(20f, 250f) / 255f)).coerceIn(GAMMA_MIN, 1f)
+        val gamma = (ln(TARGET / 255f) / ln(mid[mid.size / 2].coerceIn(20f, 250f) / 255f)).coerceIn(GAMMA_MIN + (GAMMA_LIT - GAMMA_MIN) * bright, 1f)
         val lut = Array(3) { c -> IntArray(256) { v ->
             val t = (v / 255f * gain[c]).coerceIn(0f, 1f).pow(gamma)
             ((t + (t - 0.5f) * 4 * t * (1 - t) * CONTRAST) * 255).roundToInt().coerceIn(0, 255)
