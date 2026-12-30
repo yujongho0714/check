@@ -1,0 +1,64 @@
+package com.jungdo.attend.kiosk
+
+import androidx.annotation.OptIn
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.pose.Pose
+import com.google.mlkit.vision.pose.PoseDetection
+import com.google.mlkit.vision.pose.PoseLandmark
+import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
+
+/** 카메라에 보이는 몸 상태 */
+enum class Body { NONE, PART, FULL }
+
+/** 12/30 전신 확인: 머리부터 발까지 다 보이면 FULL. 태블릿 안에서만 계산해요 */
+class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
+    private val detector = PoseDetection.getClient(PoseDetectorOptions.Builder().setDetectorMode(PoseDetectorOptions.STREAM_MODE).build())
+
+    @OptIn(ExperimentalGetImage::class)
+    override fun analyze(proxy: ImageProxy) {
+        val img = proxy.image
+        if (img == null) { proxy.close(); return }
+        val deg = proxy.imageInfo.rotationDegrees
+        val w = if (deg % 180 == 0) proxy.width else proxy.height
+        val h = if (deg % 180 == 0) proxy.height else proxy.width
+        runCatching {
+            detector.process(InputImage.fromMediaImage(img, deg))
+                .addOnSuccessListener { onResult(judge(it, w, h)) }
+                .addOnCompleteListener { proxy.close() }
+        }.onFailure { proxy.close() }
+    }
+
+    fun close() { runCatching { detector.close() } }
+
+    private fun judge(p: Pose, w: Int, h: Int): Body {
+        fun pt(t: Int): FloatArray? = p.getPoseLandmark(t)?.let { floatArrayOf(it.position.x / w, it.position.y / h, it.inFrameLikelihood) }
+        return judge(
+            nose = pt(PoseLandmark.NOSE), shoulderL = pt(PoseLandmark.LEFT_SHOULDER), shoulderR = pt(PoseLandmark.RIGHT_SHOULDER),
+            footL = pt(PoseLandmark.LEFT_ANKLE), footR = pt(PoseLandmark.RIGHT_ANKLE), aspect = w.toFloat() / h,
+        )
+    }
+
+    companion object {
+        // 기준 숫자는 여기 한곳에
+        private const val SURE = 0.6f      // 그 부위가 화면 안에 있다고 믿는 정도
+        private const val TOP = 0.05f      // 코는 이보다 아래 (머리 끝이 안 잘리게)
+        private const val BOTTOM = 0.95f   // 발목은 이보다 위 (신발이 안 잘리게)
+        private const val MIN_TALL = 0.35f // 코에서 발목까지가 화면 높이의 이만큼은 돼야 함 (뒤에 멀리 지나가는 아이 거르기)
+
+        /** 각 점은 [가로 0~1, 세로 0~1, 확실한 정도] */
+        fun judge(nose: FloatArray?, shoulderL: FloatArray?, shoulderR: FloatArray?, footL: FloatArray?, footR: FloatArray?, aspect: Float): Body {
+            fun seen(a: FloatArray?) = a != null && a[2] >= SURE && a[0] in 0f..1f && a[1] in 0f..1f
+            if (!seen(shoulderL) && !seen(shoulderR) && !seen(nose)) return Body.NONE
+            if (!seen(nose) || !seen(shoulderL) || !seen(shoulderR) || !seen(footL) || !seen(footR)) return Body.PART
+            val foot = maxOf(footL!![1], footR!![1])
+            if (nose!![1] < TOP || foot > BOTTOM || foot - nose[1] < MIN_TALL) return Body.PART
+            // 가로로 넓은 화면은 가운데(세로 4 : 가로 3)만 저장하니 그 안에 서 있어야 함
+            val half = minOf(0.5f, 0.375f / aspect)
+            val xs = listOf(shoulderL!![0], shoulderR!![0], footL[0], footR[0])
+            return if (xs.all { it in (0.5f - half)..(0.5f + half) }) Body.FULL else Body.PART
+        }
+    }
+}

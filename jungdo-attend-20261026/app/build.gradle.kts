@@ -73,6 +73,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")   // 전신이 다 보이는지 태블릿 안에서만 확인 (사진을 밖으로 안 보냄)
     implementation("com.google.guava:guava:32.1.3-android")   // 카메라 준비를 기다리는 부품
 
     // Firebase (실시간 DB + 로그인)

@@ -26,10 +26,10 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("bodyShot", false)
         set(v) = sp.edit().putBoolean("bodyShot", v).apply()
 
-    /** 뒤로 물러설 시간 (초) */
-    var bodyShotSec: Int
-        get() = sp.getInt("bodyShotSec", 5)
-        set(v) = sp.edit().putInt("bodyShotSec", v.coerceIn(3, 8)).apply()
+    /** 전신이 다 안 보여도 찍고 넘어갈 시간 (초) */
+    var bodyShotWait: Int
+        get() = sp.getInt("bodyShotWait", 8)
+        set(v) = sp.edit().putInt("bodyShotWait", v.coerceIn(5, 12)).apply()
 
     /** 전신사진을 뒤쪽 카메라로 찍기 */
     var bodyShotBack: Boolean

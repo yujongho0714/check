@@ -221,9 +221,10 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     LaunchedEffect(staffMode, staffModeTick) { if (staffMode) { delay(30_000); staffMode = false } }
     LaunchedEffect(staffDone) { if (staffDone != null) { delay(3_500); staffDone = null } }
 
-    var shotJob by remember { mutableStateOf<Triple<List<Student>, String, String>?>(null) }   // 전신사진 찍을 아이들 · 이름 · 등원
+    // 12/30 등원 카메라: 그날 처음 번호를 누르면 바로 켜지고, 찍은 다음에 등원이 기록돼요 (찍기 전에 취소하면 아무것도 안 남음)
+    var shotFor by remember { mutableStateOf<Student?>(null) }
     val shotScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun attend(s: Student, type: String, force: Boolean = false) {
+    fun attend(s: Student, type: String, force: Boolean = false, shotDone: Boolean = false) {
         if (adjusting) { android.widget.Toast.makeText(ctx, "조절·미리보기 중이라 출결은 기록되지 않아요", android.widget.Toast.LENGTH_SHORT).show(); return }   // 기록·보상·문자 없음
         val last = latest[s.id]
         // 10분 안에 같은 버튼을 또 누르면 한 번 더 확인 (문자 중복 방지)
@@ -233,6 +234,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         // 같이 온 형제도 함께 체크
         val sibs = students.filter { it.id in withSibs && it.id != s.id }
         val group = listOf(s) + sibs
+        // 등원 버튼을 직접 눌렀는데 오늘 사진이 없으면 카메라부터
+        if (type == EventType.IN && !shotDone && com.jungdo.attend.data.BodyShot.targets(ctx, prefs, group).isNotEmpty()) { selected = null; dup = null; shotFor = s; return }
         // (임시) 보상 다시 받기인 친구는 문자가 또 나가지 않게 기록을 새로 만들지 않음
         group.forEach { if (!Repo.retryEligible(it, type)) Repo.addEvent(it, type, typedNo) }
         // 포켓몬 게임 출석 보상: 등원 · 하원을 누를 때마다 게임이 읽는 칸에 날짜만 남겨요 (실패해도 출결에는 영향 없음)
@@ -245,13 +248,8 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         selected = null; dup = null; withSibs = emptySet()
         doneAwards = awards
         doneStudents = group
-        // 12/29 등원 전신사진: 켜 둔 키오스크만. 사진을 찍은 다음 완료 화면을 보여 줘요 (출결은 위에서 이미 저장됨)
-        val shoot = if (type == EventType.IN) com.jungdo.attend.data.BodyShot.targets(ctx, prefs, group) else emptyList()
-        if (shoot.isNotEmpty()) shotJob = Triple(shoot, names, type) else done = names to type
-        if (prefs.ttsOn) {
-            tts?.speak("$names ${EventType.label(type)}", TextToSpeech.QUEUE_FLUSH, null, "att")
-            if (shoot.isNotEmpty()) tts?.speak("발자국에 서 주세요", TextToSpeech.QUEUE_ADD, null, "shot")
-        }
+        done = names to type
+        if (prefs.ttsOn) tts?.speak("$names ${EventType.label(type)}", TextToSpeech.QUEUE_FLUSH, null, "att")
     }
 
     // 관장님 선물: 출결번호만 눌러도 바로 받음 (등원/하원을 안 눌러도 됨)
@@ -264,10 +262,15 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     // 12/14 줄넘기 급이 없는 아이: 출결번호를 누르면 급부터 고르게 (고르기 전엔 안 닫힘 · 닫으려면 관장님 비밀번호 0714)
     var needJump by remember { mutableStateOf<Student?>(null) }
     var jumpPin by remember { mutableStateOf(false) }
+    /** 오늘 등원 기록이 없으면 바로 카메라, 있으면(하원할 때) 등원 · 하원 창 */
+    fun openCheck(st: Student) {
+        val first = latest[st.id] == null && st.inDay != day
+        if (!adjusting && first && com.jungdo.attend.data.BodyShot.targets(ctx, prefs, listOf(st)).isNotEmpty()) shotFor = st else selected = st
+    }
     fun openKid(st: Student) {
         val fresh = allStudents.firstOrNull { it.id == st.id } ?: st
         if (!adjusting && !fresh.isStaff && fresh.jumpGrade.isBlank()) { needJump = fresh; return }
-        selected = st
+        openCheck(fresh)
     }
 
     // 출결번호 확인: 한 명이면 바로 등원/하원 창, 형제(같은 번호)면 "누구예요?"에서 자기 이름 고르기
@@ -369,13 +372,30 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         }
     }
 
-    // ── 등원 전신사진 (12/29) ──
-    shotJob?.let { (kids, names, type) ->
+    // ── 등원 카메라 (12/30) ──
+    shotFor?.let { st ->
+        fun say(t: String) { if (prefs.ttsOn) tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "shot") }
+        fun close() { shotFor = null; withSibs = emptySet() }
+        LaunchedEffect(st.id) { say("${st.name}, 뒤로 가서 발자국에 서 주세요") }
+        val sibs = students.filter {
+            it.id != st.id && !it.isStaff && latest[it.id] == null && it.inDay != day &&
+                ((st.siblingKey.isNotBlank() && it.siblingKey == st.siblingKey) || (st.attendNo.isNotBlank() && it.attendNo == st.attendNo) || st.sharesPhone(it))
+        }
         Dialog(onDismissRequest = { }, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
-            BodyShotScreen(names, prefs.bodyShotSec, prefs.bodyShotBack) { photo ->
-                shotJob = null
-                done = names to type
-                if (photo != null) shotScope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { com.jungdo.attend.data.BodyShot.save(prefs, kids, photo) } }
+            BodyShotScreen(
+                (listOf(st) + sibs.filter { it.id in withSibs }).joinToString(", ") { it.name }, prefs.bodyShotWait, prefs.bodyShotBack, say = { say(it) },
+                extra = {
+                    sibs.forEach { sb -> GamePill((if (sb.id in withSibs) "✔ " else "") + sb.name + " 같이", sb.id in withSibs, 20.sp) { withSibs = if (sb.id in withSibs) withSibs - sb.id else withSibs + sb.id } }
+                    GameTextButton("하원이에요", 20.sp) { close(); selected = st }
+                    GameTextButton("취소", 20.sp) { close() }
+                },
+            ) { photo ->
+                shotFor = null
+                val group = listOf(st) + sibs.filter { it.id in withSibs }
+                val kids = com.jungdo.attend.data.BodyShot.targets(ctx, prefs, group)
+                val fresh = allStudents.firstOrNull { it.id == st.id } ?: st
+                attend(fresh, EventType.IN, force = true, shotDone = true)
+                if (photo != null && kids.isNotEmpty()) shotScope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { com.jungdo.attend.data.BodyShot.save(prefs, kids, photo) } }
             }
         }
     }
@@ -568,7 +588,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                                 GameButton(g, onClick = {
                                     Repo.setJumpGrade(st.id, g)
                                     needJump = null
-                                    selected = st.copy(jumpGrade = g)
+                                    openCheck(st.copy(jumpGrade = g))
                                 }, modifier = Modifier.width(150.dp).height(70.dp), fontSize = 24.sp, sound = null)
                             }
                         }
@@ -641,7 +661,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     }
 
     // ── 관장님 선물 도착 (출결번호를 누르자마자) ──
-    giftAward?.let { a ->
+    if (shotFor == null) giftAward?.let { a ->
         LaunchedEffect(a) { delay(if (a.giftPrizes.isNotEmpty()) 10_000 else 7_000); giftAward = null }
         Dialog(onDismissRequest = { giftAward = null }) {
             Box(
