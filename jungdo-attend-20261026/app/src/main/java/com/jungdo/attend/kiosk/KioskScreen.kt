@@ -195,7 +195,10 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
             delay(60_000)
         }
     }
-    LaunchedEffect(done) { if (done != null) { delay(if (doneAwards.any { it.prize != null || it.giftPrizes.isNotEmpty() }) 10_000 else if (doneAwards.any { it.gemId != null || it.plateId != null || it.dressKey != null || it.hasGift }) 7_000 else 3_500); done = null } }
+    LaunchedEffect(done) { if (done != null && prefs.bodyShotOn && done?.second == EventType.IN) {
+        // 12/30 등원 카메라를 쓰면 줄이 길어져서 완료 화면을 짧게 (레벨 업 움직임이 약 2초라 그보다는 길게)
+        delay(if (doneAwards.any { it.prize != null || it.giftPrizes.isNotEmpty() }) 7_000 else if (doneAwards.any { it.gemId != null || it.plateId != null || it.dressKey != null || it.hasGift }) 4_000 else 2_500); done = null
+    } else if (done != null) { delay(if (doneAwards.any { it.prize != null || it.giftPrizes.isNotEmpty() }) 10_000 else if (doneAwards.any { it.gemId != null || it.plateId != null || it.dressKey != null || it.hasGift }) 7_000 else 3_500); done = null } }
 
     if (showAdmin) {
         AdminScreen(

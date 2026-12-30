@@ -114,8 +114,8 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
     LaunchedEffect(ready) {
         if (!ready) { delay(4_000); finish(null); return@LaunchedEffect }
         var full = 0; var passed = 0; var told = false
-        // 전신이 0.8초쯤 이어서 보이면 찍음. 다 안 보이면 4초 뒤에 한 번 말해 줌
-        while (passed < maxSec * 1000 && full < 8) {
+        // 전신이 0.5초쯤 이어서 보이면 찍음. 다 안 보이면 4초 뒤에 한 번 말해 줌
+        while (passed < maxSec * 1000 && full < 5) {
             delay(100); passed += 100
             full = if (body == Body.FULL) full + 1 else 0
             if (!told && passed >= 4_000 && body == Body.PART) { told = true; sayCb("조금 더 뒤로 가 주세요") }
