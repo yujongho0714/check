@@ -51,19 +51,21 @@ fun GachaPanel(s: Student, modifier: Modifier = Modifier) {
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Dress.PullResult?>(null) }
     var msg by remember { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var open by remember(s.id) { mutableStateOf(com.jungdo.attend.data.OnceADay.canPull(ctx, s, com.jungdo.attend.data.OnceADay.DRESS)) }   // 12/30 하루 한 번
 
     fun nameOf(key: String) = pack?.item(key)?.name?.takeIf { it.isNotBlank() } ?: key
     fun pull(count: Int) {
-        if (busy) return
+        if (busy || !open) return
         busy = true; msg = ""
         Repo.pullDress(s.id, count, price, refund) { r, err ->
             busy = false
-            if (r != null) result = r else { result = null; msg = err ?: "뽑지 못했어요" }
+            if (r != null) { result = r; com.jungdo.attend.data.OnceADay.pulled(ctx, s, com.jungdo.attend.data.OnceADay.DRESS); open = com.jungdo.attend.data.OnceADay.canPull(ctx, s, com.jungdo.attend.data.OnceADay.DRESS) } else { result = null; msg = err ?: "뽑지 못했어요" }
         }
     }
-    val canOne = !busy && s.gold >= price
-    val can10 = !busy && s.gold >= price * 10
-    val canAll = !busy && (price <= 0 || s.gold >= price)
+    val canOne = open && !busy && s.gold >= price
+    val can10 = open && !busy && s.gold >= price * 10
+    val canAll = open && !busy && (price <= 0 || s.gold >= price)
     val allCount = if (price <= 0) 100 else (s.gold / price).coerceAtMost(100)
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -75,6 +77,7 @@ fun GachaPanel(s: Student, modifier: Modifier = Modifier) {
             GameButton("10회", onClick = { pull(10) }, enabled = can10, modifier = Modifier.weight(1f).height(64.dp), color = theme.primary, fontSize = 22.sp, sound = null)
             GameButton("전부 (${allCount}회)", onClick = { pull(0) }, enabled = canAll && allCount > 0, modifier = Modifier.weight(1.3f).height(64.dp), color = theme.secondary, fontSize = 20.sp, sound = null)
         }
+        Text(if (open) "하루에 한 번만 뽑을 수 있어요. 1회 · 10회 · 전부 중에 하나를 골라요" else com.jungdo.attend.data.OnceADay.MSG, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (open) gameMuted() else BadRed, modifier = Modifier.padding(top = 6.dp))
         if (busy) Text("뽑는 중…", color = gameMuted(), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
         if (msg.isNotBlank()) Text(msg, color = BadRed, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(8.dp))

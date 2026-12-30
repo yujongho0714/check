@@ -357,6 +357,9 @@ fun CardPackPanel(s: Student, modifier: Modifier = Modifier) {
                     val wv = this
                     addJavascriptInterface(object {
                         @android.webkit.JavascriptInterface fun gold(): Int = goldNow.get()
+                        // 12/30 팩 뜯기는 키오스크에서 하루 한 번 (구경은 언제든)
+                        @android.webkit.JavascriptInterface fun canPull(): Boolean = com.jungdo.attend.data.OnceADay.canPull(ctx, s, com.jungdo.attend.data.OnceADay.CARD)
+                        @android.webkit.JavascriptInterface fun pulled() { com.jungdo.attend.data.OnceADay.pulled(ctx, s, com.jungdo.attend.data.OnceADay.CARD) }
                         @android.webkit.JavascriptInterface fun spend(n: Int, cb: String) {
                             val f = cb.filter { it.isLetterOrDigit() || it == '_' }
                             Repo.spendGoldSafe(sid, n) { ok, left ->
