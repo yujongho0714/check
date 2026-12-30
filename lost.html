@@ -100,7 +100,7 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
 <div id="pop" class="hide"></div>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, limit, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const $ = s => document.querySelector(s);
 // 앱 설치: 크롬이 설치 신호를 주면 버튼을, 신호가 없으면 방법을 보여 줌. 이미 앱으로 열었으면 숨김
@@ -120,7 +120,7 @@ const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일`;
 const tm = ms => { const d = new Date(ms), h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${pad(d.getMinutes())}`; };
 const src = b => 'data:image/jpeg;base64,' + b;
 
-const app = initializeApp({ projectId: 'jungdo-attend-c2f06', apiKey: 'AIzaSyAGSpegv6NbN1oG2zWJw7a-44LhmjMnMFw', authDomain: 'jungdo-attend-c2f06.firebaseapp.com' });
+const app = initializeApp({ projectId: 'jungdo-attend-c2f06', apiKey: 'AIzaSyAGSpegv6NbN1oG2zWJw7a-44LhmjMnMFw', authDomain: 'jungdo-attend-c2f06.firebaseapp.com' }, 'lostfinder');   // 이름을 따로 둬서 같은 폰의 학부모 화면 · 게임 로그인과 섞이지 않게
 const auth = getAuth(app), db = getFirestore(app);
 const S = { shots: [], kids: [], off: [], kind: 'top', rank: [], list: [], n: PAGE, item: '' };
 
@@ -135,7 +135,7 @@ async function getDay(d){ if (gotAll || GOT.has(d)) return; take(await getDocs(q
 async function getAll(){ if (gotAll) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '>=', back(KEEP_DAYS))))); gotAll = true; }
 async function load(){
   try { const c = await getDoc(doc(db, 'config', 'bodyShot')); S.off = (c.exists() && c.data().off) || []; await drawDay(); drawOff(); clean(); }
-  catch (e) { $('#dayM').textContent = '등원 사진을 못 불러왔어요. 인터넷을 확인하고 다시 열어 주세요. (' + (e.code || e.message) + ')'; }
+  catch (e) { if (e.code === 'permission-denied') { $('#lm').textContent = '이 계정으로는 볼 수 없어요. 출결 PC에 들어가는 도장 계정으로 로그인해 주세요.'; signOut(auth); return; } $('#dayM').textContent = '등원 사진을 못 불러왔어요. 인터넷을 확인하고 다시 열어 주세요. (' + (e.code || e.message) + ')'; }
 }
 async function kids(){ if (S.kids.length) return; const k = await getDocs(collection(db, 'students')); S.kids = k.docs.map(d => ({ id: d.id, name: d.data().name || '', grade: d.data().grade || '', status: d.data().status || 'ACTIVE' })).sort((x, y) => x.name.localeCompare(y.name, 'ko')); }
 function stat(){ const d = new Set(S.shots.map(x => x.day)).size; $('#stat').textContent = S.shots.length ? `비교할 등원 사진 ${S.shots.length}장 (${d}일치)` : '아직 등원 사진이 없어요. 키오스크 설정에서 전신사진을 켜면 여기에 쌓여요.'; }
