@@ -47,6 +47,17 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
 #pop .pair{display:grid;grid-template-columns:1fr 2fr;gap:10px;align-items:start;margin:10px 0}
 #pop img{width:100%;border-radius:8px;display:block}
 #pop .muted{color:#c6ccd8}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.tabs button,.dayr button{font:inherit;font-size:17px;font-weight:800;padding:13px 6px;border:1.5px solid var(--line);border-bottom-width:4px;border-radius:12px;background:#fff;color:var(--ink)}
+.tabs button.on{background:var(--navy);color:#fff;border-color:var(--navy);border-bottom-color:#050b18}
+.dayr{display:grid;grid-template-columns:54px 1fr 54px;gap:8px}
+.dayr button:disabled{opacity:.35}
+.dayr input{text-align:center;font-weight:700}
+#hours{position:sticky;top:0;z-index:3;background:#fff;padding:10px 0;flex-wrap:nowrap;overflow-x:auto}
+#hours button{flex:none}
+.hr{display:flex;align-items:baseline;gap:8px;margin:14px 0 8px;scroll-margin-top:66px;font-size:20px;font-weight:900}
+.hr em{font-style:normal;font-size:14px;font-weight:700;color:var(--sub)}
+.nav{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;position:sticky;bottom:0;padding:10px 0 4px}
 .off{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .off b{flex:1}
 .off button{font:inherit;font-weight:700;border:1.5px solid var(--line);border-bottom-width:3px;border-radius:9px;background:#fff;padding:7px 12px;color:var(--ink)}
@@ -63,6 +74,10 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
     <p class="err" id="lm"></p><button class="btn" id="open">로그인</button>
   </section>
   <section id="app" class="hide">
+    <div class="tabs"><button data-t="day" class="on">등원 사진 보기</button><button data-t="find">분실물 찍어서 찾기</button></div>
+    <div class="card" id="tDay"><div class="dayr"><button id="dPrev" aria-label="전날">◀</button><input type="date" id="day"><button id="dNext" aria-label="다음 날">▶</button></div>
+      <p class="muted" id="dayM"></p><div class="seg" id="hours"></div><div id="dayG"></div></div>
+    <div id="tFind" class="hide">
     <div class="card">
       <h2>분실물 사진</h2>
       <div class="two"><button class="btn" id="cam">사진 찍기</button><button class="btn g" id="gal">앨범에서 고르기</button></div>
@@ -74,10 +89,10 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
         <label class="f" for="found">주운 날</label><input type="date" id="found">
         <button class="btn" id="go" style="margin-top:14px">누구 것인지 찾기</button>
       </div>
-      <p class="muted" id="stat"></p>
+      <p class="muted" id="stat">최근 14일 등원 사진과 비교해요.</p>
     </div>
     <div class="card hide" id="res"><h2 id="resT"></h2><div class="grid" id="resG"></div><p class="muted" id="resM"></p><button class="btn g" id="more">다음 후보 보기</button></div>
-    <div class="card"><h2>날짜별 등원 사진</h2><input type="date" id="day"><p class="muted" id="dayM"></p><div class="grid" id="dayG" style="margin-top:10px"></div></div>
+    </div>
     <div class="card"><h2>사진을 찍지 않을 아이</h2><p class="muted" style="margin-top:0">부모님이 원하지 않으면 여기에 넣어 주세요. 형제와 같이 등원해도 찍지 않아요. 넣으면 남아 있던 사진도 지워요.</p>
       <input type="search" id="q" placeholder="이름 찾기" style="margin:10px 0"><div id="offL"></div></div>
   </section>
@@ -107,23 +122,22 @@ const src = b => 'data:image/jpeg;base64,' + b;
 
 const app = initializeApp({ projectId: 'jungdo-attend-c2f06', apiKey: 'AIzaSyAGSpegv6NbN1oG2zWJw7a-44LhmjMnMFw', authDomain: 'jungdo-attend-c2f06.firebaseapp.com' });
 const auth = getAuth(app), db = getFirestore(app);
-const S = { shots: [], kids: [], off: [], kind: 'top', rank: [], n: PAGE, item: '' };
+const S = { shots: [], kids: [], off: [], kind: 'top', rank: [], list: [], n: PAGE, item: '' };
 
 $('#open').onclick = async () => { $('#lm').textContent = ''; try { await signInWithEmailAndPassword(auth, $('#em').value.trim(), $('#pw').value); } catch (e) { $('#lm').textContent = '로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'; } };
 $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#open').click(); };
 onAuthStateChanged(auth, u => { $('#lock').classList.toggle('hide', !!u); $('#app').classList.toggle('hide', !u); if (u) load(); });
 
+// 사진은 보는 날짜 것만 받아요 (출결과 같이 쓰는 무료 사용량을 아끼려고). 14일치는 '분실물 찍어서 찾기'를 누를 때 한 번만
+const GOT = new Set(); let gotAll = false;
+const take = q => { const have = new Set(S.shots.map(x => x.id)); q.docs.forEach(d => { const x = { id: d.id, ...d.data() }; if (x.thumb && !have.has(x.id) && !S.off.includes(x.studentId)) S.shots.push(x); }); };
+async function getDay(d){ if (gotAll || GOT.has(d)) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '==', d)))); GOT.add(d); }
+async function getAll(){ if (gotAll) return; take(await getDocs(query(collection(db, 'bodyShot'), where('day', '>=', back(KEEP_DAYS))))); gotAll = true; }
 async function load(){
-  $('#stat').textContent = '등원 사진을 불러오는 중이에요';
-  try {
-    const [a, k, c] = await Promise.all([getDocs(query(collection(db, 'bodyShot'), where('day', '>=', back(KEEP_DAYS)))), getDocs(collection(db, 'students')), getDoc(doc(db, 'config', 'bodyShot'))]);
-    S.shots = a.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.thumb);
-    S.kids = k.docs.map(d => ({ id: d.id, name: d.data().name || '', grade: d.data().grade || '', status: d.data().status || 'ACTIVE' })).sort((x, y) => x.name.localeCompare(y.name, 'ko'));
-    S.off = (c.exists() && c.data().off) || [];
-    S.shots = S.shots.filter(x => !S.off.includes(x.studentId));
-    stat(); drawDay(); drawOff(); clean();
-  } catch (e) { $('#stat').textContent = '등원 사진을 못 불러왔어요. 인터넷을 확인하고 다시 열어 주세요. (' + (e.code || e.message) + ')'; }
+  try { const c = await getDoc(doc(db, 'config', 'bodyShot')); S.off = (c.exists() && c.data().off) || []; await drawDay(); drawOff(); clean(); }
+  catch (e) { $('#dayM').textContent = '등원 사진을 못 불러왔어요. 인터넷을 확인하고 다시 열어 주세요. (' + (e.code || e.message) + ')'; }
 }
+async function kids(){ if (S.kids.length) return; const k = await getDocs(collection(db, 'students')); S.kids = k.docs.map(d => ({ id: d.id, name: d.data().name || '', grade: d.data().grade || '', status: d.data().status || 'ACTIVE' })).sort((x, y) => x.name.localeCompare(y.name, 'ko')); }
 function stat(){ const d = new Set(S.shots.map(x => x.day)).size; $('#stat').textContent = S.shots.length ? `비교할 등원 사진 ${S.shots.length}장 (${d}일치)` : '아직 등원 사진이 없어요. 키오스크 설정에서 전신사진을 켜면 여기에 쌓여요.'; }
 async function clean(){ try { for (const n of ['bodyShot', 'bodyShotImg']) for (;;) { const q = await getDocs(query(collection(db, n), where('day', '<', back(KEEP_DAYS)), limit(20))); if (!q.docs.length) break; const b = writeBatch(db); q.docs.forEach(d => b.delete(d.ref)); await b.commit(); } } catch (e) { console.warn('clean', e); } }
 
@@ -174,7 +188,9 @@ function score(t, pal, kind){   // 몸 사진에서 물건 색이 가장 비슷�
 const tmp = document.createElement('canvas'), tx = tmp.getContext('2d', { willReadFrequently: true });
 async function thumb(x){ if (x.t) return x.t; const im = new Image(); im.src = src(x.thumb); await im.decode(); const h = 120, w = Math.round(im.naturalWidth * h / im.naturalHeight); tmp.width = w; tmp.height = h; tx.drawImage(im, 0, 0, w, h); return x.t = { w, h, p: lab(tx.getImageData(0, 0, w, h).data) }; }
 $('#go').onclick = async () => {
-  const f = $('#found').value || dayOf(Date.now()), list = S.shots.filter(x => x.day <= f);
+  const f = $('#found').value || dayOf(Date.now());
+  $('#go').disabled = true; $('#go').textContent = '등원 사진을 불러오는 중'; try { await getAll(); stat(); } catch (e) { $('#stat').textContent = '등원 사진을 못 불러왔어요. 다시 눌러 주세요.'; return; } finally { $('#go').disabled = false; $('#go').textContent = '누구 것인지 찾기'; }
+  const list = S.shots.filter(x => x.day <= f);
   if (!list.length) { $('#stat').textContent = '그날까지 찍힌 등원 사진이 없어요.'; return; }
   const b = $('#go'); b.disabled = true;
   try {
@@ -191,19 +207,42 @@ const cell = (x, t) => `<button data-id="${esc(x.id)}"><img src="${src(esc(x.thu
 function drawRes(){ $('#res').classList.remove('hide'); $('#resT').textContent = '색이 비슷한 아이부터 보여요'; $('#resG').innerHTML = S.rank.slice(0, S.n).map(({ x }, i) => cell(x, `${md(x.day)} 등원`)).join('');
   $('#resM').textContent = '색으로 고른 후보예요. 사진을 눌러 크게 보고 확인해 주세요. 검정 · 흰색 물건은 비슷한 아이가 많을 수 있어요.'; $('#more').classList.toggle('hide', S.n >= S.rank.length); }
 $('#more').onclick = () => { S.n += PAGE; drawRes(); };
-const day = $('#day'); day.value = dayOf(Date.now()); day.min = back(KEEP_DAYS); day.max = day.value; day.onchange = drawDay;
-function drawDay(){ const l = S.shots.filter(x => x.day === day.value).sort((a, b) => a.at - b.at); $('#dayM').textContent = l.length ? `${l.length}명` : '이날 찍힌 사진이 없어요'; $('#dayG').innerHTML = l.map(x => cell(x, tm(x.at))).join(''); }
-document.addEventListener('click', e => { const b = e.target.closest('.grid [data-id]'); if (b) show(b.dataset.id, !!b.closest('#resG')); });
+/* ── 등원 사진 보기: 시간별(1시 · 2시 …), 등원한 순서대로 ── */
+const day = $('#day'); day.value = dayOf(Date.now());
+const move = n => { const d = new Date(day.value + 'T12:00:00'); d.setDate(d.getDate() + n); day.value = dayOf(d.getTime()); drawDay(); };
+$('#dPrev').onclick = () => move(-1); $('#dNext').onclick = () => move(1); day.onchange = () => { if (!day.value) day.value = dayOf(Date.now()); drawDay(); };
+const hourOf = x => new Date(x.at).getHours(), hName = h => `${h < 12 ? '오전 ' : ''}${h % 12 || 12}시`;
+const dayList = () => S.shots.filter(x => x.day === day.value).sort((a, b) => a.at - b.at || a.name.localeCompare(b.name, 'ko'));
+async function drawDay(){
+  const want = day.value; if (!gotAll && !GOT.has(want)) { $('#dayM').textContent = '사진을 불러오는 중이에요'; $('#dayG').innerHTML = ''; try { await getDay(want); } catch (e) { if (day.value === want) $('#dayM').textContent = '사진을 못 불러왔어요. 날짜를 다시 눌러 주세요.'; return; } if (day.value !== want) return; }
+  const now = dayOf(Date.now()); day.min = back(KEEP_DAYS); day.max = now; $('#dPrev').disabled = day.value <= day.min; $('#dNext').disabled = day.value >= now;
+  const l = dayList(), g = new Map(); l.forEach(x => { const h = hourOf(x); g.has(h) || g.set(h, []); g.get(h).push(x); });
+  $('#dayM').textContent = l.length ? `${md(day.value)} · ${l.length}명 · 등원한 순서예요` : '이날 찍힌 사진이 없어요. 키오스크 설정에서 전신사진이 켜져 있어야 쌓여요.';
+  $('#hours').innerHTML = [...g].map(([h, a]) => `<button data-h="${h}">${hName(h)}</button>`).join(''); $('#hours').classList.toggle('hide', !l.length);
+  $('#dayG').innerHTML = [...g].map(([h, a]) => `<div class="hr" id="h${h}">${hName(h)}<em>${a.length}명</em></div><div class="grid">${a.map(x => cell(x, tm(x.at))).join('')}</div>`).join('');
+}
+$('#hours').onclick = e => { const b = e.target.closest('[data-h]'); if (b) $('#h' + b.dataset.h).scrollIntoView({ behavior: 'smooth' }); };
+document.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b)); $('#tDay').classList.toggle('hide', b.dataset.t !== 'day'); $('#tFind').classList.toggle('hide', b.dataset.t !== 'find'); };
+// 앱을 켜 둔 채 다시 보면 오늘 새로 찍힌 사진만 더 받아요
+let seen = Date.now();
+async function fresh(){ if (document.hidden || !auth.currentUser || Date.now() - seen < 20000) return; seen = Date.now(); const t = dayOf(seen); if (!gotAll && !GOT.has(t)) return;
+  const n = S.shots.length, last = S.shots.reduce((m, x) => Math.max(m, x.at), new Date(t + 'T00:00:00').getTime());
+  try { take(await getDocs(query(collection(db, 'bodyShot'), where('at', '>', last)))); if (S.shots.length !== n && day.value === t) drawDay(); } catch (e) {} }
+document.addEventListener('visibilitychange', fresh); setInterval(fresh, 60000);
+document.addEventListener('click', e => { const b = e.target.closest('.grid [data-id]'); if (!b) return; const cmp = !!b.closest('#resG'); S.list = cmp ? S.rank.slice(0, S.n).map(r => r.x.id) : dayList().map(x => x.id); show(b.dataset.id, cmp); });
 async function show(id, cmp){
   const x = S.shots.find(s => s.id === id), p = $('#pop'); if (!x) return; p.classList.remove('hide'); p.dataset.id = id;
-  p.innerHTML = `<div class="in"><h2 style="margin:4px 0">${esc(x.name)}</h2><div class="muted">${md(x.day)} ${tm(x.at)} 등원${x.n > 1 ? ' · 형제와 같이' : ''}</div><div class="${cmp ? 'pair' : ''}" style="margin:10px 0">${cmp ? `<img src="${S.item}" alt="분실물">` : ''}<img id="bigI" src="${src(esc(x.thumb))}" alt=""></div><p class="muted" id="bigM">큰 사진을 불러오는 중이에요</p><button class="btn g" id="popX">닫기</button></div>`;
+  p.innerHTML = `<div class="in"><h2 style="margin:4px 0">${esc(x.name)}</h2><div class="muted">${md(x.day)} ${tm(x.at)} 등원${x.n > 1 ? ' · 형제와 같이' : ''} · ${S.list.indexOf(id) + 1} / ${S.list.length}</div><div class="${cmp ? 'pair' : ''}" style="margin:10px 0">${cmp ? `<img src="${S.item}" alt="분실물">` : ''}<img id="bigI" src="${src(esc(x.thumb))}" alt=""></div><p class="muted" id="bigM">큰 사진을 불러오는 중이에요</p><div class="nav"><button class="btn g" id="popP">이전</button><button class="btn g" id="popX">닫기</button><button class="btn g" id="popN">다음</button></div></div>`;
+  const at = S.list.indexOf(id), go = n => { const i = S.list[S.list.indexOf(p.dataset.id) + n]; if (i) show(i, cmp); };
+  $('#popP').disabled = at <= 0; $('#popN').disabled = at >= S.list.length - 1; $('#popP').onclick = () => go(-1); $('#popN').onclick = () => go(1);
+  let x0 = null; p.ontouchstart = e => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }; p.ontouchend = e => { if (x0 === null) return; const d = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(d) > 60) go(d < 0 ? 1 : -1); };
   $('#popX').onclick = () => p.classList.add('hide');
   try { const d = await getDoc(doc(db, 'bodyShotImg', id)); if (p.dataset.id !== id || !$('#bigI')) return; if (d.exists()) { $('#bigI').src = src(d.data().b64); $('#bigM').textContent = ''; } else $('#bigM').textContent = '큰 사진이 없어요'; } catch (e) { if ($('#bigM')) $('#bigM').textContent = '큰 사진을 못 불러왔어요'; }
 }
-function drawOff(){ const q = $('#q').value.trim(), on = S.kids.filter(k => S.off.includes(k.id)), hit = q ? S.kids.filter(k => k.name.includes(q) && !S.off.includes(k.id) && k.status === 'ACTIVE').slice(0, 8) : [];
+function drawOff(){ if (S.off.length && !S.kids.length) { kids().then(() => S.kids.length && drawOff()).catch(() => {}); return; } const q = $('#q').value.trim(), on = S.kids.filter(k => S.off.includes(k.id)), hit = q ? S.kids.filter(k => k.name.includes(q) && !S.off.includes(k.id) && k.status === 'ACTIVE').slice(0, 8) : [];
   const li = (k, t, v) => `<div class="off"><b>${esc(k.name)} <span class="muted">${esc(k.grade)}</span></b><button data-off="${esc(k.id)}" data-v="${v}">${t}</button></div>`;
   $('#offL').innerHTML = hit.map(k => li(k, '찍지 않기', 1)).join('') + on.map(k => li(k, '다시 찍기', 0)).join('') || '<p class="muted">지금은 없어요</p>'; }
-$('#q').oninput = drawOff;
+$('#q').oninput = async () => { try { await kids(); } catch (e) {} drawOff(); };
 $('#offL').onclick = async e => { const b = e.target.closest('[data-off]'); if (!b) return; const id = b.dataset.off, add = b.dataset.v === '1', k = S.kids.find(x => x.id === id);
   if (add && !confirm(`${k.name} 사진을 앞으로 찍지 않고, 남아 있는 사진도 지울까요?`)) return; b.disabled = true;
   try { const c = await getDoc(doc(db, 'config', 'bodyShot')), cur = new Set((c.exists() && c.data().off) || []); add ? cur.add(id) : cur.delete(id); await setDoc(doc(db, 'config', 'bodyShot'), { off: [...cur] }, { merge: true }); S.off = [...cur];
