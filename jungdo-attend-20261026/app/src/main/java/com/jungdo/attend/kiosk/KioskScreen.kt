@@ -490,6 +490,13 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                 }
             }
         }
+        // 카드팩 · 뽑기는 하루 한 번 (12/30)
+        fun openBox(tab: Int) {
+            if (!preview && com.jungdo.attend.data.OnceADay.used(ctx, s, tab)) {
+                android.widget.Toast.makeText(ctx, com.jungdo.attend.data.OnceADay.MSG, android.widget.Toast.LENGTH_SHORT).show()
+                if (prefs.ttsOn) tts?.speak(com.jungdo.attend.data.OnceADay.MSG, TextToSpeech.QUEUE_FLUSH, null, "once")
+            } else { collectionTab = tab; collectionId = s.id }
+        }
         // 등원/하원 버튼 · 보관함 바로가기 · 취소 (가로 화면에서는 항상 보이게 아래에 고정)
         val actionBlock: @Composable () -> Unit = {
             val btnW = if (landscape) 340.dp else maxOf(stageW, 340.dp)
@@ -515,7 +522,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                     .chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { (label, icon, tab) ->
-                                val open = { collectionTab = tab; collectionId = s.id }
+                                val open = { openBox(tab) }
                                 val m = Modifier.weight(1f).height(subH)
                                 if (icon != null) GameButton(label, onClick = open, modifier = m, fontSize = subFont, leading = { PixelIcon(icon, subIcon) })
                                 else GameButton(label, onClick = open, modifier = m, fontSize = subFont)
@@ -523,7 +530,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
                         }
                     }
                 // 정도 카드팩: 팩 뜯기 · 도감 · 경매 (보관함의 카드팩 탭으로 바로 열림)
-                GameButton("정도 카드팩 · 도감", onClick = { collectionTab = 6; collectionId = s.id }, modifier = Modifier.fillMaxWidth().height(subH), fontSize = subFont, color = theme.secondary)
+                GameButton("정도 카드팩 · 도감", onClick = { openBox(6) }, modifier = Modifier.fillMaxWidth().height(subH), fontSize = subFont, color = theme.secondary)
                 // 🏠 마이룸 (관리자가 켜 둔 경우만)
                 if (com.jungdo.attend.data.MyRoom.enabled) GameButton("🏠 마이룸", onClick = { roomId = s.id }, modifier = Modifier.fillMaxWidth().height(subH), fontSize = subFont, color = theme.good)
             }
@@ -585,7 +592,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
     collectionId?.let { id ->
         val st = allStudents.firstOrNull { it.id == id }
         if (st == null) collectionId = null
-        else CollectionDialog(st, startTab = collectionTab) { collectionId = null }
+        else CollectionDialog(st, startTab = collectionTab, limit = !preview) { collectionId = null }
     }
 
     // 마이룸 (복셀 방 꾸미기 · 마크 캐릭터)

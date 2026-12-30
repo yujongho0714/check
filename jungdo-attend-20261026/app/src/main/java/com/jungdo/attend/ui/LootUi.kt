@@ -242,8 +242,16 @@ fun DressRow(a: AwardResult) {
  * (9단계) 맨 위에 내 캐릭터 + 골드, 보석은 등급 색 테두리 · 누르면 장착/해제 (장착한 보석 1개만 골드를 줌)
  */
 @Composable
-fun CollectionDialog(s: Student, startTab: Int = 0, onClose: () -> Unit) {
+fun CollectionDialog(s: Student, startTab: Int = 0, limit: Boolean = true, onClose: () -> Unit) {
     var tab by remember { mutableStateOf(startTab) }
+    // 12/30 카드팩 · 옷 뽑기는 하루 한 번: 들어가면 쓴 것으로 적고, 다른 탭으로 나갔다가 다시 못 들어감
+    val onceCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(tab) { if (limit) com.jungdo.attend.data.OnceADay.mark(onceCtx, s, tab) }
+    fun goOnce(t: Int) {
+        if (tab == t) return
+        if (limit && com.jungdo.attend.data.OnceADay.used(onceCtx, s, t)) android.widget.Toast.makeText(onceCtx, com.jungdo.attend.data.OnceADay.MSG, android.widget.Toast.LENGTH_SHORT).show()
+        else tab = t
+    }
     var charScale by rememberCharScale()
     // 아무도 안 건드리면 90초 뒤 닫힘 (누를 때마다 다시 셈)
     LaunchedEffect(tab, s.plate, s.gem, s.gold, s.dress.size, s.dressEquip) { delay(90_000); onClose() }
@@ -300,10 +308,10 @@ fun CollectionDialog(s: Student, startTab: Int = 0, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.size(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GamePill("정도 카드팩", tab == 6, 20.sp) { tab = 6 }
+                    GamePill("정도 카드팩", tab == 6, 20.sp) { goOnce(6) }
                     GamePill("보석 ${s.gems.size}/${maxOf(Loot.enabledCount, s.gems.size)}", tab == 0, 20.sp) { tab = 0 }
                     GamePill("네임플레이트 ${s.plates.size}/${Loot.PLATE_COUNT}", tab == 1, 20.sp) { tab = 1 }
-                    GamePill("🎁 옷 뽑기", tab == 2, 20.sp) { tab = 2 }
+                    GamePill("🎁 옷 뽑기", tab == 2, 20.sp) { goOnce(2) }
                     GamePill("⚡ 포켓몬", tab == 5, 20.sp) { tab = 5 }
                     GamePill("👗 드레스룸", tab == 3, 20.sp) { tab = 3 }
                     GamePill("📖 도감", tab == 4, 20.sp) { tab = 4 }
