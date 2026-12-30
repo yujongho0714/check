@@ -85,7 +85,7 @@ object BodyShot {
     fun save(p: Prefs, group: List<Student>, photo: Bitmap, inAt: Long? = null) {
         val now = System.currentTimeMillis()
         val day = Repo.dayOf(now)
-        val c = crop(photo, group.size)
+        val c = Tone.fix(crop(photo, group.size))
         var big = jpeg(c, BIG, 80)
         if (big.length > 700_000) big = jpeg(c, BIG, 60)   // Firestore 한 칸은 1MB 까지
         val small = jpeg(c, SMALL, 78)

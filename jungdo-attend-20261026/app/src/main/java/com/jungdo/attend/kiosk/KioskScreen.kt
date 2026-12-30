@@ -392,7 +392,7 @@ fun KioskScreen(onReset: () -> Unit, preview: Boolean = false) {
         }
         Dialog(onDismissRequest = { }, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
             BodyShotScreen(
-                (listOf(st) + sibs.filter { it.id in withSibs }).joinToString(", ") { it.name }, prefs.bodyShotWait, prefs.bodyShotBack, say = { say(it) },
+                (listOf(st) + sibs.filter { it.id in withSibs }).joinToString(", ") { it.name }, prefs.bodyShotWait, prefs.bodyShotBack, solo = sibs.none { it.id in withSibs }, say = { say(it) },
                 extra = {
                     sibs.forEach { sb -> GamePill((if (sb.id in withSibs) "✔ " else "") + sb.name + " 같이", sb.id in withSibs, 20.sp) { withSibs = if (sb.id in withSibs) withSibs - sb.id else withSibs + sb.id } }
                     if (!shotOnly) GameTextButton("하원이에요", 20.sp) { close(); selected = st }

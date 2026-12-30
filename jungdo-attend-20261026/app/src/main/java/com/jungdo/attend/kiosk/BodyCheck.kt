@@ -31,6 +31,10 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
         }.onFailure { proxy.close() }
     }
 
+    /** 마지막으로 전신이 보인 자리 [코 세로, 발목 세로, 가운데 가로] (0~1). 사진을 아이 쪽으로 자를 때 씀 */
+    @Volatile var spot: FloatArray? = null
+        private set
+
     fun close() { runCatching { detector.close() } }
 
     private fun judge(p: Pose, w: Int, h: Int): Body {
@@ -38,10 +42,23 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
         return judge(
             nose = pt(PoseLandmark.NOSE), shoulderL = pt(PoseLandmark.LEFT_SHOULDER), shoulderR = pt(PoseLandmark.RIGHT_SHOULDER),
             footL = pt(PoseLandmark.LEFT_ANKLE), footR = pt(PoseLandmark.RIGHT_ANKLE), aspect = w.toFloat() / h,
-        ).let { if (it == Body.FULL && !front(pt(PoseLandmark.NOSE), pt(PoseLandmark.LEFT_EAR), pt(PoseLandmark.RIGHT_EAR), pt(PoseLandmark.LEFT_SHOULDER), pt(PoseLandmark.RIGHT_SHOULDER))) Body.TURNED else it }
+        ).let { if (it == Body.FULL && !front(pt(PoseLandmark.NOSE), pt(PoseLandmark.LEFT_EAR), pt(PoseLandmark.RIGHT_EAR), pt(PoseLandmark.LEFT_SHOULDER), pt(PoseLandmark.RIGHT_SHOULDER), (maxOf(p.getPoseLandmark(PoseLandmark.LEFT_ANKLE)?.position?.y ?: 0f, p.getPoseLandmark(PoseLandmark.RIGHT_ANKLE)?.position?.y ?: 0f) - (p.getPoseLandmark(PoseLandmark.NOSE)?.position?.y ?: 0f)) / w)) Body.TURNED else it }
+            .also { r -> if (r == Body.FULL || r == Body.TURNED) spot = floatArrayOf(pt(PoseLandmark.NOSE)!![1], maxOf(pt(PoseLandmark.LEFT_ANKLE)!![1], pt(PoseLandmark.RIGHT_ANKLE)!![1]), (pt(PoseLandmark.LEFT_SHOULDER)!![0] + pt(PoseLandmark.RIGHT_SHOULDER)!![0]) / 2) }
     }
 
     companion object {
+        /** 아이가 크게 나오게 세로 4 : 가로 3 으로 자를 자리 [왼쪽, 위, 너비, 높이]. 머리 위 · 신발 아래 · 양옆(가방)은 넉넉히 남김 */
+        fun cropBox(w: Int, h: Int, s: FloatArray): IntArray {
+            val tall = (s[1] - s[0]) * h
+            val top = s[0] * h - 0.16f * tall
+            val bottom = s[1] * h + 0.08f * tall
+            val hh = minOf((bottom - top) * 1.16f, h.toFloat(), w / 0.75f)
+            val ww = hh * 0.75f
+            val x = (s[2] * w - ww / 2).coerceIn(0f, w - ww)
+            val y = ((top + bottom) / 2 - hh / 2).coerceIn(0f, h - hh)
+            return intArrayOf(x.toInt(), y.toInt(), ww.toInt(), hh.toInt())
+        }
+
         // 기준 숫자는 여기 한곳에
         private const val SURE = 0.6f      // 그 부위가 화면 안에 있다고 믿는 정도
         private const val TOP = 0.05f      // 코는 이보다 아래 (머리 끝이 안 잘리게)
@@ -51,11 +68,13 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
         private const val TURN = 0.28f     // 코가 두 귀 가운데에서 이만큼(귀 사이 길이 기준) 넘게 치우치면 옆을 본 것
         private const val FACE_W = 0.22f   // 두 귀 사이가 어깨 너비의 이만큼은 돼야 정면 (옆모습은 귀가 겹침)
 
-        /** 얼굴이 정면인지. 카메라를 보고 서면 왼쪽 어깨 · 귀가 사진의 오른쪽에 있음 (뒤돌아 있으면 반대). 분석용 사진은 좌우가 안 뒤집힘 */
-        fun front(nose: FloatArray?, earL: FloatArray?, earR: FloatArray?, shoulderL: FloatArray?, shoulderR: FloatArray?): Boolean {
+        private const val BODY_W = 0.12f   // 어깨 너비가 코~발목 길이의 이만큼은 돼야 정면 (몸이 옆으로 돌면 어깨가 겹침)
+
+        /** tall: 코에서 발목까지 길이 (가로 1 기준). 얼굴이 정면인지. 카메라를 보고 서면 왼쪽 어깨 · 귀가 사진의 오른쪽에 있음 (뒤돌아 있으면 반대). 분석용 사진은 좌우가 안 뒤집힘 */
+        fun front(nose: FloatArray?, earL: FloatArray?, earR: FloatArray?, shoulderL: FloatArray?, shoulderR: FloatArray?, tall: Float): Boolean {
             if (nose == null || earL == null || earR == null || shoulderL == null || shoulderR == null) return false
             val face = earL[0] - earR[0]; val body = shoulderL[0] - shoulderR[0]
-            if (face <= 0f || body <= 0f || face < body * FACE_W) return false
+            if (face <= 0f || body <= 0f || face < body * FACE_W || body < tall * BODY_W) return false
             return kotlin.math.abs(nose[0] - (earL[0] + earR[0]) / 2) <= face * TURN
         }
 

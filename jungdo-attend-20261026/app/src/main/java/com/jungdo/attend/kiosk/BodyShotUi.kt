@@ -71,11 +71,13 @@ private const val PART_SEC = 20
  *  - extra: 화면 아래에 같이 보여 줄 버튼 (형제 · 하원 · 취소)
  */
 @Composable
-fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> Unit = {}, extra: @Composable () -> Unit = {}, onDone: (Bitmap?) -> Unit) {
+fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, solo: Boolean = true, say: (String) -> Unit = {}, extra: @Composable () -> Unit = {}, onDone: (Bitmap?) -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val finishCb by rememberUpdatedState(onDone)
     val sayCb by rememberUpdatedState(say)
+    val soloNow by rememberUpdatedState(solo)
+    var checker by remember { mutableStateOf<BodyCheck?>(null) }
     var ended by remember { mutableStateOf(false) }
     fun finish(b: Bitmap?) { if (!ended) { ended = true; finishCb(b) } }
 
@@ -95,6 +97,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
         val preview = Preview.Builder().build()
         // 전신 확인이 안 되는 기기에서도 시간이 되면 찍히게, 확인 부품이 없으면 그냥 넘어감
         val check = runCatching { BodyCheck { r -> main.execute { if (!gone) { body = r; checked = true } } } }.getOrNull()
+        checker = check
         val analysis = androidx.camera.core.ImageAnalysis.Builder().setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
         if (check != null) analysis.setAnalyzer(pool, check)
         val fut = ProcessCameraProvider.getInstance(ctx)
@@ -135,6 +138,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
             if (passed >= (if (body == Body.NONE) maxSec else maxOf(maxSec, PART_SEC)) * 1000) { finish(null); return@LaunchedEffect }
         }
         shooting = true
+        val spot = if (soloNow && (body == Body.FULL || body == Body.TURNED)) checker?.spot else null   // 형제가 같이 서면 안 자름
         runCatching {
             capture.takePicture(ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
@@ -142,8 +146,10 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> U
                         val b = image.toBitmap()
                         val deg = image.imageInfo.rotationDegrees
                         // 큰 사진을 그대로 돌리면 메모리를 많이 써서 줄이면서 돌림
-                        val k = minOf(1f, 2000f / maxOf(b.width, b.height))
-                        Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postScale(k, k); postRotate(deg.toFloat()) }, true)
+                        val k = minOf(1f, 2560f / maxOf(b.width, b.height))
+                        Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postScale(k, k); postRotate(deg.toFloat()) }, true).let { all ->
+                            if (spot == null) all else { val c = BodyCheck.cropBox(all.width, all.height, spot); Bitmap.createBitmap(all, c[0], c[1], c[2], c[3]) }
+                        }
                     }.getOrNull()
                     image.close()
                     finish(out)
