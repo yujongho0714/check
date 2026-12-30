@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.util.Base64
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 import java.io.ByteArrayOutputStream
@@ -26,11 +27,28 @@ object BodyShot {
     private fun shots() = Repo.db.collection("bodyShot")
     private fun images() = Repo.db.collection("bodyShotImg")
 
-    fun startSync(): ListenerRegistration = Repo.db.collection("config").document("bodyShot").addSnapshotListener { snap, _ ->
-        if (snap == null) return@addSnapshotListener
-        off = (snap.get("off") as? List<*>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
-        // 인터넷이 끊긴 채 켜져서 목록을 모르면 찍지 않음 (찍지 않기로 한 아이를 찍는 일 방지)
-        if (snap.exists() || !snap.metadata.isFromCache) offLoaded = true
+    /**
+     * 찍지 않을 아이 목록을 지켜봄. 12/30: 켜질 때 인터넷이 늦으면 목록을 모르는 채 멈춰서 카메라가 안 켜지던 것 고침
+     *  - 서버에서 확인됐다는 소식(INCLUDE)까지 받고, 마지막으로 받은 목록은 기기에 적어 둬서 인터넷이 없어도 씀
+     */
+    fun startSync(ctx: Context): ListenerRegistration {
+        val p = Prefs(ctx)
+        p.bodyShotOff?.let { off = it; offLoaded = true }
+        return Repo.db.collection("config").document("bodyShot").addSnapshotListener(MetadataChanges.INCLUDE) { snap, _ ->
+            if (snap == null || (!snap.exists() && snap.metadata.isFromCache)) return@addSnapshotListener
+            off = (snap.get("off") as? List<*>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
+            offLoaded = true
+            p.bodyShotOff = off
+        }
+    }
+
+    /** 카메라가 안 켜지는 까닭. 준비가 다 됐으면 null */
+    fun problem(ctx: Context, p: Prefs): String? = when {
+        !p.bodyShotOn -> "꺼짐"
+        !hasCamera(ctx) -> "카메라 없음"
+        !allowed(ctx) -> "카메라 허용 필요"
+        !offLoaded -> "인터넷 기다리는 중"
+        else -> null
     }
 
     fun hasCamera(ctx: Context) = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)

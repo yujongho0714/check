@@ -36,6 +36,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("bodyShotBack", false)
         set(v) = sp.edit().putBoolean("bodyShotBack", v).apply()
 
+    /** 마지막으로 받은 '찍지 않을 아이' 목록 (한 번도 못 받았으면 null) */
+    var bodyShotOff: Set<String>?
+        get() = sp.getString("bodyShotOff", null)?.split(',')?.filter { it.isNotBlank() }?.toSet()
+        set(v) = sp.edit().putString("bodyShotOff", v?.joinToString(",")).apply()
+
     /** 오늘 이미 찍은 아이 ("날짜|id,id") */
     var bodyShotDone: String
         get() = sp.getString("bodyShotDone", "") ?: ""
