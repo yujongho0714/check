@@ -14,6 +14,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,31 +57,39 @@ import com.jungdo.attend.data.Prefs
 import com.jungdo.attend.ui.BadRed
 import com.jungdo.attend.ui.Muted
 import com.jungdo.attend.ui.SectionTitle
-import com.jungdo.attend.ui.game.GameTextButton
 import kotlinx.coroutines.delay
 
 /**
- * 전신사진 찍는 화면: 카메라 미리보기 + 숫자 세기 → 찍고 onDone(사진). 못 찍으면 onDone(null)
- * 카메라가 안 켜져도 출결이 막히지 않게 정해진 시간이 지나면 무조건 끝나요
+ * 전신사진 찍는 화면: 머리부터 발까지 다 보이면 저절로 찍고 onDone(사진). 못 찍으면 onDone(null)
+ *  - maxSec 안에 전신이 안 잡히면 그냥 찍고 넘어감 (줄이 안 막히게)
+ *  - 카메라가 안 켜져도 정해진 시간이 지나면 무조건 끝나서 등원이 막히지 않아요
+ *  - extra: 화면 아래에 같이 보여 줄 버튼 (형제 · 하원 · 취소)
  */
 @Composable
-fun BodyShotScreen(names: String, seconds: Int, back: Boolean, onDone: (Bitmap?) -> Unit) {
+fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, say: (String) -> Unit = {}, extra: @Composable () -> Unit = {}, onDone: (Bitmap?) -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val finishCb by rememberUpdatedState(onDone)
+    val sayCb by rememberUpdatedState(say)
     var ended by remember { mutableStateOf(false) }
     fun finish(b: Bitmap?) { if (!ended) { ended = true; finishCb(b) } }
 
     val view = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FIT_CENTER } }
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
     var ready by remember { mutableStateOf(false) }
-    var left by remember { mutableIntStateOf(seconds) }
+    var body by remember { mutableStateOf(Body.NONE) }
     var shooting by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         var provider: ProcessCameraProvider? = null
         var gone = false
+        val main = ContextCompat.getMainExecutor(ctx)
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
         val preview = Preview.Builder().build()
+        // 전신 확인이 안 되는 기기에서도 시간이 되면 찍히게, 확인 부품이 없으면 그냥 넘어감
+        val check = runCatching { BodyCheck { r -> main.execute { if (!gone) body = r } } }.getOrNull()
+        val analysis = androidx.camera.core.ImageAnalysis.Builder().setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+        if (check != null) analysis.setAnalyzer(pool, check)
         val fut = ProcessCameraProvider.getInstance(ctx)
         fut.addListener({
             if (gone) return@addListener
@@ -88,17 +97,29 @@ fun BodyShotScreen(names: String, seconds: Int, back: Boolean, onDone: (Bitmap?)
                 val p = fut.get(); provider = p
                 val want = if (back) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 val other = if (back) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val cam = if (p.hasCamera(want)) want else other
                 preview.surfaceProvider = view.surfaceProvider
-                p.bindToLifecycle(owner, if (p.hasCamera(want)) want else other, preview, capture)
+                runCatching { p.bindToLifecycle(owner, cam, preview, capture, analysis) }
+                    .onFailure { p.unbind(preview, capture, analysis); p.bindToLifecycle(owner, cam, preview, capture) }
                 ready = true
             }.onFailure { finish(null) }
-        }, ContextCompat.getMainExecutor(ctx))
-        onDispose { gone = true; runCatching { provider?.unbind(preview, capture) } }
+        }, main)
+        onDispose {
+            gone = true
+            runCatching { provider?.unbind(preview, capture, analysis) }
+            analysis.clearAnalyzer(); check?.close(); pool.shutdown()
+        }
     }
 
     LaunchedEffect(ready) {
         if (!ready) { delay(4_000); finish(null); return@LaunchedEffect }
-        while (left > 0) { delay(1_000); left-- }
+        var full = 0; var passed = 0; var told = false
+        // 전신이 0.8초쯤 이어서 보이면 찍음. 다 안 보이면 4초 뒤에 한 번 말해 줌
+        while (passed < maxSec * 1000 && full < 8) {
+            delay(100); passed += 100
+            full = if (body == Body.FULL) full + 1 else 0
+            if (!told && passed >= 4_000 && body == Body.PART) { told = true; sayCb("조금 더 뒤로 가 주세요") }
+        }
         shooting = true
         runCatching {
             capture.takePicture(ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageCapturedCallback() {
@@ -119,23 +140,23 @@ fun BodyShotScreen(names: String, seconds: Int, back: Boolean, onDone: (Bitmap?)
         delay(4_000); finish(null)
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView({ view }, Modifier.fillMaxSize())
+    val good = body == Body.FULL || shooting
+    Box(Modifier.fillMaxSize().background(Color.Black).border(14.dp, if (good) Color(0xFF22C55E) else Color(0xFFF5C518)), contentAlignment = Alignment.Center) {
+        AndroidView({ view }, Modifier.fillMaxSize().padding(14.dp))
         Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xB3000000)).padding(18.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(14.dp).background(Color(0xB3000000)).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("$names, 발자국에 서 주세요", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text("머리부터 신발까지 나오게 서요", color = Color(0xFFE5E7EB), fontSize = 20.sp)
+            Text(names, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(
+                if (shooting) "찰칵" else if (good) "좋아요, 그대로 서 있어요" else if (body == Body.PART) "조금 더 뒤로 가 주세요" else "뒤로 가서 발자국에 서 주세요",
+                color = if (good) Color(0xFF86EFAC) else Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
+            )
         }
-        Text(
-            if (shooting) "찰칵" else if (ready) "$left" else "",
-            color = Color.White, fontSize = 150.sp, fontWeight = FontWeight.Black,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 48.dp),
-        )
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).background(Color(0xE6FFFFFF)).padding(horizontal = 18.dp)) {
-            GameTextButton("안 찍을래요", 20.sp) { finish(null) }
-        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp).background(Color(0xF2FFFFFF)).padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) { if (!shooting) extra() }
     }
 }
 
@@ -145,7 +166,7 @@ fun BodyShotSettings() {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var on by remember { mutableStateOf(prefs.bodyShotOn) }
-    var sec by remember { mutableIntStateOf(prefs.bodyShotSec) }
+    var sec by remember { mutableIntStateOf(prefs.bodyShotWait) }
     var back by remember { mutableStateOf(prefs.bodyShotBack) }
     var msg by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }
@@ -157,7 +178,7 @@ fun BodyShotSettings() {
     }
 
     SectionTitle("등원 전신사진 (분실물 찾기)")
-    Text("등원을 누르면 하루 한 번 전신사진을 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. 부모님 동의를 받은 다음 켜 주세요.", color = Muted, fontSize = 13.sp)
+    Text("아이가 그날 처음 번호를 누르면 카메라가 켜지고, 전신이 다 보이면 저절로 찍고 등원돼요. 하원과 지도진은 안 찍어요. ${BodyShot.KEEP_DAYS}일 뒤에 저절로 지워져요. ", color = Muted, fontSize = 13.sp)
     if (!BodyShot.hasCamera(ctx)) { Text("이 기기에는 카메라가 없어요", color = BadRed); return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("등원할 때 전신사진 찍기", fontSize = 18.sp, modifier = Modifier.weight(1f))
@@ -168,8 +189,8 @@ fun BodyShotSettings() {
         })
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("물러설 시간", fontSize = 16.sp)
-        listOf(3, 5, 7).forEach { n -> FilterChip(selected = sec == n, onClick = { sec = n; prefs.bodyShotSec = n }, label = { Text("${n}초") }) }
+        Text("최대 기다릴 시간", fontSize = 16.sp)
+        listOf(6, 8, 10).forEach { n -> FilterChip(selected = sec == n, onClick = { sec = n; prefs.bodyShotWait = n }, label = { Text("${n}초") }) }
         Spacer(Modifier.width(12.dp))
         Text("카메라", fontSize = 16.sp)
         listOf(false to "앞쪽", true to "뒤쪽").forEach { (v, l) -> FilterChip(selected = back == v, onClick = { back = v; prefs.bodyShotBack = v }, label = { Text(l) }) }
@@ -178,7 +199,7 @@ fun BodyShotSettings() {
     if (msg.isNotBlank()) Text(msg, color = BadRed)
 
     if (testing) Dialog(onDismissRequest = { testing = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BodyShotScreen("시험 촬영", sec, back) { b -> testing = false; if (b == null) msg = "사진을 찍지 못했어요" else { msg = ""; result = BodyShot.crop(b, 1) } }
+        BodyShotScreen("시험 촬영", sec, back, extra = { com.jungdo.attend.ui.game.GameTextButton("그만하기", 20.sp) { testing = false } }) { b -> testing = false; if (b == null) msg = "사진을 찍지 못했어요" else { msg = ""; result = BodyShot.crop(b, 1) } }
     }
     result?.let { b ->
         Dialog(onDismissRequest = { result = null }) {

@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.jungdo.attend" // Firebase 에 앱 등록할 때 이 이름 그대로 입력
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26        // 안드로이드 8.0 이상
         targetSdk = 35
         // 깃허브 자동 빌드가 빌드 번호를 넣어줌 (직접 빌드하면 1) → 앱 업데이트 확인에 사용
@@ -73,6 +74,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")   // 전신이 다 보이는지 태블릿 안에서만 확인 (사진을 밖으로 안 보냄)
     implementation("com.google.guava:guava:32.1.3-android")   // 카메라 준비를 기다리는 부품
 
     // Firebase (실시간 DB + 로그인)
@@ -83,4 +85,10 @@ dependencies {
     // 코루틴 (Firebase 작업을 await 로 기다리기)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
