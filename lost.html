@@ -90,7 +90,7 @@ input[type=email],input[type=password],input[type=date],input[type=search]{width
       <input type="file" id="fCam" accept="image/*" capture="environment" hidden><input type="file" id="fGal" accept="image/*" hidden>
       <div id="work" class="hide">
         <div id="clip" style="margin-top:12px"><div id="stage" style="margin-top:0"><canvas id="cv"></canvas><div id="box"><i></i></div></div></div>
-        <p class="muted">노란 칸을 끌어서 물건만 들어오게 맞춰 주세요. 바닥이 적게 들어갈수록 잘 찾아요.</p>
+        <p class="muted">노란 칸을 끌어서 물건만 들어오게 맞춰 주세요. 바닥 색은 저절로 빼지만, 딱 맞출수록 더 잘 찾아요.</p>
         <label class="f">어떤 물건인가요?</label><div class="seg" id="kind"></div>
         <label class="f" for="found">주운 날</label><input type="date" id="found">
         <button class="btn" id="go" style="margin-top:14px">누구 것인지 찾기</button>
@@ -193,9 +193,19 @@ const lin = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; re
 const F = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
 function lab(d){ const n = d.length / 4, o = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const r = lin[d[i * 4]], g = lin[d[i * 4 + 1]], b = lin[d[i * 4 + 2]];
   const x = F((.4124 * r + .3576 * g + .1805 * b) / .95047), y = F(.2126 * r + .7152 * g + .0722 * b), z = F((.0193 * r + .1192 * g + .9505 * b) / 1.08883); o[i * 3] = (116 * y - 16) * .8; o[i * 3 + 1] = 500 * (x - y); o[i * 3 + 2] = 200 * (y - z); } return o; }   // 밝기는 조명마다 달라서 덜 봄
+const near = (p, i, q) => (p[i * 3] - q[0]) ** 2 + (p[i * 3 + 1] - q[1]) ** 2 + (p[i * 3 + 2] - q[2]) ** 2;
+function floorMask(p, w, h){   // 12/30 바닥 빼기: 칸의 가장자리를 두른 색을 바닥으로 보고 지움. 가운데에도 많은 색이면 물건 색이니 안 지움
+  const n = w * h, m = Math.max(1, Math.round(Math.min(w, h) * .07)), ring = [], mid = [];
+  for (let i = 0; i < n; i++) { const x = i % w, y = Math.floor(i / w); if (x < m || y < m || x >= w - m || y >= h - m) ring.push(i); else if (x > w * .32 && x < w * .68 && y > h * .32 && y < h * .68) mid.push(i); }
+  let left = ring.slice(); const bg = [];
+  for (let k = 0; k < 4 && left.length > ring.length * .12; k++) {   // 가장자리에서 가장 많은 색부터
+    let best = null, bn = 0; for (let t = 0; t < left.length; t += Math.max(1, Math.floor(left.length / 24))) { const q = [p[left[t] * 3], p[left[t] * 3 + 1], p[left[t] * 3 + 2]], c = left.reduce((a, i) => a + (near(p, i, q) < 196), 0); if (c > bn) { bn = c; best = q; } }
+    if (bn < ring.length * .12) break; if (mid.reduce((a, i) => a + (near(p, i, best) < 196), 0) < mid.length * .4) bg.push(best); left = left.filter(i => near(p, i, best) >= 196); }
+  const keep = new Uint8Array(n).fill(1); let c = 0; if (bg.length) for (let i = 0; i < n; i++) { if (bg.some(q => near(p, i, q) < 256)) keep[i] = 0; else c++; } else c = n;
+  return c < n * .08 ? keep.fill(1) : keep; }
 function palette(p, w, h){   // 물건의 대표 색 4개와 넓이 (가운데 쪽을 조금 더 믿음)
-  const n = p.length / 3, W = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i % w) / w - .5, y = Math.floor(i / w) / h - .5; W[i] = Math.exp(-(x * x + y * y) * 1); }
-  const K = 4, c = []; let far = Math.floor(n / 2 + w / 2); for (let k = 0; k < K; k++) { c.push([p[far * 3], p[far * 3 + 1], p[far * 3 + 2]]); let best = -1; for (let i = 0; i < n; i++) { let m = 1e9; for (const q of c) m = Math.min(m, (p[i * 3] - q[0]) ** 2 + (p[i * 3 + 1] - q[1]) ** 2 + (p[i * 3 + 2] - q[2]) ** 2); if (m * W[i] > best) { best = m * W[i]; far = i; } } }
+  const keep = floorMask(p, w, h), n = p.length / 3, W = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i % w) / w - .5, y = Math.floor(i / w) / h - .5; W[i] = Math.exp(-(x * x + y * y) * 1) * (keep[i] ? 1 : 0); }
+  const K = 4, c = []; let far = Math.floor(n / 2 + w / 2); if (!keep[far]) far = keep.indexOf(1); for (let k = 0; k < K; k++) { c.push([p[far * 3], p[far * 3 + 1], p[far * 3 + 2]]); let best = -1; for (let i = 0; i < n; i++) { let m = 1e9; for (const q of c) m = Math.min(m, (p[i * 3] - q[0]) ** 2 + (p[i * 3 + 1] - q[1]) ** 2 + (p[i * 3 + 2] - q[2]) ** 2); if (m * W[i] > best) { best = m * W[i]; far = i; } } }
   let ws; for (let t = 0; t < 12; t++) { const s = c.map(() => [0, 0, 0, 0]); for (let i = 0; i < n; i++) { let m = 1e9, a = 0; c.forEach((q, k) => { const d = (p[i * 3] - q[0]) ** 2 + (p[i * 3 + 1] - q[1]) ** 2 + (p[i * 3 + 2] - q[2]) ** 2; if (d < m) { m = d; a = k; } }); for (let j = 0; j < 3; j++) s[a][j] += p[i * 3 + j] * W[i]; s[a][3] += W[i]; }
     s.forEach((q, k) => { if (q[3]) c[k] = [q[0] / q[3], q[1] / q[3], q[2] / q[3]]; }); const all = s.reduce((a, q) => a + q[3], 0); ws = s.map(q => q[3] / all); }
   return c.map((q, k) => ({ q, w: ws[k] })).filter(x => x.w > .06);
