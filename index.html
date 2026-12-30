@@ -120,7 +120,7 @@ tr.click:hover{background:#f8fafc;cursor:pointer}
 .stbn{font-weight:900;font-size:14px}.stbl{font-size:12px;color:var(--sub);white-space:nowrap}
 .stcols{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
 .stcol{border:1px solid var(--line);border-radius:12px;padding:8px}.stcolh{display:flex;justify-content:space-between;padding:2px 4px 6px;border-bottom:1px solid var(--line);margin-bottom:4px}.stcolh b{color:var(--navy)}
-.stkid{padding:5px 6px;border-radius:7px;cursor:pointer;font-size:14px}.stkid:hover{background:#f1f5f9}.stkid.inline{display:inline-block;border:1px solid var(--line)}
+.stkid{padding:5px 6px;border-radius:7px;cursor:pointer;font-size:14px}.stkid:hover{background:#f1f5f9}.stcols.bybelt{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}.stkid.bk{display:grid;grid-template-columns:1fr 36px 36px 108px;gap:5px;align-items:baseline;white-space:nowrap}.stkid.bk .gp{font-weight:800;color:var(--navy)}.stkid.inline{display:inline-block;border:1px solid var(--line)}
 .stfams{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;margin-bottom:10px}
 .edyear{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:12px}
 .edmon{border:1px solid var(--line);border-radius:12px;padding:10px}.edmon.cur{border-color:#16a34a;box-shadow:0 0 0 2px #bbf7d0 inset}
@@ -3655,8 +3655,12 @@ function edEdit(m, w){
 async function edStorageDelete(path){ try { const st = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js'); await st.deleteObject(st.ref(st.getStorage(fb), path)); } catch(e){} }
 
 
-/* ═════════════ 👪 수련생 현황 (학년별 · 형제 · 보호자 연락처) ═════════════ */
-const SV = { view: 'grade', q: '', g: '' };
+/* ═════════════ 👪 수련생 현황 (학년별 · 띠별 · 형제 · 보호자 연락처) ═════════════ */
+const SV = { view: 'grade', q: '', g: '', b: '' };
+// 12/30 띠별 보기: 1품 3급 → 1품 묶음 안의 3급. 색깔 띠는 급이 없어요
+const beltGroup = s => { const b = normBelt(s.belt); return (b.match(/^\d+품/) || [b])[0] || '띠 없음'; };
+const beltGup = s => (normBelt(s.belt).match(/^\d+품 (\d+급)$/) || [])[1] || '';
+const beltHead = b => b === '띠 없음' ? b : /^\d+품$/.test(b) ? beltHtml(b + ' 1급').replace(' 1급', '') : beltHtml(b);
 // 형제 묶기: 형제 표시(siblingKey)가 같거나 보호자 번호가 하나라도 같으면 한 가족
 function familyGroups(list){
   const par = new Map(list.map(s => [s.id, s.id])); const f = x => { while (par.get(x) !== x){ par.set(x, par.get(par.get(x))); x = par.get(x); } return x; };
@@ -3690,14 +3694,22 @@ function rStats(p){
   const byG = new Map(); act.forEach(s => { const g = gradeOf(s) || '학년 미입력'; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(s); });
   const grades = [...byG.keys()].sort((a, b) => gradeRank(a) - gradeRank(b));
   const max = Math.max(1, ...grades.map(g => byG.get(g).length));
+  const byB = new Map(); act.forEach(s => { const b = beltGroup(s); if (!byB.has(b)) byB.set(b, []); byB.get(b).push(s); });
+  const belts = [...byB.keys()].sort((a, b) => beltRank(a) - beltRank(b) || a.localeCompare(b, 'ko'));
+  byB.forEach(l => l.sort((a, b) => beltRank(a.belt) - beltRank(b.belt) || ageKey(a) - ageKey(b) || a.name.localeCompare(b.name, 'ko')));
+  if (SV.b && !byB.has(SV.b)) SV.b = '';
+  const onB = SV.view === 'belt', maxB = Math.max(1, ...belts.map(b => byB.get(b).length));
   const q = SV.q.trim(), match = s => !q || nameMatch(s.name, q) || s.phones.some(x => normPhone(x).includes(q.replace(/\D/g, '') || '@@'));
   const gone = S.students.filter(s => s.status === 'LEFT').sort((a, b) => (b.leftMonth || '').localeCompare(a.leftMonth || '') || a.name.localeCompare(b.name, 'ko'));
-  const V = [['grade', '학년별'], ['family', `형제 ${fams.length}가정`], ['leave', `휴관 ${leave.length}명`], ['phone', '보호자 연락처'], ['left', `퇴관 기록 ${gone.length}명`]];
+  const V = [['grade', '학년별'], ['belt', '띠별'], ['family', `형제 ${fams.length}가정`], ['leave', `휴관 ${leave.length}명`], ['phone', '보호자 연락처'], ['left', `퇴관 기록 ${gone.length}명`]];
   let body = '';
   if (SV.view === 'grade'){
     const gs = SV.g ? [SV.g] : grades;
     body = `<div class="stcols">${gs.map(g => { const l = byG.get(g).filter(match).sort((a, b) => ageKey(a) - ageKey(b) || a.name.localeCompare(b.name, 'ko')); if (!l.length) return '';
       return `<div class="stcol"><div class="stcolh"><b>${esc(g)}</b><span>${l.length}명</span></div>${l.map(s => `<div class="stkid" data-id="${s.id}"><b>${esc(s.name)}</b>${ageKey(s) ? ` <span class="muted">${ageKey(s)}세</span>` : ''}${s.belt ? ` <span class="muted">· ${esc(normBelt(s.belt))}</span>` : ''}</div>`).join('')}</div>`; }).join('')}</div>`;
+  } else if (onB){
+    body = `<div class="stcols bybelt">${(SV.b ? [SV.b] : belts).map(b => { const l = byB.get(b).filter(match); if (!l.length) return '';
+      return `<div class="stcol"><div class="stcolh"><b>${beltHead(b)}</b><span>${l.length}명</span></div>${l.map(s => `<div class="stkid bk" data-id="${s.id}"><b>${esc(s.name)}</b><span>${ageKey(s) ? ageKey(s) + '세' : '<span class="muted">-</span>'}</span><span class="gp">${beltGup(s)}</span><span class="muted">${s.jumpGrade ? '줄넘기 ' + esc(s.jumpGrade) : ''}</span></div>`).join('')}</div>`; }).join('') || '<p class="muted">찾는 원생이 없어요</p>'}</div>`;
   } else if (SV.view === 'family'){
     const fl = fams.filter(g => g.some(match));
     body = `<div class="row" style="margin-bottom:10px"><button class="btn small" id="sbJoin">형제 묶기</button><button class="btn ghost small" id="sbImp">수련비 엑셀에서 형제 가져오기</button><span class="muted">보호자 번호가 같으면 자동으로 묶여요 · 잘못 묶였으면 [풀기]</span></div><div class="stfams">${fl.map(g => { const ph = [...new Map(g.flatMap(s => s.phones.map((x, i) => [normPhone(x), plab(s, i)]))).entries()].filter(([n]) => n.length >= 9);
@@ -3729,13 +3741,15 @@ function rStats(p){
       <div class="card click" id="stLeft" title="퇴관 기록 보기"><div class="muted">${yr}년 새로 온 원생 · 그만둔 원생</div><div class="stat"><span style="color:var(--ok)">+${joinedThisYear}</span> <span style="color:var(--bad);font-size:22px">-${leftThisYear}</span></div></div>
       <div class="card click" id="stFam" title="형제 가정 보기"><div class="muted">형제 가정 · 눌러서 보기</div><div class="stat" style="color:var(--blue)">${fams.length}<small>가정 · ${fams.reduce((a, g) => a + g.length, 0)}명</small></div></div>
     </div>
-    <div class="card" style="margin:12px 0"><div class="row" style="margin-bottom:8px"><b>학년별 인원</b><span class="muted">막대를 누르면 그 학년만 보여요</span>${SV.g ? `<button class="btn small ghost" id="stg0">전체 학년 보기</button>` : ''}</div>
-      <div class="stbars">${grades.map(g => { const n = byG.get(g).length; return `<button class="stbar ${SV.g === g ? 'on' : ''}" data-g="${esc(g)}"><span class="stbn">${n}</span><span class="stbf" style="height:${Math.round(n / max * 100)}%"></span><span class="stbl">${esc(g)}</span></button>`; }).join('')}</div></div>
+    <div class="card" style="margin:12px 0"><div class="row" style="margin-bottom:8px"><b>${onB ? '띠별' : '학년별'} 인원</b><span class="muted">막대를 누르면 그 ${onB ? '띠' : '학년'}만 보여요</span>${onB && SV.b ? `<button class="btn small ghost" id="stb0">전체 띠 보기</button>` : ''}${!onB && SV.g ? `<button class="btn small ghost" id="stg0">전체 학년 보기</button>` : ''}</div>
+      <div class="stbars">${onB ? belts.map(b => { const n = byB.get(b).length; return `<button class="stbar ${SV.b === b ? 'on' : ''}" data-b="${esc(b)}"><span class="stbn">${n}</span><span class="stbf" style="height:${Math.round(n / maxB * 100)}%"></span><span class="stbl">${esc(b)}</span></button>`; }).join('') : grades.map(g => { const n = byG.get(g).length; return `<button class="stbar ${SV.g === g ? 'on' : ''}" data-g="${esc(g)}"><span class="stbn">${n}</span><span class="stbf" style="height:${Math.round(n / max * 100)}%"></span><span class="stbl">${esc(g)}</span></button>`; }).join('')}</div></div>
     <div class="row" style="margin-bottom:10px">${V.map(([k, t]) => `<button class="pill ${SV.view === k ? 'on' : ''}" data-v="${k}">${t}</button>`).join('')}
       <input type="text" id="stq" placeholder="이름·초성·전화번호 찾기" value="${esc(SV.q)}" style="width:220px"></div>
     ${body}`;
   p.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { SV.view = b.dataset.v; render(); });
   p.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { SV.g = SV.g === b.dataset.g ? '' : b.dataset.g; SV.view = 'grade'; render(); });
+  p.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { SV.b = SV.b === b.dataset.b ? '' : b.dataset.b; render(); });
+  if ($('#stb0')) $('#stb0').onclick = () => { SV.b = ''; render(); };
   if ($('#stg0')) $('#stg0').onclick = () => { SV.g = ''; render(); };
   if ($('#stLeft')) $('#stLeft').onclick = () => { SV.view = 'left'; render(); };
   $('#stAct').onclick = () => { SV.view = 'grade'; SV.g = ''; SV.q = ''; render(); };   // 재원생 전체 (학년별 · 모든 학년)
@@ -3753,6 +3767,7 @@ function rStats(p){
     const wb = XLSX.utils.book_new(), add = (n, rows, w) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, n); };
     add('요약', [['기준일', today()], ['재원생', act.length], ['휴관', leave.length], [`${yr}년 입관`, joinedThisYear], [`${yr}년 퇴관`, leftThisYear], ['형제 가정', fams.length], [], ['학년', '인원'], ...grades.map(g => [g, byG.get(g).length])], [14, 10]);
     add('학년별 명단', [['학년', '이름', '나이', '띠', '보호자 연락처'], ...grades.flatMap(g => byG.get(g).sort(byName).map(s => [g, s.name, ageKey(s) || '', normBelt(s.belt), ph(s)]))], [10, 9, 6, 10, 40]);
+    add('띠별 명단', [['띠', '이름', '나이', '급수', '줄넘기', '학년', '보호자 연락처'], ...belts.flatMap(b => byB.get(b).map(s => [b, s.name, ageKey(s) || '', beltGup(s), s.jumpGrade || '', gradeOf(s), ph(s)]))], [10, 9, 6, 8, 10, 10, 40]);
     add('형제', [['가정', '이름', '학년', '보호자 연락처'], ...fams.flatMap((g, i) => g.map(s => [i + 1, s.name, gradeOf(s), ph(s)]))], [6, 9, 10, 40]);
     add('연락처', [['이름', '학년', '나이', '보호자 연락처', '메모'], ...act.slice().sort(byName).map(s => [s.name, gradeOf(s), ageKey(s) || '', ph(s), s.memo])], [9, 10, 6, 40, 24]);
     add('퇴관 기록', [['이름', '학년', '퇴관한 달', '사유', '띠', '보호자 연락처'], ...gone.map(s => [s.name, gradeOf(s), s.leftMonth || '', s.statusReason || '', normBelt(s.belt), ph(s)])], [9, 10, 10, 30, 10, 40]);
