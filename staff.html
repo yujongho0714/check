@@ -89,6 +89,7 @@ async function fbInit(){
   const C = await import('/movie/vault/common.js');
   const [{ initializeApp, getApps }, A, F] = await Promise.all([C.fb('app'), C.fb('auth'), C.fb('firestore')]);
   const app = getApps().find(x => x.name === 'staffclock') || initializeApp(C.CFG, 'staffclock');
+  try { await (await import('https://yujongho0714.github.io/allinone/jd-one.js')).share(await C.fb('app'), A, A.getAuth(app)); } catch (e) {}   // 12/31 다른 도장 앱 로그인 이어받기
   Object.assign(FB, { A, F, auth: A.getAuth(app), db: F.getFirestore(app) });
   return FB;
 }

@@ -151,6 +151,7 @@ async function fbInit(){
   const C = await import('/movie/vault/common.js');
   const [{ initializeApp, getApps }, A, F, S] = await Promise.all([C.fb('app'), C.fb('auth'), C.fb('firestore'), C.fb('storage')]);
   const app = getApps().find(x => x.name === 'buslist') || initializeApp(C.CFG, 'buslist');
+  try { await (await import('https://yujongho0714.github.io/allinone/jd-one.js')).share(await C.fb('app'), A, A.getAuth(app)); } catch (e) {}   // 12/31 다른 도장 앱 로그인 이어받기
   Object.assign(FB, { C, A, F, S, auth: A.getAuth(app), db: F.getFirestore(app), st: S.getStorage(app) });
   return FB;
 }
@@ -161,7 +162,7 @@ async function unlock(){
 }
 $('#open').onclick = unlock;
 $('#pw').onkeydown = e => { if (e.key === 'Enter') unlock(); };
-$('#logout').onclick = () => FB.A && FB.A.signOut(FB.auth).then(() => location.reload());
+$('#logout').onclick = () => { try { localStorage.setItem('jd_one_out', String(Date.now())); } catch (e) {} return FB.A && FB.A.signOut(FB.auth).then(() => location.reload()); };
 fbInit().then(() => FB.A.onAuthStateChanged(FB.auth, async u => {
   if (!u) return;
   if (/@jungdo\.parent$/.test(u.email || '')){ await FB.A.signOut(FB.auth); $('#lm').textContent = '학부모 계정으로는 열 수 없어요. 도장 계정으로 로그인해 주세요.'; return; }

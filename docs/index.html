@@ -292,6 +292,8 @@ if(/[?&]todo=1\b/.test(location.search)) window.__jdBackGuard=true;   // 올인�
 import { splitFamily, cellPrint, drawCert, certPdf } from './cert.js?v=4';
 import { readTables, planImport } from './tuimport.js?v=7';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import * as FB_AP from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import * as FB_AU from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, collectionGroup, Timestamp, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -386,20 +388,22 @@ $('#loginBtn').onclick = async () => {
   }
 };
 $('#pwIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#loginBtn').click(); });
-$('#logoutBtn').onclick = () => { lsSet('jdpc_att1', ''); signOut(auth); };
+$('#logoutBtn').onclick = () => { lsSet('jdpc_att1', ''); lsSet('jd_one_out', String(Date.now())); signOut(auth); };
 $('#bkBtn').onclick = () => backupModal();
 $('#qsmsBtn').onclick = () => document.querySelector('#tabs [data-t=chat]').click();
 
 // 기사님 링크: ?e=이메일 → 이메일 미리 채우기 (12/23 링크에 든 연결 코드 c는 이제 쓰지 않아요)
 // 12/3: 링크 끝(#…&k=)에 열쇠가 있으면 기사님은 아이디 · 비밀번호 없이 바로 들어가요 (# 뒤는 서버로 안 가요)
-let DRV_AUTO = null;
+let DRV_AUTO = null, DRV_LINK = false;
 { const q = new URLSearchParams(location.search); const c = q.get('c'), em = q.get('e');
   const hk = (location.hash.match(/[#&]k=([^&]+)/) || [])[1];
+  DRV_LINK = !!(em || hk) || /#drive/.test(location.hash);
   if (em) setTimeout(() => { if ($('#emailIn')) $('#emailIn').value = em; }, 0);
   if (em && hk && /^[a-z0-9._-]+@jungdo\.driver$/i.test(em)){ try { DRV_AUTO = { em, pw: decodeURIComponent(escape(atob(hk.replace(/-/g, '+').replace(/_/g, '/')))) }; } catch(e){} }
   if (c || em || hk) history.replaceState(null, '', location.pathname + (hk ? '#drive' : location.hash)); }
 { const cfg = savedCfg() || JD_CFG; lsSet('jdpc_cfg', JSON.stringify(cfg));
-  if (connect(cfg)){ onAuthStateChanged(auth, onAuth);
+  // 12/31 다른 도장 앱(승급심사 · 심사 기록 …)에서 도장 계정으로 로그인했으면 이어받기. 기사님 링크로 연 폰에서는 안 해요
+  if (connect(cfg)){ if (DRV_LINK) onAuthStateChanged(auth, onAuth); else import('https://yujongho0714.github.io/allinone/jd-one.js').then(m => m.share(FB_AP, FB_AU, auth)).catch(() => {}).then(() => onAuthStateChanged(auth, onAuth));
     // 기사님 링크는 아무도 로그인하지 않은 폰에서만 바로 들어가요 (관장님 로그인이 다른 계정으로 바뀌지 않게)
     if (DRV_AUTO){ const A = DRV_AUTO; DRV_AUTO = null; (async () => { try { if (auth.authStateReady) await auth.authStateReady(); } catch(e){}
       if (auth.currentUser && auth.currentUser.email !== A.em) return toast('이미 다른 계정으로 로그인돼 있어서 기사님 링크로 바꾸지 않았어요');
