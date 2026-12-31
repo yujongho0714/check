@@ -61,6 +61,17 @@ import kotlinx.coroutines.delay
 
 /** 번호를 누르고 이만큼은 안 찍고 기다림 (12/30 종호 님 "누르고 5초 뒤부터 찍히게") */
 private const val MIN_SEC = 5
+/** 지난번에 맞춘 카메라 밝기 칸. 다음 아이는 여기서 시작해서 처음부터 안 번쩍임 */
+private var lastEv = 0
+/** 이때부터 카메라가 스스로 밝기를 못 바꾸게 잠금 (자리를 잡은 뒤) */
+private const val LOCK_MS = 3_000
+
+@androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
+private fun lockLight(cam: androidx.camera.core.Camera, on: Boolean) { runCatching {
+    androidx.camera.camera2.interop.Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(
+        androidx.camera.camera2.interop.CaptureRequestOptions.Builder().setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_LOCK, on).build())
+} }
+
 /** 사람은 보이는데 전신이 아닐 때 기다리는 시간 */
 private const val PART_SEC = 20
 
@@ -85,6 +96,7 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, solo: Boolean = tr
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build() }
     var ready by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf(Body.NONE) }
+    var camera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
     var shooting by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }   // 전신 확인이 한 번이라도 됐는지 (안 되는 기기면 시간이 됐을 때 그냥 찍음)
     var count by remember { mutableIntStateOf(MIN_SEC) }   // 찍기 시작할 때까지 남은 초
@@ -109,8 +121,8 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, solo: Boolean = tr
                 val other = if (back) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 val cam = if (p.hasCamera(want)) want else other
                 preview.surfaceProvider = view.surfaceProvider
-                runCatching { p.bindToLifecycle(owner, cam, preview, capture, analysis) }
-                    .onFailure { p.unbind(preview, capture, analysis); p.bindToLifecycle(owner, cam, preview, capture) }
+                camera = runCatching { p.bindToLifecycle(owner, cam, preview, capture, analysis) }
+                    .getOrElse { p.unbind(preview, capture, analysis); p.bindToLifecycle(owner, cam, preview, capture) }
                 ready = true
             }.onFailure { finish(null) }
         }, main)
@@ -118,6 +130,24 @@ fun BodyShotScreen(names: String, maxSec: Int, back: Boolean, solo: Boolean = tr
             gone = true
             runCatching { provider?.unbind(preview, capture, analysis) }
             analysis.clearAnalyzer(); check?.close(); pool.shutdown()
+        }
+    }
+
+    // 카메라 밝기 맞추기: 하얗게 날아가면 내리고, 자리를 잡은 뒤엔 갑자기 안 바뀌게 잠금. 안 되는 기기면 아무것도 안 함
+    LaunchedEffect(camera) {
+        val cam = camera ?: return@LaunchedEffect
+        val st = runCatching { cam.cameraInfo.exposureState }.getOrNull() ?: return@LaunchedEffect
+        if (!st.isExposureCompensationSupported) return@LaunchedEffect
+        val step = st.exposureCompensationStep.toFloat(); val low = st.exposureCompensationRange.lower
+        var ev = lastEv.coerceIn(minOf(low, 0), 0); var ms = 0; var locked = false
+        runCatching { cam.cameraControl.setExposureCompensationIndex(ev) }
+        while (!shooting) {
+            delay(300); ms += 300
+            val l = checker?.light ?: continue
+            if (!locked && ms >= LOCK_MS && body != Body.NONE) { locked = true; lockLight(cam, true) }
+            val to = Light.next(ev, low, step, l)
+            if (locked && ev == 0 && l.mean < 60f) { locked = false; ms = 0; lockLight(cam, false) }   // 불이 꺼지는 등 너무 어두워지면 다시 맞춤
+            if (to != ev) { ev = to; lastEv = ev; runCatching { cam.cameraControl.setExposureCompensationIndex(ev) } }
         }
     }
 

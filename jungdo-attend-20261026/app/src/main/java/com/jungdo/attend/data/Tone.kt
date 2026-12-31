@@ -14,7 +14,7 @@ object Tone {
     private const val GAIN_MIN = 0.88f
     private const val GAIN_MAX = 1.15f
     private const val TARGET = 128f    // 가운데(아이)의 밝기를 여기에 가깝게
-    private const val GAMMA_MIN = 0.68f // 불을 끈 날: 이보다 더 밝게는 안 함 (거칠어지지 않게)
+    private const val GAMMA_MIN = 0.88f // 12/31 0.68 → 0.88: 화질이 안 좋은데 밝게 하면 거칠고 이상하다고 하심. 불을 끈 날도 아주 조금만
     private const val GAMMA_LIT = 0.95f // 불을 켠 날: 검은 옷을 입었다고 전체가 뜨지 않게 거의 그대로
     private const val DARK = 80f        // 사진 전체 밝기가 이 아래면 어두운 날, LIT 위면 밝은 날
     private const val LIT = 130f

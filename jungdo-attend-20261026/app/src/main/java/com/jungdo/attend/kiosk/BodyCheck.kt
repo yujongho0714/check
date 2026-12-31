@@ -13,6 +13,45 @@ import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 /** 카메라에 보이는 몸 상태: 없음 · 일부 · 전신인데 얼굴이 정면이 아님 · 전신 + 정면 */
 enum class Body { NONE, PART, TURNED, FULL }
 
+/**
+ * 12/31 종호 님 "출결 때 카메라 갑자기 왜 밝아져": 어두운 옷을 입은 아이가 서면 카메라가 스스로 밝기를 올려 바닥 · 벽이 하얗게 날아가던 것.
+ *  화면 가운데 밝기를 재서 너무 밝으면 카메라 밝기를 조금씩 내림. 원래보다 더 밝게는 절대 안 올림
+ *  mean: 평균 밝기(0~255), blown: 하얗게 날아간 곳의 비율(0~1)
+ */
+class Light(val mean: Float, val blown: Float) {
+    companion object {
+        // 기준 숫자는 여기 한곳에
+        private const val WHITE = 240          // 이보다 밝으면 하얗게 날아간 것
+        private const val TOO_BLOWN = 0.05f
+        private const val TOO_BRIGHT = 150f
+        private const val OK_BLOWN = 0.015f
+        private const val TOO_DARK = 85f       // 아이까지 어두워지지 않게 (창문이 뒤에 있을 때)
+        private const val STEP_EV = 0.34f      // 한 번에 바꾸는 폭
+        private const val LOWEST_EV = -2f
+
+        fun measure(p: ImageProxy): Light {
+            val y = p.planes[0]; val buf = y.buffer; val rs = y.rowStride; val ps = y.pixelStride
+            var sum = 0L; var hi = 0; var n = 0
+            for (r in p.height / 6 until p.height * 5 / 6 step 6) for (c in p.width / 6 until p.width * 5 / 6 step 6) {
+                val v = buf.get(r * rs + c * ps).toInt() and 255
+                sum += v; if (v >= WHITE) hi++; n++
+            }
+            return if (n == 0) Light(120f, 0f) else Light(sum.toFloat() / n, hi.toFloat() / n)
+        }
+
+        /** 다음 밝기 칸. now: 지금 칸(0이 원래 밝기), lowest: 카메라가 되는 가장 낮은 칸, stepEv: 한 칸의 크기 */
+        fun next(now: Int, lowest: Int, stepEv: Float, l: Light): Int {
+            if (stepEv <= 0f || lowest >= 0) return 0
+            val by = maxOf(1, Math.round(STEP_EV / stepEv)); val floor = maxOf(lowest, Math.round(LOWEST_EV / stepEv))
+            return when {
+                l.mean > TOO_BRIGHT || (l.blown > TOO_BLOWN && l.mean > TOO_DARK + 15f) -> now - by
+                l.mean < TOO_DARK || (l.blown < OK_BLOWN && l.mean < TOO_DARK + 20f) -> now + by
+                else -> now
+            }.coerceIn(floor, 0)
+        }
+    }
+}
+
 /** 12/30 전신 확인: 머리부터 발까지 다 보이면 FULL. 태블릿 안에서만 계산해요 */
 class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
     private val detector = PoseDetection.getClient(PoseDetectorOptions.Builder().setDetectorMode(PoseDetectorOptions.STREAM_MODE).build())
@@ -21,6 +60,7 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
     override fun analyze(proxy: ImageProxy) {
         val img = proxy.image
         if (img == null) { proxy.close(); return }
+        runCatching { light = Light.measure(proxy) }
         val deg = proxy.imageInfo.rotationDegrees
         val w = if (deg % 180 == 0) proxy.width else proxy.height
         val h = if (deg % 180 == 0) proxy.height else proxy.width
@@ -30,6 +70,10 @@ class BodyCheck(private val onResult: (Body) -> Unit) : ImageAnalysis.Analyzer {
                 .addOnCompleteListener { proxy.close() }
         }.onFailure { proxy.close() }
     }
+
+    /** 지금 화면 밝기 (카메라 밝기를 맞출 때 씀) */
+    @Volatile var light: Light? = null
+        private set
 
     /** 마지막으로 전신이 보인 자리 [코 세로, 발목 세로, 가운데 가로] (0~1). 사진을 아이 쪽으로 자를 때 씀 */
     @Volatile var spot: FloatArray? = null
