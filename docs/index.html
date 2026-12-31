@@ -3508,7 +3508,7 @@ async function certModal(id){
         <span class="muted">날짜</span><input type="date" id="ctD" value="${st.day}"> <span class="muted">신청인</span><select id="ctA"><option value="">빈칸</option>${[R.s.mom, R.s.dad].filter(Boolean).map(n => `<option ${n === st.app ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       <div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start"><div>
         <table style="width:100%"><tr><th>달</th><th>금액</th><th>어떻게 나온 금액인지</th></tr>${R.L.map(x => `<tr style="${!x.use ? 'opacity:.35' : !x.done ? 'background:#fff7ed' : ''}"><td style="white-space:nowrap"><b>${x.i}월</b></td><td><input type="number" step="1000" min="0" data-a="${x.m}" value="${x.val || ''}" placeholder="-" ${x.use ? '' : 'disabled'} style="width:96px;text-align:right"></td><td style="font-size:12.5px;line-height:1.45">${x.lv === 'split' ? '<span class="tag t-ok">나눔</span> ' : ''}${esc(x.why)}${x.use && x.lv === 'check' ? `<div style="margin-top:4px">${x.done ? '<b style="color:var(--ok)">확인함</b>' : `${x.guess && !x.val ? `<button class="btn small ghost" data-g="${x.m}">${won(x.guess)}원으로</button> ` : ''}<button class="btn small" data-ok="${x.m}">${x.val ? won(x.val) + '원 맞아요' : '이 달은 0원이에요'}</button>`}</div>` : ''}</td></tr>`).join('')}
-        <tr><td><b>합계</b></td><td style="text-align:right"><b>${won(D.total)}원</b></td><td></td></tr></table></div>
+        <tr><td><b>합계</b></td><td style="text-align:right"><b>${won(D.total)}원</b></td><td>${wait.filter(x => x.val).length > 1 ? `<button class="btn small" id="ctAll">금액이 보이는 ${wait.filter(x => x.val).length}달 모두 맞아요</button>` : ''}</td></tr></table></div>
         <div><canvas id="ctV" style="width:100%;border:1px solid var(--line);background:#fff"></canvas></div></div>
       ${ov.length ? `<div class="card" style="background:#fff1f2;border-color:#fda4af;margin-top:8px;padding:10px"><b>낸 돈보다 많이 적혔어요</b><br>${ov.map(esc).join('<br>')}</div>` : ''}
       <p class="muted" style="margin:8px 0 0">2026년에 낸 수련비부터는 초등 2학년까지(또는 12월 31일에 9세 미만)도 교육비 공제가 돼요. 2025년 분은 초등학교 들어가기 전 달까지예요.</p>
@@ -3519,6 +3519,7 @@ async function certModal(id){
     q('#ctY').onchange = e => { st.year = +e.target.value; draw(); }; q('#ctF').onchange = e => { st.from = +e.target.value; if (st.to < st.from) st.to = st.from; draw(); }; q('#ctT').onchange = e => { st.to = +e.target.value; if (st.from > st.to) st.from = st.to; draw(); };
     q('#ctD').onchange = e => { if (e.target.value) st.day = e.target.value; draw(); }; q('#ctA').onchange = e => { st.app = e.target.value; draw(); };
     r.querySelectorAll('[data-a]').forEach(b => b.onchange = () => edit(b.dataset.a, b.value, true)); r.querySelectorAll('[data-g]').forEach(b => b.onclick = () => edit(b.dataset.g, R.L.find(x => x.m === b.dataset.g).guess, false)); r.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => edit(b.dataset.ok, R.L.find(x => x.m === b.dataset.ok).val, true));
+    if (q('#ctAll')) q('#ctAll').onclick = () => { wait.filter(x => x.val).forEach(x => st.ed[x.m] = { a: x.val, ok: true, fp: x.fp }); draw(); };
     q('#ctC').onclick = closeModal; q('#ctL').onclick = certPick;
     q('#ctG').onclick = async e => { const btn = e.target; btn.disabled = true; btn.textContent = '저장 중…';
       try { // 누르는 순간 기록에서 처음부터 다시 계산해서 화면과 같은지 봐요
