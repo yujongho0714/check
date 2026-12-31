@@ -6,11 +6,14 @@
 const add = (m, n) => { let [y, q] = m.split('-').map(Number); q += n; while (q > 12){ q -= 12; y++; } while (q < 1){ q += 12; y--; } return `${y}-${String(q).padStart(2, '0')}`; };
 const num = v => v == null || v === '' || isNaN(v) ? null : Math.round(+v);
 const OTHER = /도복|심사비|단증|승품|승단|국기원|특강|차량비|차비|보호대|티셔츠|띠값만|시합|대회|줄넘기 ?(구매|값)|교재/;
+export const NEG = /미납(?!\s*(?:결제|완료|정리))|미결제|미완료|안\s*냄|안\s*냈|못\s*냄/;
+/* 「9/10 입금」은 9월 10일인지 9 · 10월분인지 알 수 없어요. 이런 글로는 달을 정하지 않아요 */
+export const vague = t => /(?:^|[^\d월])\d{1,2}\s*\/\s*\d{1,2}(?![\d월])/.test(String(t || '').replace(/\d{2,4}\/\d{1,2}\/\d{1,2}/g, ''));
 const MULTI = /달\s*치|개월|까지|\d\s*[,·./~-]\s*\d+\s*월|\d{1,2}\s*월\s*[,·./~-]?\s*\d{1,2}\s*월/;
 
 /* 비고에서 몇 월분을 낸 것인지 읽기. 「8월에 완료」는 8월에 냈다는 뜻이라 8월분이 아니에요 */
 export function noteMonths(txt, ym){
-  const t = String(txt || '').replace(/\s+/g, ''), y = +ym.slice(0, 4), m = +ym.slice(5), out = new Set(); if (!t) return [];
+  const t = String(txt || '').replace(/(^|[^\d월])\d{1,2}\s*\/\s*\d{1,2}(?![\d월])/g, '$1').replace(/\s+/g, ''), y = +ym.slice(0, 4), m = +ym.slice(5), out = new Set(); if (!t) return [];
   const put = v => { if (!(v >= 1 && v <= 12)) return; let yy = y; if (v < m - 6) yy++; else if (v > m + 6) yy--; out.add(`${yy}-${String(v).padStart(2, '0')}`); };
   const range = (a, b) => { let k = 0; for (let v = a; k++ < 12; v = v % 12 + 1){ put(v); if (v === b) break; } };
   // 「12월까지」 = 이 달부터 12월까지. 이미 지난 달이면(12월 시트의 「11월까지 완료」) 새로 낸 달이 아니라서 안 늘려요
@@ -36,12 +39,12 @@ export function noteMonths(txt, ym){
 export function splitFamily({ fam, months, row, fee, due, on, name }){
   const cells = {}, pays = [], K = (id, m) => id + '|' + m, ml = m => `${+m.slice(5)}월`, w = n => n.toLocaleString('ko-KR');
   const set = (id, m, o) => { const k = K(id, m); if (cells[k]) throw new Error('같은 칸에 두 번 넣으려고 했어요: ' + k); cells[k] = o; };
-  for (const id of fam) for (const m of months){ const r = row(m, id) || {}, a = num(r.amount); if (a > 0) pays.push({ id, m, amt: a, date: r.paid || '', note: r.note || '', ms: [...new Set([m, ...noteMonths(r.note, m)])], link: [], parts: [], left: 0 }); }
+  for (const id of fam) for (const m of months){ const r = row(m, id) || {}, a = num(r.amount); if (a > 0) pays.push({ id, m, amt: a, date: r.paid || '', note: r.note || '', off: !!(r.skip || r.removed), ms: [...new Set([m, ...noteMonths(r.note, m)])], link: [], parts: [], left: 0 }); }
   const payAt = (id, m) => pays.find(p => p.id === id && p.m === m), real = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
   const famPaid = m => fam.some(id => (row(m, id) || {}).paid);
   // 금액 없이 「냄」으로만 된 칸이 어느 돈에 들어 있는지 찾기
   const loose = [];
-  for (const id of fam) for (const m of months){ if (payAt(id, m)) continue; const r = row(m, id) || {}; if (r.removed || (r.skip && !r.paid)) continue;
+  for (const id of fam) for (const m of months){ if (payAt(id, m)) continue; const r = row(m, id) || {}; if (r.removed || (r.skip && !r.paid) || (!r.paid && NEG.test(r.note || ''))) continue;   // 뺀 아이 · 휴관 · 「미납」이라고 적힌 아이는 남의 돈을 나눠 받지 않아요
     const said = pays.some(p => p.id === id && p.ms.includes(m)); const cov = !r.paid && famPaid(m) && on(m, id);
     if (!r.paid && !cov && !said) continue;
     const own = noteMonths(r.note, m);
@@ -64,13 +67,19 @@ export function splitFamily({ fam, months, row, fee, due, on, name }){
     }
     else if (sum(fe) === p.amt){ v = fe; why = all; }
     else if (sum(du) === p.amt && du.every(x => x > 0)){ v = du; why = all + ' (결석 차감 뺀 금액)'; }
-    else if (kids === 1 && p.amt % C.length === 0 && Math.abs(p.amt / C.length - sum(fe) / C.length) <= 15000){ v = C.map(() => p.amt / C.length); why = all + ' (똑같이)'; }
+    else if (kids === 1 && p.amt % C.length === 0 && Math.abs(p.amt / C.length - sum(fe) / C.length) <= 15000){ v = C.map(() => p.amt / C.length); lv = 'check'; why = all + `. 원비 합계 ${w(sum(fe))}원과 달라서 똑같이 나눠 봤어요. 차감한 달이 있으면 고쳐 주세요`; }
     else if (p.amt <= F0 * 1.15 && p.amt >= F0 * .7){ v = [p.amt, ...p.link.map(() => 0)]; lv = 'check'; why = `${name(p.id)} ${ml(p.m)} 칸에 한 명 한 달치(${w(p.amt)}원)만 적혀 있어요`; }
     else { lv = 'check'; const d = p.amt - sum(fe);
       if (Math.abs(d) <= C.length * 30000){ const e = Math.trunc(d / C.length / 1000) * 1000; v = fe.map(x => x + e); v[0] += p.amt - sum(v); why = `${all}. 원비 합계 ${w(sum(fe))}원과 ${w(Math.abs(d))}원 달라요`; }
       else { let rest = p.amt; v = fe.map(x => { const q = Math.min(x, rest); rest -= q; return q; }); left = rest; why = `${all}. 금액이 원비와 맞지 않아요`; } }
     if (v.some(x => x < 0)){ v = C.map((_, i) => i ? 0 : p.amt); left = 0; lv = 'check'; }
     if (OTHER.test(p.note)){ lv = 'check'; why += ` · 비고 「${p.note}」 (수련비가 아닌 돈이 섞였을 수 있어요)`; }
+    const stop = x => { lv = 'check'; why += ' · ' + x; };
+    if (p.off) stop('휴관 · 면제나 명단에서 뺀 달인데 금액이 있어요');
+    if (NEG.test(p.note)) stop(`비고에 「${p.note}」라고 적혀 있어요`);
+    if (vague(p.note) && C.length > 1) stop(`비고 「${p.note}」가 날짜인지 몇 월분인지 알 수 없어요`);
+    const gone = p.ms.filter(m => !C.some(c => c.id === p.id && c.m === m)); if (gone.length && C.length > 1) stop(`비고에 적힌 ${gone.map(ml).join(', ')}이 빠졌어요`);
+    for (const c of p.link){ const r = row(c.m, c.id) || {}; if (OTHER.test(r.note || '') && !/시트에 「/.test(r.note)) stop(`${who(c)} 비고 「${r.note}」`); if (NEG.test(r.note || '')) stop(`${who(c)} 비고에 「${r.note}」`); if (real(r.paid) && real(p.date) && r.paid !== p.date && r.paid !== `${c.m}-01` && p.date !== `${p.m}-01`) stop(`${who(c)} 납입일이 ${r.paid}로 달라요`); }
     if (!p.date){ lv = 'check'; why += ' · 납입일이 비어 있어요'; }
     if (sum(v) + left !== p.amt) throw new Error(`나눈 합계가 낸 돈과 달라요 (${K(p.id, p.m)})`);
     p.left = left; C.forEach((c, i) => { p.parts.push({ ...c, amt: v[i] });

@@ -1,7 +1,7 @@
 /* © 2026 유종호 (용인대 정도 태권도 2관). All rights reserved.
    12/31 수련비 엑셀 가져오기 — 읽고 따지는 부분만. 저장은 하지 않아요.
    한 줄 = 한 아이. 같은 이름이 둘이면 절대 합치지 않고 「누구 줄인지」 물어봐요. */
-import { noteMonths } from './cert.js';
+import { noteMonths, vague } from './cert.js?v=2';
 
 const PAYW = /완료|결제|납부|납입|입금|완납|선납|이체/, NEG = /미납(?!\s*(결제|완료|정리))|미결제|미완료|안\s*냄|안\s*냈|못\s*냄|안\s*함/, REST = /퇴관|퇴원|휴관|휴원|이사|1관으로|무료|면제/, DED = /독감|감기|병결|여행|결석|차감|골절|수술|입원|부상/;
 const p2 = n => String(n).padStart(2, '0'), nm = t => String(t || '').replace(/\s+/g, ''), prev = m => { let [y, q] = m.split('-').map(Number); if (--q < 1){ q = 12; y--; } return `${y}-${p2(q)}`; };
@@ -40,8 +40,11 @@ export function readRows(XLSX, t, H){
 /* 이름 → 원생. 확실할 때만 id, 아니면 ask */
 function who(r, sameN, H, picks){
   const c = H.students.filter(s => nm(s.name) === r.bare); if (!c.length) return { miss: true };
-  const pk = picks[`${r.bare}#${sameN.length}#${sameN.indexOf(r)}`]; if (pk === 'none') return { none: true }; if (pk && c.some(s => s.id === pk)) return { id: pk };
-  if (c.length === 1 && sameN.length === 1) return { id: c[0].id };
+  const pk = picks[`${r.mm}#${r.line}`];   // 고른 것은 그 달 그 줄에만
+  if (pk === 'none') return { none: true }; if (pk && c.some(s => s.id === pk)) return { id: pk };
+  if (c.length === 1 && sameN.length === 1){ const s = c[0], tagAge = r.tag && r.mm.slice(0, 4) === H.now.slice(0, 4) ? H.ageOf(r.tag) : 0;
+    const bad = s.joinedMonth && s.joinedMonth > r.mm ? `입관은 ${s.joinedMonth}이에요` : s.status === 'LEFT' && s.leftMonth && s.leftMonth < r.mm ? `${s.leftMonth}에 퇴관했어요` : tagAge && H.ageKey(s) && H.ageKey(s) !== tagAge ? `학년이 달라요 (엑셀 ${r.tag})` : '';
+    return bad ? { ask: [s.id], bad } : { id: s.id }; }
   let v = c; if (r.tag){ const g = c.filter(s => H.gradeOf(s) === r.tag || s.grade === r.tag || (H.ageOf(r.tag) && H.ageKey(s) === H.ageOf(r.tag))); if (g.length === 1 && sameN.filter(x => x.tag === r.tag).length === 1) return { id: g[0].id }; if (g.length) v = g; }
   if (sameN.length === 1){ const live = v.filter(s => !(s.status === 'LEFT' && (!s.leftMonth || s.leftMonth < r.mm)) && !(s.joinedMonth && s.joinedMonth > r.mm)); if (live.length === 1) return { id: live[0].id }; }
   return { ask: v.map(s => s.id) };
@@ -50,20 +53,24 @@ function who(r, sameN, H, picks){
 /* 계획 세우기. 돌려주는 값: months[달].rows[id] = 적을 내용 · ask · miss · left(지난달 날짜 남은 줄) · tot */
 export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
   const all = {}, use = tables.filter(t => useMonths.has(t.month)); tables.forEach(t => { if (useMonths.has(t.month) || use.some(u => prev(u.month) === t.month)) all[t.month] = readRows(XLSX, t, H); });
-  const recs = {}, extra = {}, ask = new Map(), miss = new Map(), left = [], twice = [], tot = {}, wkSet = {}, demo = new Set(), notDemo = new Set();
+  const recs = {}, extra = {}, ask = new Map(), miss = new Map(), left = [], twice = [], odd = [], tot = {}, wkSet = {}, demo = new Set(), notDemo = new Set();
   const addX = (mm, id, o) => { const e = ((extra[mm] = extra[mm] || {})[id] = extra[mm][id] || { notes: [] }); if (o.note) e.notes.push(o.note); if (o.paid && !e.paid) e.paid = o.paid; };
   const famRoot0 = new Map(); H.fams.forEach((g, i) => g.forEach(k => famRoot0.set(k.id, 'f' + i)));
   for (const t of use){
-    const mm = t.month, L = all[mm], R = recs[mm] = {}, before = all[prev(mm)] || null, order = [], T = tot[mm] = { rows: L.length, put: 0, miss: 0, ask: 0, none: 0, amt: 0, amtPut: 0, amtOut: 0 };
+    const mm = t.month, L = all[mm], R = recs[mm] = {}, before = all[prev(mm)] || null, order = [], T = tot[mm] = { rows: L.length, put: 0, odd: 0, miss: 0, ask: 0, none: 0, amt: 0, amtPut: 0, amtOut: 0 };
     for (const r of L){ T.amt += r.amt || 0;
-      const same = L.filter(x => x.bare === r.bare), w = who(r, same, H, picks), text = [r.hv, r.dTxt, r.pTxt, r.cTxt].filter(Boolean).join(' ');
+      const same = L.filter(x => x.bare === r.bare), w = who(r, same, H, picks), key = `${mm}#${r.line}`, text = [r.hv, r.dTxt, r.pTxt, r.cTxt].filter(Boolean).join(' ');
       if (!w.id){ T.amtOut += r.amt || 0; if (w.miss){ T.miss++; miss.set(r.name, [...(miss.get(r.name) || []), mm]); } else if (w.none) T.none++;
-        else { T.ask++; const k = `${r.bare}#${same.length}#${same.indexOf(r)}`, o = ask.get(k) || { key: k, name: r.name, nth: same.indexOf(r) + 1, of: same.length, c: w.ask, seen: [] }; o.seen.push({ mm, line: r.line, date: r.date, amt: r.amt, text, wk: r.wk, wd: r.wd }); ask.set(k, o); } continue; }
+        else T.ask++; }
+      if (w.ask || picks[key]) ask.set(key, { key, mm, line: r.line, name: r.name, tag: r.tag, nth: same.indexOf(r) + 1, of: same.length, bad: w.bad || '', pick: picks[key] || '', c: H.students.filter(s => nm(s.name) === r.bare).map(s => s.id), date: r.date, amt: r.amt, text, wk: r.wk, wd: r.wd });
+      if (!w.id) continue;
       const id = w.id; if (R[id]){ twice.push({ mm, name: r.name, line: r.line }); T.ask++; T.amtOut += r.amt || 0; continue; }   // 한 아이에게 두 줄이 가면 두 번째 줄은 안 넣어요
       let st = 'unpaid', pd = r.date, am = r.amt, old = false;
       const word = (r.dTxt && !/^[xX×]$/.test(r.dTxt)) || (r.pTxt && !/^[xX×]$/.test(r.pTxt)) || /^완/.test(r.cTxt) || PAYW.test(r.hv) || /\d{1,2}월?까지/.test(r.hv);
       // 지난달 시트를 복사하고 날짜를 안 지운 줄: 날짜만 있고 금액 · 완료 글이 없고, 그 날짜가 지난달 이전이고, 지난달 시트에도 같은 날짜
       if (r.date && !r.amt && !word && r.date < `${mm}-01`){ const b = before && before.filter(x => x.bare === r.bare && x.date === r.date); if (!before || b.length) old = true; }
+      // 「미납」인데 날짜나 금액도 있는 줄: 어느 쪽이 맞는지 몰라서 넣지 않아요
+      if (NEG.test(text) && (r.date || r.amt)){ odd.push({ mm, line: r.line, name: r.name, why: `「${text}」인데 ${[r.date, r.amt ? r.amt.toLocaleString('ko-KR') + '원' : ''].filter(Boolean).join(' ')}도 적혀 있어요` }); T.odd++; T.amtOut += r.amt || 0; continue; }
       if (old){ left.push({ mm, id, name: r.name, date: r.date, line: r.line }); pd = ''; if (REST.test(text)) st = 'skip'; }
       else if (r.date || r.amt) st = 'paid';
       else if (NEG.test(text)) st = 'unpaid';
@@ -73,14 +80,15 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       const nx = !pd && r.hv.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일[^\d]*([\d,]{5,})/); if (nx && st === 'unpaid' && !old){ st = 'paid'; pd = H.normPayDate(`${nx[1]}/${nx[2]}`, mm); am = +nx[3].replace(/\D/g, ''); }
       let hold = false; if (st === 'unpaid' && !old && r.red){ st = 'skip'; hold = true; }
       if (t === use[use.length - 1]) (r.fill === 'A5A5A5' ? demo : notDemo).add(id);
-      order.push({ id, fill: r.fill && !/^(FFFFFF|A5A5A5)$/.test(r.fill) && !r.fillRed ? r.fill : '', blank: r.blank });
-      const note = [hold ? '휴관 (엑셀에 빨간색 칠)' : '', r.hv, r.dTxt && r.dTxt !== r.hv ? `납입일 칸: ${r.dTxt}` : '', r.pTxt && r.pTxt !== r.hv ? `납입비 칸: ${r.pTxt}` : '', r.cTxt ? `카/계 칸: ${r.cTxt}` : ''].filter(Boolean).join(' · ');
+      order.push({ id, fill: r.fill && !/^(FFFFFF|A5A5A5)$/.test(r.fill) && !r.fillRed ? r.fill : '', blank: r.blank, neg: NEG.test(text), line: r.line, name: r.name });
+      const note = [hold ? '휴관 (엑셀에 빨간색 칠)' : '', r.hv, r.dTxt && r.dTxt !== r.hv ? `납입일 칸: ${r.dTxt}` : '', r.pTxt && r.pTxt !== r.hv ? `납입비 칸: ${r.pTxt}` : '', r.cTxt ? `카/계 칸: ${r.cTxt}` : '', st === 'paid' && !pd && r.amt ? '납입일 칸 빈칸' : ''].filter(Boolean).join(' · ');
       R[id] = { st, paid: st === 'paid' ? (pd || `${mm}-01`) : '', method: r.meth, amount: st === 'paid' ? am : null, note, name: r.name, line: r.line }; T.put++; T.amtPut += r.amt || 0; if (st === 'paid' && r.amt && am !== r.amt) throw new Error('금액이 바뀌었어요: ' + r.name); wkSet[id] = r;
-      if (!NEG.test(text) && st === 'paid' && !DED.test(text)) noteMonths(text, mm).forEach(x => { if (x !== mm) addX(x, id, { paid: pd || `${mm}-01`, note: `${+mm.slice(5)}월 시트에 「${text}」` }); });
+      if (!NEG.test(text) && st === 'paid' && !DED.test(text) && !vague(text)) noteMonths(text, mm).forEach(x => { if (x !== mm) addX(x, id, { paid: pd || `${mm}-01`, note: `${+mm.slice(5)}월 시트에 「${text}」` }); });
       if (H.noteDed(r.hv)){ const dm = r.hv.replace(/\s+/g, '').match(/(\d{1,2})월에?차감/); if (dm && +dm[1] >= 1 && +dm[1] <= 12){ const mo = +dm[1], tgt = `${mo < +mm.slice(5) - 6 ? +mm.slice(0, 4) + 1 : +mm.slice(0, 4)}-${p2(mo)}`; if (tgt !== mm) addX(tgt, id, { note: `[차감 대상] ${+mm.slice(5)}월 비고: ${r.hv}` }); } }
     }
-    const fr = new Map(famRoot0); order.forEach((o, x) => { if (x && o.fill && order[x - 1].fill === o.fill){ const q = order[x - 1].id, a0 = fr.get(q) || 'c' + q; if (!fr.has(o.id)) fr.set(o.id, a0); if (!fr.has(q)) fr.set(q, fr.get(o.id)); } });
-    order.forEach(o => { const rc = R[o.id]; if (rc.st !== 'unpaid' || !o.blank) return; const f = fr.get(o.id); if (!f) return;
+    // 형제는 원생 명단의 형제만. 같은 색 이웃 줄은 형제로 정하지 않고 알려만 줘요
+    const fr = famRoot0; order.forEach((o, x) => { const q = order[x - 1]; if (!q || !o.fill || q.fill !== o.fill || o.line - q.line !== 1 || (fr.has(o.id) && fr.get(o.id) === fr.get(q.id))) return; const a = R[o.id], b = R[q.id]; if ((o.blank && !o.neg && a.st === 'unpaid' && b.st === 'paid') || (q.blank && !q.neg && b.st === 'unpaid' && a.st === 'paid')) odd.push({ mm, line: o.line, name: `${q.name} · ${o.name}`, why: '같은 색이라 형제 같은데 원생 명단에는 형제가 아니에요. 빈칸인 아이는 냄으로 안 넣었어요' }); });
+    order.forEach(o => { const rc = R[o.id]; if (rc.st !== 'unpaid' || !o.blank || o.neg) return; const f = fr.get(o.id); if (!f) return;
       const payer = order.find(q => q !== o && fr.get(q.id) === f && R[q.id].st === 'paid' && R[q.id].amount !== 0); if (payer){ rc.st = 'paid'; rc.paid = R[payer.id].paid; rc.amount = 0; rc.sib = payer.id; rc.note = [rc.note, `형제 같이 납부 (${R[payer.id].name} 줄)`].filter(Boolean).join(' · '); } });
   }
   // 지금 저장된 것과 견주기
@@ -91,16 +99,18 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       const by = r && r.st === 'paid' ? r : (e && e.paid ? { paid: e.paid, amount: 0, method: '' } : null);
       if (over && r){ o.paid = by ? by.paid : null; o.amount = by && by.amount != null ? by.amount : null; o.method = (by && by.method) || r.method || null; o.note = note || null; o.skip = r.st === 'skip' ? true : null; }
       else { if (by && !cur.paid){ o.paid = by.paid; if (by.amount != null && cur.amount == null) o.amount = by.amount; if (by.method && !cur.method) o.method = by.method; }
+        // 납입일만 있고 금액이 비어 있던 칸은 날짜가 같을 때 금액을 채워요
+        if (r && r.st === 'paid' && r.amount > 0 && cur.paid && cur.amount == null && (cur.paid === r.paid || cur.paid === `${mm}-01`)) o.amount = r.amount;
         if (r && r.method && !cur.method && !o.method) o.method = r.method;
         if (note && !String(cur.note || '').includes(note)) o.note = [note, cur.note].filter(Boolean).join(' · ');
         if (r && r.st === 'skip' && !cur.skip && !cur.paid) o.skip = true; }
       if (r) o.inSheet = true;
       const ch = Object.keys(o).filter(k => (o[k] ?? null) !== (cur[k] ?? null) && !(k === 'inSheet'));
       // 비어 있는 칸만 채우기: 이미 있는 기록이 엑셀과 다르면 알려만 줘요
-      const clash = !over && r && r.st === 'paid' && r.amount > 0 && cur.paid && cur.amount != null && +cur.amount !== r.amount ? { now: +cur.amount, xls: r.amount } : null;
+      const af = 'amount' in o ? o.amount : cur.amount, clash = r && r.st === 'paid' && r.amount > 0 && (af == null || +af !== r.amount) ? { now: af == null ? null : +af, xls: r.amount } : null; if (r && r.st === 'paid' && r.amount > 0){ const T = tot[mm]; T.after = (T.after || 0) + (+af || 0); T.want = (T.want || 0) + r.amount; }
       if (ch.length || (o.inSheet && !cur.inSheet)) rows[id] = o; if (ch.length || clash) diff.push({ mm, id, cur, o, ch, clash, line: r && r.line }); });
     months[mm] = { rows, listed: !!recs[mm] }; });
   // 마지막 검산: 시트 금액 합계 = 넣을 금액 + 못 넣은 금액, 한 아이 한 줄
-  for (const mm in tot){ const T = tot[mm]; if (T.rows !== T.put + T.miss + T.ask + T.none) throw new Error(`${mm} 줄 수가 안 맞아요`); if (T.amt !== T.amtPut + T.amtOut) throw new Error(`${mm} 금액 합계가 안 맞아요`); }
-  return { months, diff, recs, ask: [...ask.values()], miss, left, twice, tot, wkSet, demo: [...demo].filter(i => !notDemo.has(i)) };
+  for (const mm in tot){ const T = tot[mm]; if (T.rows !== T.put + T.miss + T.ask + T.none + T.odd) throw new Error(`${mm} 줄 수가 안 맞아요`); if (T.amt !== T.amtPut + T.amtOut) throw new Error(`${mm} 금액 합계가 안 맞아요`); }
+  return { months, diff, recs, asks: [...ask.values()], ask: [...ask.values()].filter(a => !a.pick), odd, miss, left, twice, tot, wkSet, demo: [...demo].filter(i => !notDemo.has(i)) };
 }
