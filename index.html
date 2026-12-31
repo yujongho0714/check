@@ -289,6 +289,8 @@ if(/[?&]todo=1\b/.test(location.search)) window.__jdBackGuard=true;   // 올인�
 <div id="modalRoot"></div>
 
 <script type="module" onerror="window.__jdNetFail&&window.__jdNetFail('err')">
+import { splitFamily, cellPrint, drawCert, certPdf } from './cert.js?v=1';
+import { readTables, planImport } from './tuimport.js?v=1';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, collectionGroup, Timestamp, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -2555,7 +2557,7 @@ function rFee(p){
       <div class="grow"></div>
       <button class="btn ghost small" id="tuX1">📥 이번 달 엑셀</button>
       <button class="btn ghost small" id="tuXA">📥 전체 달 엑셀</button>
-      <button class="btn small" id="tuReg">원비 등록</button><button class="btn ghost small" id="tuBook">수련비 장부(쓰던 양식)</button><button class="btn ghost small" id="tuRp">회신 엑셀 올리기</button><button class="btn small" id="tuBank">통장 입금 넣기</button><button class="btn small" id="tuAdd">+ 이 달에 원생 넣기</button>
+      <button class="btn small" id="tuReg">원비 등록</button><button class="btn ghost small" id="tuBook">수련비 장부(쓰던 양식)</button><button class="btn ghost small" id="tuRp">회신 엑셀 올리기</button><button class="btn small" id="tuBank">통장 입금 넣기</button><button class="btn small" id="tuAdd">+ 이 달에 원생 넣기</button><button class="btn small" id="tuCert">납입증명서</button>
       <button class="btn ghost small" id="tuImp">📤 엑셀 가져오기</button>
       <button class="btn ghost small" id="tuOld">↪ 예전 수련비 앱 자료</button>
       <button class="btn ghost small" id="tuCfg">⚙️ 설정</button>
@@ -2593,7 +2595,7 @@ function rFee(p){
         <td><select class="tin" data-k="method"><option value=""></option>${METHODS.map(t => `<option ${r.method === t ? 'selected' : ''}>${t}</option>`).join('')}${r.method && !METHODS.includes(r.method) ? `<option selected>${esc(r.method)}</option>` : ''}</select></td>
         <td><input type="number" class="tin" data-k="amount" value="${r.amount ?? ''}" step="1000" placeholder="${x.paid ? '' : won(x.due)}" style="width:92px"></td>
         <td style="min-width:240px">${x.nded ? '<span class="tag t-wait" style="margin-bottom:3px;display:inline-block">차감 대상</span>' : ''}<input type="text" class="tin" data-k="note" value="${esc(r.note || '')}" placeholder="메모" style="width:100%">${x.autoNote ? `<div class="auto">${esc(x.autoNote)}</div>` : ''}</td>
-        <td style="white-space:nowrap">${x.coveredBy ? '' : x.paid ? `<button class="btn small ghost" data-un="1">납부 취소</button>` : x.skip && r.skip ? `<button class="btn small ghost" data-sk="0">면제 취소</button>` : `<button class="btn small" data-pay="1">오늘 납부</button> <button class="btn small ghost" data-sk="1" title="휴관 등으로 이 달은 안 받기">면제</button>`} <button class="btn small ghost" data-rm="1" title="이 달 명단에서만 빼요 (다른 달 · 원생 정보는 그대로)">빼기</button></td>
+        <td style="white-space:nowrap">${x.coveredBy ? '' : x.paid ? `<button class="btn small ghost" data-un="1">납부 취소</button>` : x.skip && r.skip ? `<button class="btn small ghost" data-sk="0">면제 취소</button>` : `<button class="btn small" data-pay="1">오늘 납부</button> <button class="btn small ghost" data-sk="1" title="휴관 등으로 이 달은 안 받기">면제</button>`} <button class="btn small ghost" data-cert="1" title="교육비 납입증명서 PDF">증명서</button> <button class="btn small ghost" data-rm="1" title="이 달 명단에서만 빼요 (다른 달 · 원생 정보는 그대로)">빼기</button></td>
       </tr>`; }).join('') || '<tr><td colspan="14" class="muted">해당하는 원생이 없어요</td></tr>'}
     </table></div>`; });
   const go = mm => { TU.month = mm; render(); };
@@ -2637,7 +2639,8 @@ function rFee(p){
     r2.querySelector('#taC').onclick = closeModal; };
   $('#tuX1').onclick = () => { exportBook([tuSheet(m, C)], `tuition_${m}.xlsx`); };
   $('#tuXA').onclick = () => { exportBook([...months.filter(x => x <= thisMonth() || TU.docs[x]).reverse().map(x => tuSheet(x, C)), unpaidSheet(tuUnpaid(C, true))], `tuition_all_${today().replace(/-/g, '')}.xlsx`); };
-  $('#tuImp').onclick = () => tuImportXlsx(m);
+  $('#tuImp').onclick = () => tuImportXlsx();
+  $('#tuCert').onclick = () => certPick(); p.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => certModal(b.closest('tr').dataset.id));
   p.querySelectorAll('[data-miss]').forEach(b => b.onclick = () => { const k = S.students.find(x => x.id === b.dataset.miss); if (k) tuAddModal(k, b.dataset.mf, m); });
   $('#tuReg').onclick = feeRegModal; $('#tuBook').onclick = tuBookXlsx; $('#tuRp').onclick = replyImport; $('#tuBank').onclick = bankImport;
   $('#tuOld').onclick = tuImportOld;
@@ -3378,22 +3381,12 @@ async function tuApply(m, recs, label){
   if (Object.keys(rows).length) await setDoc(doc(db, 'tuition', m), { rows, ...(label === 'listed' ? { listed: true } : {}) }, { merge: true });
   return { hit, miss };
 }
-/* 12/4 수련비 엑셀 가져오기 (월별 시트 전부) — 엑셀에 적힌 그대로 기록해요
+/* 12/4 수련비 엑셀 가져오기 규칙 (12/31부터는 tuimport.js 가 이 규칙으로 읽어요)
    · 납입일(날짜) 또는 납입비(숫자)가 있으면 납부 · 납입일/납입비 칸에 「완료」「12월까지 완료」처럼 글이 있어도 납부
    · 비고에 「12월까지」「10,11 결제」「8,10,11,12월 결제완료」가 있으면 그 달들도 납부로
    · 비고 · 납입일/납입비 칸의 글은 모두 비고에 그대로 남겨요 · 독감 · 여행 · 결석이 적혀 있으면 「차감 대상」
    · 「독감 12월에 차감해야함」처럼 다른 달을 적으면 그 달 비고 맨 앞에도 적어요
    · 휴관 · 퇴관 · 면제가 적힌 달은 면제 */
-const TU_PAYW = /완료|결제|납부|납입|입금|완납|선납|이체/, TU_NEG = /미납|미결제|미완료|안\s*냄|안\s*냈|못\s*냄|안\s*함/, TU_REST = /퇴관|퇴원|휴관|휴원|이사|1관으로|무료|면제/;
-function tuNoteMonths(txt, ym){
-  const t = String(txt || '').replace(/\s+/g, ''), y = +ym.slice(0, 4), m = +ym.slice(5), out = new Set(), wrap = v => v < m - 6 ? v + 12 : v;
-  const put = v => out.add(v > 12 ? `${y + 1}-${pad(v - 12)}` : `${y}-${pad(v)}`); let mt;
-  const re1 = /(\d{1,2})월?까지/g; while ((mt = re1.exec(t))){ const e = +mt[1]; if (e >= 1 && e <= 12) for (let q = m; q <= wrap(e); q++) put(q); }
-  const re2 = /((?:\d{1,2}월?[,·.~\-/]?)+)분?(?:결제|완료|납부|납입|입금|완납|선납|이체)/g;
-  while ((mt = re2.exec(t))){ mt[1].replace(/월/g, ',').split(/[,·./]/).filter(Boolean).forEach(tok => { const rg = tok.split(/[~\-]/).map(Number).filter(n => n >= 1 && n <= 12);
-    if (rg.length === 1) put(wrap(rg[0])); else if (rg.length >= 2) for (let q = wrap(rg[0]); q <= wrap(rg[rg.length - 1]); q++) put(q); }); }
-  return [...out];
-}
 function tuSheetMonths(names){
   // 시트 이름 → 달. 「12월수련비」처럼 해가 없으면 앞 시트(최신 → 예전 순서)에서 이어서 해를 정해요
   let ly = 0, lm = 0; return names.map(n => {
@@ -3403,127 +3396,139 @@ function tuSheetMonths(names){
     else { const m2 = n.match(/(\d{1,2})\s*월/); if (!m2 || !ly) return ''; mo = +m2[1]; const yx = n.match(/\((20\d{2})\)/); y = yx ? +yx[1] : (mo < lm ? ly : ly - 1); }
     ly = y; lm = mo; return `${y}-${pad(mo)}`; });
 }
-// 12/15 가져올 달 고르기 (prompt 창 대신 — 브라우저에서 prompt가 막히거나 '12월'처럼 쓰면 조용히 멈추던 문제)
-function tuImportPick(tables){
-  return new Promise(res => {
-    const ms = tables.map(t => t.month), years = [...new Set(ms.map(m => m.slice(0, 4)))].sort().reverse();
-    const sel = new Set(ms.filter(m => m.slice(0, 4) === thisMonth().slice(0, 4)));
-    if (!sel.size) ms.slice(-3).forEach(m => sel.add(m));
-    const r = modal(`<h2>수련비 엑셀 가져오기</h2><p class="muted" style="margin-top:0">엑셀에서 ${ms.length}개 달을 찾았어요. 가져올 달을 누르세요. 가져온 달은 엑셀 명단에 있는 원생만 그 달 수련비 대상이 돼요.</p>
-      <div class="row" style="gap:6px;margin-bottom:8px"><button class="btn small ghost" data-q="y">올해</button><button class="btn small ghost" data-q="3">최근 3개월</button><button class="btn small ghost" data-q="1">이번 달만</button><button class="btn small ghost" data-q="a">전체</button><button class="btn small ghost" data-q="0">모두 해제</button></div>
-      <div id="tiL" style="max-height:40vh;overflow:auto"></div>
-      <div style="margin-top:10px"><label class="row" style="gap:6px"><input type="radio" name="tio" value="0" checked> 비어 있는 칸만 채우기 (이미 넣은 기록은 그대로)</label>
-      <label class="row" style="gap:6px"><input type="radio" name="tio" value="1"> 엑셀 내용으로 덮어쓰기 (고른 달의 납부 · 비고를 엑셀 기준으로)</label></div>
-      <div class="row" style="margin-top:12px"><span class="muted" id="tiN"></span><div class="grow"></div><button class="btn ghost" id="tiC">취소</button><button class="btn" id="tiGo">가져오기</button></div>`);
-    const draw = () => { r.querySelector('#tiL').innerHTML = years.map(y => `<div style="margin:6px 0"><b style="display:inline-block;width:56px">${y}년</b>${ms.filter(m => m.startsWith(y)).map(m => `<button class="pill ${sel.has(m) ? 'on' : ''}" data-tm="${m}" style="margin:2px">${+m.slice(5)}월</button>`).join('')}</div>`).join('');
-      r.querySelector('#tiN').textContent = `${sel.size}개 달 선택`; };
-    draw();
-    r.querySelector('#tiL').onclick = e => { const b = e.target.closest('[data-tm]'); if (!b) return; sel.has(b.dataset.tm) ? sel.delete(b.dataset.tm) : sel.add(b.dataset.tm); draw(); };
-    r.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = b.dataset.q; sel.clear();
-      (q === 'a' ? ms : q === 'y' ? ms.filter(m => m.slice(0, 4) === thisMonth().slice(0, 4)) : q === '3' ? ms.slice(-3) : q === '1' ? ms.filter(m => m === thisMonth()) : []).forEach(m => sel.add(m)); draw(); });
-    r.querySelector('#tiC').onclick = () => { closeModal(); res(null); };
-    r.querySelector('#tiGo').onclick = () => { if (!sel.size) return toast('달을 골라 주세요'); const over = r.querySelector('input[name=tio]:checked').value === '1'; closeModal(); res({ months: new Set(sel), over }); };
-  });
-}
-function tuImportXlsx(m){
+/* 12/31 수련비 엑셀 가져오기 — 저장하기 전에 무엇이 어떻게 바뀌는지 먼저 보여 줘요. 따지는 부분은 tuimport.js
+   · 같은 이름이 두 줄이면 합치지 않고 누구 줄인지 물어봐요 · 지난달 날짜가 지워지지 않은 줄은 냄으로 안 넣어요
+   · 저장 전 값을 tuitionBak 에 남겨 되돌릴 수 있고, 저장 뒤 다시 읽어 하나씩 맞춰 봐요 */
+function tuImportXlsx(){
   const f = document.createElement('input'); f.type = 'file'; f.accept = '.xlsx,.xls,.csv';
   f.onchange = async () => { const file = f.files[0]; if (!file) return;
-    try {
-      toast('엑셀 읽는 중…');
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, cellStyles: true });
-      const sm = tuSheetMonths(wb.SheetNames), tables = [], seen = new Set();
-      wb.SheetNames.forEach((n, k) => { const month = sm[k]; if (!month || seen.has(month)) return;
-        const a = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
-        for (let i = 0; i < Math.min(a.length, 15); i++){ const h = a[i].map(x => String(x).replace(/\s+/g, '')); const ni = h.findIndex(x => /^(관원명|이름|성명|원생명?|수련생)$/.test(x));
-          if (ni >= 0 && h.some(x => /납입|납부|입금|카\/?계/.test(x))){ tables.push({ sheet: n, month, a, i, h, ni, ws: wb.Sheets[n] }); seen.add(month); break; } } });
-      if (!tables.length) return toast('이름·납입일 칸이 있는 수련비 시트를 못 찾았어요');
-      tables.sort((x, y) => x.month.localeCompare(y.month));
-      const pick = await tuImportPick(tables); if (!pick) return;
-      const use = tables.filter(t => pick.months.has(t.month)); if (!use.length) return toast('고른 달이 없어요');
-      const over = pick.over; toast(`${use.length}개 달 가져오는 중…`);
-      const recs = {};   // month → id → rec
-      const extra = {};  // month → id → {paid?, notes:[]}
-      const add = (mm, id, o) => { const e = ((extra[mm] = extra[mm] || {})[id] = extra[mm][id] || { notes: [] }); if (o.note) e.notes.push(o.note); if (o.paid && !e.paid) e.paid = o.paid; if (o.ded) e.ded = true; };
-      const miss = new Set(), cnt = {}, wkSet = {}, demoIds = new Set(), notDemo = new Set(), fams0 = familyGroups(S.students);
-      for (const t of use){
-        const { a, i, h, ni } = t, col = re => h.findIndex(x => re.test(x)), mm = t.month;
-        const ci = { days: col(/수업일수|횟수/), wd: col(/수업요일|^요일/), paid: col(/납입일|납부일|입금일|결제일/), method: col(/카\/?계|결제방법|방법|수단/), amount: col(/납입비|납입액|납부액|입금액|^금액/), note: col(/비고/) };
-        const R = recs[mm] = {}; cnt[mm] = 0;
-        // 12/4 칸 색: 빨강 · 분홍 = 그 달 휴관(미납 계산에서 빼요) · 회색 이름 = 시범단 · 같은 색 이웃 줄 = 형제
-        const ws = t.ws, rg = ws && ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s: { r: 0, c: 0 } };
-        const fillAt = (ri, c) => { if (c < 0 || !ws) return ''; const cell = ws[XLSX.utils.encode_cell({ r: rg.s.r + ri, c: rg.s.c + c })]; const f = cell && cell.s && cell.s.fgColor; return f && f.rgb ? String(f.rgb).slice(-6).toUpperCase() : ''; };
-        const isRedF = x => { if (!x) return false; const r0 = parseInt(x.slice(0, 2), 16), g0 = parseInt(x.slice(2, 4), 16), b0 = parseInt(x.slice(4, 6), 16); return r0 >= 200 && r0 - g0 >= 30 && b0 >= g0 - 30 && b0 <= r0 + 5; };
-        const order = [];
-        a.slice(i + 1).forEach((r, ri0) => { const ri = i + 1 + ri0;
-          const name = String(r[ni] || '').trim(); if (!name || /^(합계|총|계|\d+)$/.test(name)) return;
-          const k = findKid(name.replace(/\(.*?\)/g, '').trim(), (name.match(/\((.*?)\)/) || [])[1] || '') || findKid(name, ''); if (!k){ miss.add(name); return; }
-          const dv = ci.paid >= 0 ? r[ci.paid] : '', pv = ci.amount >= 0 ? r[ci.amount] : '', cv = ci.method >= 0 ? r[ci.method] : '', hv = ci.note >= 0 ? String(r[ci.note] || '').trim() : '';
-          const dDate = (typeof dv === 'number' && dv > 30000 && dv < 60000) ? normPayDate(dv, mm) : (typeof dv === 'string' && /\d{1,4}[.\-/]\s*\d{1,2}[.\-/]\s*\d{1,2}/.test(dv) ? normPayDate(dv, mm) : '');
-          const dTxt = !dDate && String(dv).trim() ? String(dv).trim() : '', amt = typeof pv === 'number' && pv > 0 ? Math.round(pv) : (typeof pv === 'string' && /^\s*[\d,]{4,}\s*원?\s*$/.test(pv) ? +pv.replace(/\D/g, '') : null);
-          const pTxt = amt == null && String(pv).trim() ? String(pv).trim() : '';
-          const ctx = String(cv).trim(), meth = METHOD_MAP[ctx] ? METHOD_MAP[ctx] : '', cTxt = ctx && !meth ? ctx : '';
-          const all = [hv, dTxt, pTxt, cTxt].filter(Boolean).join(' ');
-          let st = 'unpaid';
-          if (dDate || amt) st = 'paid';
-          else if (TU_NEG.test(all)) st = 'unpaid';
-          else if (TU_REST.test(all)) st = 'skip';
-          else if ((dTxt && !/^[xX×]$/.test(dTxt)) || (pTxt && !/^[xX×]$/.test(pTxt)) || /^완/.test(cTxt) || TU_PAYW.test(hv) || /\d{1,2}월?까지/.test(hv)) st = 'paid';
-          // 이시아: 「10월 28일 155000」처럼 비고에 날짜 · 금액이 있으면 그걸로
-          let pd = dDate, am = amt; const nx = !pd && hv.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일[^\d]*([\d,]{5,})/);
-          if (nx && st === 'unpaid'){ st = 'paid'; pd = normPayDate(`${nx[1]}/${nx[2]}`, mm); am = +nx[3].replace(/\D/g, ''); }
-          const nameFill = fillAt(ri, ni), blank = !String(dv).trim() && !String(pv).trim();
-          let hold = false; if (st === 'unpaid' && [ni, 0, ci.paid, ci.method, ci.amount].some(c => isRedF(fillAt(ri, c)))){ st = 'skip'; hold = true; }
-          if (t === use[use.length - 1]) (nameFill === 'A5A5A5' ? demoIds : notDemo).add(k.id);
-          order.push({ id: k.id, fill: nameFill && !/^(FFFFFF|A5A5A5)$/.test(nameFill) && !isRedF(nameFill) ? nameFill : '', blank });
-          const noteParts = [hold ? '휴관 (엑셀에 빨간색 칠)' : '', hv, dTxt && dTxt !== hv ? `납입일 칸: ${dTxt}` : '', pTxt && pTxt !== hv ? `납입비 칸: ${pTxt}` : '', cTxt ? `카/계 칸: ${cTxt}` : ''].filter(Boolean);
-          const rec = { st, paid: st === 'paid' ? (pd || `${mm}-01`) : '', method: meth, amount: st === 'paid' ? am : null, note: noteParts.join(' · '), wk: ci.days >= 0 ? String(r[ci.days] || '').trim() : '', wd: ci.wd >= 0 ? String(r[ci.wd] || '').trim() : '' };
-          if (R[k.id]){ // 같은 아이가 두 줄: 정보가 더 많은 줄로 합치기
-            const o = R[k.id]; if (rec.st === 'paid' && o.st !== 'paid') R[k.id] = { ...rec, note: [o.note, rec.note].filter(Boolean).join(' · ') }; else o.note = [o.note, rec.note].filter(Boolean).join(' · ');
-          } else R[k.id] = rec;
-          cnt[mm]++; wkSet[k.id] = rec;
-          // 다른 달 결제 (12월까지 · 10,11 결제)
-          if (!TU_NEG.test(all) && st !== 'skip') tuNoteMonths(all, mm).forEach(x => { if (x !== mm) add(x, k.id, { paid: pd || `${mm}-01`, note: `${mLabel(mm)} 시트에 「${all}」` }); });
-          // 다른 달 차감 (독감 12월에 차감해야함)
-          if (noteDed(hv)){ const dm = hv.replace(/\s+/g, '').match(/(\d{1,2})월에?차감/); if (dm){ const y = +mm.slice(0, 4), mo = +dm[1], tgt = `${mo < +mm.slice(5) - 6 ? y + 1 : y}-${pad(mo)}`; if (tgt !== mm) add(tgt, k.id, { note: `[차감 대상] ${mLabel(mm)} 비고: ${hv}`, ded: true }); } }
-        });
-        // 형제: 한 아이 줄만 납부가 적히고 다른 형제 줄이 비어 있으면 같이 낸 걸로 (같은 색 이웃 줄 · 출결 형제)
-        const famRoot = new Map(); fams0.forEach((g, gi) => g.forEach(k => famRoot.set(k.id, 'f' + gi)));
-        order.forEach((o, x) => { if (x && o.fill && order[x - 1].fill === o.fill){ const a0 = famRoot.get(order[x - 1].id) || 'c' + order[x - 1].id; if (!famRoot.has(o.id)) famRoot.set(o.id, a0); else if (!famRoot.has(order[x - 1].id)) famRoot.set(order[x - 1].id, famRoot.get(o.id)); } });
-        order.forEach(o => { const rc = R[o.id]; if (!rc || rc.st !== 'unpaid' || !o.blank) return; const fr = famRoot.get(o.id); if (!fr) return;
-          const payer = order.find(q => q !== o && famRoot.get(q.id) === fr && R[q.id] && R[q.id].st === 'paid');
-          if (payer){ rc.st = 'paid'; rc.paid = R[payer.id].paid; rc.amount = 0; rc.note = [rc.note, `형제 같이 납부 (${(S.students.find(z => z.id === payer.id) || {}).name || ''} 줄)`].filter(Boolean).join(' · '); } });
-      }
-      // 쓰기: 달마다 한 번에
-      const months = [...new Set([...Object.keys(recs), ...Object.keys(extra)])].sort(); let wrote = 0;
-      for (const mm of months){
-        const R = recs[mm] || {}, E = extra[mm] || {}, rows = {}, ids = new Set([...Object.keys(R), ...Object.keys(E)]);
-        ids.forEach(id => { const r = R[id], e = E[id], cur = tuRow(mm, id), o = {};
-          let note = r ? r.note : ''; if (e && e.notes.length){ const body = t => t.replace(/^\[차감 대상\] \d+월 비고: /, '');
-            const ded = e.notes.filter(t => /^\[차감 대상\]/.test(t) && !(note || '').includes(body(t))), oth = e.notes.filter(t => !/^\[차감 대상\]/.test(t)).slice(-1);   // 다른 달 결제 메모는 가장 최근 것 하나만
-            const dedFirst = ded.length ? ded : (r && noteDed(r.note) && !(r.st === 'paid') ? [] : []);
-            note = [...dedFirst, note, ...oth].filter(Boolean).join(' · '); }
-          const paidBy = r && r.st === 'paid' ? r : (e && e.paid ? { paid: e.paid, amount: 0, method: '' } : null);
-          if (over){
-            o.paid = paidBy ? paidBy.paid : deleteField(); o.amount = paidBy && paidBy.amount != null ? paidBy.amount : deleteField(); o.method = paidBy && paidBy.method ? paidBy.method : (r && r.method ? r.method : deleteField());
-            o.note = note || deleteField(); o.skip = r && r.st === 'skip' ? true : deleteField();
-          } else {
-            if (paidBy && !cur.paid){ o.paid = paidBy.paid; if (paidBy.amount != null && cur.amount == null) o.amount = paidBy.amount; if (paidBy.method && !cur.method) o.method = paidBy.method; }
-            if (r && r.method && !cur.method && !o.method) o.method = r.method;
-            if (note && !String(cur.note || '').includes(note)) o.note = [note, cur.note].filter(Boolean).join(' · ');
-            if (r && r.st === 'skip' && !cur.skip) o.skip = true;
-          }
-          if (r) o.inSheet = true;
-          rows[id] = o; });
-        if (Object.keys(rows).length){ await setDoc(doc(db, 'tuition', mm), { rows, ...(recs[mm] ? { listed: true } : {}) }, { merge: true }); wrote++; }
-      }
-      // 수업일수 · 수업요일: 가장 최근 달 기준으로 비어 있으면 채워요 · 회색 이름(시범단)은 시범단 표시
-      const lastDemo = new Set([...demoIds].filter(id => !notDemo.has(id)));
-      { const b = writeBatch(db); let n = 0; Object.entries(wkSet).forEach(([id, rc]) => { const k = S.students.find(x => x.id === id); if (!k) return; const pp = {}; if (lastDemo.has(id) && !k.demo) pp.demo = true; if (rc.wk && !k.wk) pp.wk = rc.wk; if (rc.wd && !k.wd) pp.wd = rc.wd; if (Object.keys(pp).length){ b.update(doc(db, 'students', id), pp); n++; } }); if (n) await b.commit().catch(() => {}); }
-      TU.month = thisMonth(); render();
-      alert(`가져오기 끝 · ${wrote}개 달에 기록했어요\n${use.map(t => `· ${t.month}: ${cnt[t.month]}명`).join('\n')}\n· ${over ? '엑셀 내용으로 덮어썼어요' : '비어 있던 칸만 채웠어요'}${miss.size ? `\n· 출결 명단에서 못 찾은 이름 ${miss.size}명 (예전 원생일 수 있어요): ${[...miss].slice(0, 40).join(', ')}` : ''}`);
-    } catch(e){ console.error(e); toast('엑셀을 못 읽었어요: ' + (e.message || e)); }
-  };
+    try { toast('엑셀 읽는 중…'); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, cellStyles: true }), { tables, dup } = readTables(XLSX, wb, tuSheetMonths);
+      if (!tables.length) return toast('이름 · 납입일 칸이 있는 수련비 시트를 못 찾았어요');
+      tuStart(); for (let i = 0; i < 60 && !TU.loaded; i++) await new Promise(r => setTimeout(r, 200)); if (!TU.loaded) return toast('수련비를 아직 못 읽었어요. 잠시 뒤 다시 해 주세요');
+      tuImportView(tables, dup, file.name);
+    } catch(e){ console.error(e); toast('엑셀을 못 읽었어요: ' + (e.message || e)); } };
   f.click();
+}
+function tuImportView(tables, dup, fname){
+  const ms = tables.map(t => t.month), Y0 = thisMonth().slice(0, 4), st = { sel: new Set(ms.filter(m => m.slice(0, 4) === Y0 && m <= thisMonth())), over: false, picks: {}, tab: 'chg' };
+  if (!st.sel.size) ms.slice(-3).forEach(m => st.sel.add(m));
+  const nameOf = id => { const k = S.students.find(x => x.id === id); return k ? k.name : id; }, who = k => `${k.name} · ${gradeOf(k) || '학년 없음'}${k.phones[0] ? ' · 끝번호 ' + normPhone(k.phones[0]).slice(-4) : ''}${k.status === 'LEAVE' ? ' · 휴관' : k.status === 'LEFT' ? ' · 퇴관' : ''}`;
+  const plan = () => planImport({ XLSX, tables, useMonths: st.sel, over: st.over, picks: st.picks, H: { students: S.students, fams: familyGroups(S.students), rowOf: tuRow, gradeOf, ageKey, ageOf, normPayDate, METHOD_MAP, noteDed } });
+  const val = (k, v) => v == null || v === '' ? '빈칸' : k === 'amount' ? won(v) + '원' : v === true ? '면제' : String(v), KN = { paid: '납입일', amount: '납입액', method: '결제', note: '비고', skip: '면제' };
+  const draw = () => { let P; try { P = plan(); } catch(e){ console.error(e); modal(`<h2>엑셀을 넣지 않았어요</h2><p>${esc(e.message)}</p><p class="muted">저장된 수련비는 그대로예요.</p><div class="row"><div class="grow"></div><button class="btn" id="x">닫기</button></div>`).querySelector('#x').onclick = closeModal; return; }
+    const years = [...new Set(ms.map(m => m.slice(0, 4)))].reverse(), chg = P.diff.filter(d => d.ch.length), clash = P.diff.filter(d => d.clash), T = Object.values(P.tot).reduce((a, t) => { for (const k in t) a[k] = (a[k] || 0) + t[k]; return a; }, {});
+    const newPay = chg.filter(d => d.o.paid && !d.cur.paid).length, unPay = chg.filter(d => 'paid' in d.o && !d.o.paid && d.cur.paid).length, amtCh = chg.filter(d => d.ch.includes('amount') && d.cur.amount != null).length;
+    const TB = { chg: ['바뀌는 칸', chg.length], ask: ['누구 줄인지 골라야 함', P.ask.length], left: ['지난달 날짜가 남은 줄', P.left.length], clash: ['적힌 금액이 서로 다름', clash.length], miss: ['명단에 없는 이름', P.miss.size] }; if (!TB[st.tab][1]) st.tab = Object.keys(TB).find(k => TB[k][1]) || 'chg';
+    const body = { chg: () => `<table style="width:100%"><tr><th>달</th><th>이름</th><th>지금</th><th>엑셀대로 하면</th></tr>${chg.slice(0, 400).map(d => `<tr><td>${d.mm.slice(2, 4)}.${+d.mm.slice(5)}</td><td><b>${esc(nameOf(d.id))}</b></td><td class="muted">${d.ch.map(k => `${KN[k]}: ${esc(val(k, d.cur[k]))}`).join('<br>')}</td><td>${d.ch.map(k => `${KN[k]}: <b>${esc(val(k, d.o[k]))}</b>`).join('<br>')}</td></tr>`).join('')}</table>${chg.length > 400 ? `<p class="muted">앞에서 400칸만 보여요. 나머지도 같이 저장돼요.</p>` : ''}`,
+      ask: () => `<p class="muted" style="margin:0 0 8px">같은 이름이 있어서 이름만으로는 알 수 없어요. 고르지 않은 줄은 넣지 않아요.</p>${P.ask.map(a => `<div class="card" style="margin-bottom:8px;padding:10px"><div><b>${esc(a.name)}</b> ${a.of > 1 ? `엑셀 ${a.of}줄 중 ${a.nth}번째 줄` : ''} <span class="muted">${a.seen.slice(0, 4).map(x => `${x.mm.slice(2, 4)}.${+x.mm.slice(5)}월 ${x.line}행 ${x.date || ''} ${x.amt ? won(x.amt) + '원' : ''} ${esc(x.wk)} ${esc(x.wd)} ${esc(x.text)}`).join(' / ')}${a.seen.length > 4 ? ` 외 ${a.seen.length - 4}달` : ''}</span></div>
+        <select data-pk="${esc(a.key)}" style="margin-top:6px;width:100%"><option value="">고르세요</option>${a.c.map(id => S.students.find(x => x.id === id)).filter(Boolean).map(k => `<option value="${k.id}">${esc(who(k))}</option>`).join('')}<option value="none">명단에 없는 아이예요 (넣지 않기)</option></select></div>`).join('')}`,
+      left: () => `<p class="muted" style="margin:0 0 8px">지난달 시트를 복사하면서 날짜가 안 지워진 줄로 보여요. 금액이 없고 날짜가 지난달이라 <b>냄으로 넣지 않아요</b>.</p>${P.left.map(x => `${x.mm.slice(2, 4)}.${+x.mm.slice(5)}월 ${x.line}행 <b>${esc(x.name)}</b> <span class="muted">${x.date}</span>`).join('<br>')}`,
+      clash: () => `<p class="muted" style="margin:0 0 8px">출결 PC에 이미 적힌 금액과 엑셀 금액이 달라요. 지금은 <b>출결 PC 금액을 그대로</b> 둬요.</p>${clash.map(d => `${d.mm.slice(2, 4)}.${+d.mm.slice(5)}월 <b>${esc(nameOf(d.id))}</b> 출결 PC ${won(d.clash.now)}원 / 엑셀 ${won(d.clash.xls)}원`).join('<br>')}`,
+      miss: () => `<p class="muted" style="margin:0 0 8px">출결 PC 원생 명단에 없는 이름이라 넣지 않아요. (예전 원생이거나 글자가 다를 수 있어요)</p>${[...P.miss].map(([n, a]) => `<b>${esc(n)}</b> <span class="muted">${a.length}달</span>`).join(' · ')}` };
+    const r = modal(`<h2 style="margin-bottom:4px">수련비 엑셀 가져오기</h2><p class="muted" style="margin:0 0 8px">${esc(fname)} · 아직 저장 전이에요${dup.length ? ` · 같은 달 시트가 둘이라 뺀 시트: ${esc(dup.map(d => d.sheet).join(', '))}` : ''}</p>
+      <div style="max-height:18vh;overflow:auto">${years.map(y => `<div style="margin:4px 0"><b style="display:inline-block;width:56px">${y}년</b>${ms.filter(m => m.startsWith(y)).map(m => `<button class="pill ${st.sel.has(m) ? 'on' : ''}" data-tm="${m}" style="margin:2px">${+m.slice(5)}월</button>`).join('')}</div>`).join('')}</div>
+      <div class="row" style="gap:14px;margin:8px 0"><label class="row" style="gap:6px"><input type="radio" name="tio" value="0" ${st.over ? '' : 'checked'}> 빈칸만 채우기</label><label class="row" style="gap:6px"><input type="radio" name="tio" value="1" ${st.over ? 'checked' : ''}> 엑셀대로 덮어쓰기</label></div>
+      <div class="card" style="padding:10px;margin-bottom:8px">엑셀 <b>${T.rows || 0}줄</b> = 넣을 줄 <b>${T.put || 0}</b> + 골라야 할 줄 <b>${T.ask || 0}</b> + 명단에 없는 줄 <b>${(T.miss || 0) + (T.none || 0)}</b><br>엑셀 금액 <b>${won(T.amt || 0)}원</b> = 넣을 금액 <b>${won(T.amtPut || 0)}원</b> + 못 넣은 금액 <b>${won(T.amtOut || 0)}원</b><br>새로 냄으로 바뀜 <b>${newPay}칸</b>${unPay ? ` · <b style="color:var(--bad)">냄이 지워짐 ${unPay}칸</b>` : ''}${amtCh ? ` · <b style="color:var(--bad)">금액이 바뀜 ${amtCh}칸</b>` : ''}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${Object.entries(TB).filter(([, v]) => v[1]).map(([k, v]) => `<button class="pill ${st.tab === k ? 'on' : ''}" data-tb="${k}">${v[0]} ${v[1]}</button>`).join('')}</div>
+      <div style="max-height:34vh;overflow:auto;font-size:14px;line-height:1.6">${chg.length || TB[st.tab][1] ? body[st.tab]() : '<p class="muted">바뀌는 칸이 없어요. 이미 똑같이 들어 있어요.</p>'}</div>
+      <div class="row" style="margin-top:12px"><span class="muted">${st.sel.size}개 달</span><div class="grow"></div><button class="btn ghost" id="tiC">취소</button><button class="btn" id="tiGo" ${chg.length || Object.values(P.months).some(x => Object.keys(x.rows).length) ? '' : 'disabled'}>${P.ask.length ? '고른 것만 저장' : '저장'}</button></div>`);
+    r.querySelector('.box').style.width = 'min(900px,100%)'; r.querySelector('.modal').onclick = null;
+    r.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { const m = b.dataset.tm; st.sel.has(m) ? st.sel.delete(m) : st.sel.add(m); draw(); });
+    r.querySelectorAll('[name=tio]').forEach(b => b.onchange = () => { st.over = b.value === '1'; draw(); }); r.querySelectorAll('[data-tb]').forEach(b => b.onclick = () => { st.tab = b.dataset.tb; draw(); });
+    r.querySelectorAll('[data-pk]').forEach(b => b.onchange = () => { const v = b.value; if (!v) return; const [nm0] = b.dataset.pk.split('#'); if (v !== 'none') for (const k in st.picks) if (st.picks[k] === v && k.split('#')[0] === nm0 && k.split('#')[1] === b.dataset.pk.split('#')[1]) return toast('그 아이는 다른 줄에 이미 골랐어요'); st.picks[b.dataset.pk] = v; draw(); });
+    r.querySelector('#tiC').onclick = closeModal;
+    r.querySelector('#tiGo').onclick = async e => { if (unPay && !confirm(`이미 냄으로 적힌 ${unPay}칸이 지워져요. 그래도 저장할까요?`)) return; e.target.disabled = true; e.target.textContent = '저장 중…'; try { await tuImportSave(P, fname, st); } catch(err){ console.error(err); alert('저장하다 멈췄어요: ' + (err.code || err.message) + '\n[수련비] 화면에서 확인해 주세요.'); } }; };
+  draw();
+}
+async function tuImportSave(P, fname, st){
+  const at = Date.now(), K = ['paid', 'amount', 'method', 'note', 'skip', 'inSheet'], before = {}, mm = Object.keys(P.months).filter(m => Object.keys(P.months[m].rows).length || P.months[m].listed);
+  // 화면을 연 뒤에 다른 곳에서 바뀌었을 수 있어서, 지금 값을 다시 읽고 다르면 멈춰요
+  const now = {}; for (const m of mm){ const d = await getDoc(doc(db, 'tuition', m)); now[m] = d.exists() ? d.data() : {}; }
+  for (const d of P.diff.filter(d => d.ch.length)){ const c = (now[d.mm].rows || {})[d.id] || {}; if (K.some(k => (c[k] ?? null) !== (d.cur[k] ?? null))) throw new Error(`${d.mm} 기록이 방금 다른 곳에서 바뀌었어요. 엑셀을 다시 골라 주세요`); }
+  for (const m of mm){ before[m] = { listed: !!now[m].listed, rows: {} }; for (const id in P.months[m].rows){ const c = (now[m].rows || {})[id]; before[m].rows[id] = c ? Object.fromEntries(K.filter(k => c[k] !== undefined).map(k => [k, c[k]])) : null; } }
+  await setDoc(doc(db, 'tuitionBak', String(at)), { at, file: fname, before: JSON.stringify(before) });
+  const b = writeBatch(db); for (const m of mm){ const rows = {}; for (const [id, o] of Object.entries(P.months[m].rows)) rows[id] = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v == null ? deleteField() : v])); b.set(doc(db, 'tuition', m), { rows, ...(P.months[m].listed ? { listed: true } : {}) }, { merge: true }); }
+  await b.commit();   // 한꺼번에: 다 되거나 하나도 안 되거나
+  const wk = writeBatch(db); let n = 0; const demo = new Set(P.demo); Object.entries(P.wkSet).forEach(([id, r]) => { const k = S.students.find(x => x.id === id); if (!k) return; const o = {}; if (demo.has(id) && !k.demo) o.demo = true; if (r.wk && !k.wk) o.wk = r.wk; if (r.wd && !k.wd) o.wd = r.wd; if (Object.keys(o).length){ wk.update(doc(db, 'students', id), o); n++; } }); if (n) await wk.commit().catch(() => {});
+  // 저장한 뒤 다시 읽어서 한 칸씩 맞춰 보기
+  let same = 0; const bad = []; for (const m of mm){ const d = await getDoc(doc(db, 'tuition', m)), R = (d.exists() && d.data().rows) || {}; for (const [id, o] of Object.entries(P.months[m].rows)){ const c = R[id] || {}, x = Object.keys(o).filter(k => (o[k] ?? null) !== (c[k] ?? null)); if (x.length) bad.push(`${m} ${(S.students.find(z => z.id === id) || {}).name || id}`); else same++; } }
+  TU.month = thisMonth(); render();
+  const r = modal(`<h2>${bad.length ? '저장했지만 안 맞는 칸이 있어요' : '정확히 저장됐어요'}</h2><p>다시 읽어서 맞춰 봤어요. 맞는 줄 <b>${same}</b>${bad.length ? ` · 안 맞는 줄 <b style="color:var(--bad)">${bad.length}</b><br>${esc(bad.slice(0, 20).join(', '))}` : ''}</p>${P.ask.length ? `<p>누구인지 안 고른 이름 ${P.ask.length}개는 넣지 않았어요: ${esc([...new Set(P.ask.map(a => a.name))].join(', '))}</p>` : ''}${P.left.length ? `<p>지난달 날짜가 남은 ${P.left.length}줄은 냄으로 넣지 않았어요.</p>` : ''}
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="tiU">방금 넣은 것 되돌리기</button><div class="grow"></div><button class="btn" id="tiOk">확인</button></div>`);
+  r.querySelector('#tiOk').onclick = closeModal; r.querySelector('#tiU').onclick = async e => { if (!confirm('엑셀을 넣기 전으로 되돌릴까요?')) return; e.target.disabled = true; try { await tuImportUndo(before, K, P); closeModal(); toast('엑셀 넣기 전으로 되돌렸어요'); } catch(err){ alert('되돌리지 못했어요: ' + (err.code || err.message)); } };
+}
+async function tuImportUndo(before, K){
+  const b = writeBatch(db); for (const m in before){ const rows = {}; for (const [id, o] of Object.entries(before[m].rows)) rows[id] = o ? Object.fromEntries(K.map(k => [k, o[k] === undefined ? deleteField() : o[k]])) : deleteField(); b.set(doc(db, 'tuition', m), { rows, ...(before[m].listed ? {} : { listed: deleteField() }) }, { merge: true }); } await b.commit();
+}
+/* ─── 12/31 교육비 납입증명서 (cert.js) ───
+   한 번에 한 아이만. 원생 번호(id)로만 찾고, 저장 직전에 한 번 더 맞춰 봐요. 확인한 금액 · 직인은 config/cert (관장 계정만) */
+const CERT = { cfg: null, seal: null };
+async function certCfg(){ if (CERT.cfg) return CERT.cfg; const d = await getDoc(doc(db, 'config', 'cert')); const c = CERT.cfg = d.exists() ? d.data() : {}; CERT.seal = null; if (c.seal) await new Promise(ok => { const i = new Image(); i.onload = () => { CERT.seal = i; ok(); }; i.onerror = ok; i.src = c.seal; }); return c; }
+const certWho = s => [gradeOf(s) || '학년 없음', normBelt(s.belt || '') || '', s.phones[0] ? '끝번호 ' + normPhone(s.phones[0]).slice(-4) : '번호 없음', s.status === 'LEAVE' ? '휴관' : s.status === 'LEFT' ? '퇴관' : ''].filter(Boolean).join(' · ');
+function certPick(){
+  const r = modal(`<h2>교육비 납입증명서</h2><p class="muted" style="margin-top:0">누구 증명서를 만들까요?</p><input type="text" id="cpQ" placeholder="이름 · 초성 찾기" style="width:100%;margin-bottom:8px"><div id="cpL" style="max-height:52vh;overflow:auto"></div><div class="row" style="margin-top:12px"><button class="btn ghost small" id="cpS">직인 · 도장 정보</button><div class="grow"></div><button class="btn ghost" id="cpC">닫기</button></div>`);
+  const L = S.students.filter(s => !isStaff(s)).sort((a, b) => (a.status === 'LEFT') - (b.status === 'LEFT') || byName(a, b)), nmN = {}; L.forEach(s => nmN[s.name] = (nmN[s.name] || 0) + 1);
+  const draw = () => { const q = r.querySelector('#cpQ').value.trim(); r.querySelector('#cpL').innerHTML = L.filter(s => q ? nameMatch(s.name, q) : s.status !== 'LEFT').map(s => `<button class="btn ghost" data-k="${s.id}" style="display:block;width:100%;text-align:left;margin-bottom:5px"><b>${esc(s.name)}</b> <span class="muted">${esc(certWho(s))}</span>${nmN[s.name] > 1 ? ' <span class="tag t-bad">같은 이름 있음</span>' : ''}</button>`).join('') || '<p class="muted">찾는 원생이 없어요</p>'; };
+  draw(); const q = r.querySelector('#cpQ'); q.addEventListener('input', e => { if (!e.isComposing) draw(); }); q.addEventListener('compositionend', draw); q.focus();
+  r.querySelector('#cpL').onclick = e => { const b = e.target.closest('[data-k]'); if (b) certModal(b.dataset.k); }; r.querySelector('#cpC').onclick = closeModal; r.querySelector('#cpS').onclick = certSetup;
+}
+async function certSetup(){
+  const c = await certCfg(), F = [['gym', '체육관명'], ['biz', '사업자등록번호'], ['addr', '소재지'], ['tel', '전화번호'], ['boss', '관장(대표) 이름']];
+  const r = modal(`<h2>증명서에 찍히는 도장 정보</h2>${F.map(([k, n]) => `<div class="row" style="margin:8px 0"><span style="width:130px">${n}</span>${k === 'addr' ? `<textarea id="cs_${k}" class="grow" style="min-height:52px">${esc(c[k] || '')}</textarea>` : `<input type="text" id="cs_${k}" class="grow" value="${esc(c[k] || '')}">`}</div>`).join('')}
+    <div class="row" style="margin:8px 0"><span style="width:130px">직인 그림</span><span id="csP">${c.seal ? `<img src="${c.seal}" style="height:60px">` : '아직 없어요'}</span><input type="file" id="csF" accept="image/*"></div><p class="muted">이 정보는 관장님 계정에만 저장되고 공개되는 곳에는 올라가지 않아요.</p>
+    <div class="row"><div class="grow"></div><button class="btn ghost" id="csC">취소</button><button class="btn" id="csG">저장</button></div>`); let seal;
+  r.querySelector('#csF').onchange = e => { const f = e.target.files[0]; if (!f) return; const i = new Image(); i.onload = () => { const k = Math.min(1, 400 / Math.max(i.width, i.height)), v = document.createElement('canvas'); v.width = Math.round(i.width * k); v.height = Math.round(i.height * k); const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, v.width, v.height); g.drawImage(i, 0, 0, v.width, v.height); seal = v.toDataURL('image/png'); r.querySelector('#csP').innerHTML = `<img src="${seal}" style="height:60px">`; }; i.src = URL.createObjectURL(f); };
+  r.querySelector('#csC').onclick = closeModal; r.querySelector('#csG').onclick = async () => { const o = {}; F.forEach(([k]) => o[k] = r.querySelector('#cs_' + k).value.trim()); if (seal) o.seal = seal; try { await setDoc(doc(db, 'config', 'cert'), o, { merge: true }); CERT.cfg = null; closeModal(); toast('저장했어요'); } catch(e){ toast('저장 못 했어요: ' + (e.code || e.message)); } };
+}
+/* 한 아이 한 해 계산: 기록에서 바로 뽑아요 */
+function certCalc(id, year){
+  const s = S.students.find(x => x.id === id), fam = familyGroups(S.students.filter(k => !isStaff(k))).find(g => g.some(k => k.id === id)) || [s], C = tuCalc(), months = []; for (let m = `${year - 1}-01`; m <= `${year + 1}-12`; m = monthAdd(m, 1)) if (TU.docs[m]) months.push(m);
+  const get = (m, i) => C.get(i + '|' + m), nameOf = i => (S.students.find(k => k.id === i) || {}).name || '';
+  const z = splitFamily({ fam: fam.map(k => k.id), months, row: tuRow, fee: (m, i) => (get(m, i) || {}).fee, due: (m, i) => { const x = get(m, i); return x ? Math.max(0, x.fee - x.ded - x.carryIn) : 0; }, on: (m, i) => { const k = S.students.find(q => q.id === i); return tuShown(k, m) && !tuRow(m, i).skip; }, name: nameOf });
+  const fix = ((CERT.cfg || {}).fix || {})[id] || {}, L = [...Array(12)].map((_, i) => { const m = `${year}-${pad(i + 1)}`, c = z.cells[id + '|' + m] || null, fp = cellPrint({ id, m, cell: c, row: tuRow }), f = fix[m] && fix[m].fp === fp ? fix[m] : null;
+    const paid = tuRow(m, id).paid || (c && c.src ? tuRow(c.src.split('|')[1], c.src.split('|')[0]).paid : '') || '', other = paid && paid.slice(0, 4) !== String(year) && c ? ` · 돈은 ${paid.slice(0, 4)}년에 냈어요` : '';
+    return { m, c, fp, auto: c ? c.amt : 0, guess: c ? c.guess || c.amt : 0, val: f ? f.a : c ? c.amt : 0, lv: c ? c.lv : 'none', why: (c ? c.why : tuRow(m, id).skip ? '휴관 · 면제' : '낸 기록 없음') + other, done: !!f || !c || c.lv !== 'check' }; });
+  return { s, fam, z, L };
+}
+async function certModal(id){
+  const s0 = S.students.find(x => x.id === id); if (!s0) return toast('원생을 못 찾았어요'); let cfg; try { cfg = await certCfg(); } catch(e){ return toast('도장 정보를 못 읽었어요: ' + (e.code || e.message)); }
+  if (!cfg.biz || !cfg.boss || !cfg.seal){ toast('도장 정보와 직인을 먼저 넣어 주세요'); return certSetup(); }
+  const same = S.students.filter(k => k.name === s0.name && k.id !== id), nowY = +today().slice(0, 4), st = { id, year: today().slice(5) < '06-01' ? nowY - 1 : nowY, from: 1, to: 12, app: '', day: today(), okName: !same.length, ed: {} };
+  const load = () => { const R = certCalc(id, st.year); if (R.s.id !== id || R.s.name !== s0.name) throw new Error('원생 정보가 바뀌었어요. 다시 열어 주세요'); R.L.forEach(x => { const e = st.ed[x.m]; if (e && e.fp === x.fp){ x.val = e.a; x.done = e.ok; } x.i = +x.m.slice(5); x.use = x.i >= st.from && x.i <= st.to; }); return R; };
+  // 형제 몫까지 더해서 실제 낸 돈보다 많아지지 않게
+  const overs = R => { const out = []; R.z.pays.forEach(p => { if (!p.parts.some(q => q.id === id && q.m.startsWith(String(st.year)))) return; let t = 0; p.parts.forEach(q => { const mine = q.id === id && R.L.find(x => x.m === q.m), f = (((cfg.fix || {})[q.id] || {})[q.m]); t += mine ? mine.val : f && f.fp === cellPrint({ id: q.id, m: q.m, cell: R.z.cells[q.id + '|' + q.m], row: tuRow }) ? f.a : q.amt; });
+    if (t > p.amt) out.push(`${(S.students.find(k => k.id === p.id) || {}).name} ${mLabel(p.m)} 칸의 돈은 ${won(p.amt)}원인데, 나눈 합계가 ${won(t)}원이에요`); }); return out; };
+  const data = R => { const amts = R.L.map(x => x.use ? x.val : 0); return { year: st.year, name: R.s.name, applicant: st.app, relation: st.app ? '자녀' : '', gym: cfg.gym, biz: cfg.biz, addr: cfg.addr, tel: cfg.tel, boss: cfg.boss, amts, total: amts.reduce((a, b) => a + b, 0), day: st.day }; };
+  let busy = false; const draw = () => { if (busy) return; busy = true; try { const f = document.activeElement; if (f && f.closest && f.closest('#modalRoot')) f.blur(); } finally { busy = false; } let R; try { R = load(); } catch(e){ console.error(e); closeModal(); return alert('계산이 안 맞아서 멈췄어요: ' + e.message); }
+    const D = data(R), wait = R.L.filter(x => x.use && !x.done), ov = overs(R), can = st.okName && !wait.length && !ov.length && D.total > 0, box0 = $('#modalRoot .box'), sc = box0 ? box0.scrollTop : 0, sc2 = $('#modalRoot .modal') ? $('#modalRoot .modal').scrollTop : 0;
+    const r = modal(`<div class="row" style="align-items:baseline"><h2 style="margin:0">${esc(R.s.name)}</h2><span class="muted">${esc(certWho(R.s))}</span></div>
+      <p class="muted" style="margin:2px 0 8px">${R.fam.length > 1 ? `형제: ${R.fam.filter(k => k.id !== id).map(k => esc(k.name)).join(', ')} (형제 몫은 빼고 이 아이 몫만 넣어요)` : '형제 없음'}</p>
+      ${same.length ? `<div class="card" style="background:#fff1f2;border-color:#fda4af;margin-bottom:8px;padding:10px"><b>같은 이름이 ${same.length + 1}명 있어요</b><br>지금 고른 아이: <b>${esc(certWho(R.s))}</b><br><span class="muted">다른 아이: ${same.map(k => esc(certWho(k))).join(' / ')}</span><br><label class="row" style="gap:6px;margin-top:6px"><input type="checkbox" id="ctN" ${st.okName ? 'checked' : ''}> 이 아이가 맞아요</label></div>` : ''}
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><select id="ctY">${[...new Set([nowY, nowY - 1, nowY - 2, st.year])].sort().reverse().map(y => `<option ${y === st.year ? 'selected' : ''}>${y}</option>`).join('')}</select>년 <select id="ctF">${[...Array(12)].map((_, i) => `<option ${i + 1 === st.from ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>월부터 <select id="ctT">${[...Array(12)].map((_, i) => `<option ${i + 1 === st.to ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>월까지
+        <span class="muted">날짜</span><input type="date" id="ctD" value="${st.day}"> <span class="muted">신청인</span><select id="ctA"><option value="">빈칸</option>${[R.s.mom, R.s.dad].filter(Boolean).map(n => `<option ${n === st.app ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+      <div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start"><div>
+        <table style="width:100%"><tr><th>달</th><th>금액</th><th>어떻게 나온 금액인지</th></tr>${R.L.map(x => `<tr style="${!x.use ? 'opacity:.35' : !x.done ? 'background:#fff7ed' : ''}"><td style="white-space:nowrap"><b>${x.i}월</b></td><td><input type="number" step="1000" min="0" data-a="${x.m}" value="${x.val || ''}" placeholder="-" ${x.use ? '' : 'disabled'} style="width:96px;text-align:right"></td><td style="font-size:12.5px;line-height:1.45">${x.lv === 'split' ? '<span class="tag t-ok">나눔</span> ' : ''}${esc(x.why)}${x.use && x.lv === 'check' ? `<div style="margin-top:4px">${x.done ? '<b style="color:var(--ok)">확인함</b>' : `${x.guess && !x.val ? `<button class="btn small ghost" data-g="${x.m}">${won(x.guess)}원으로</button> ` : ''}<button class="btn small" data-ok="${x.m}">${x.val ? won(x.val) + '원 맞아요' : '이 달은 0원이에요'}</button>`}</div>` : ''}</td></tr>`).join('')}
+        <tr><td><b>합계</b></td><td style="text-align:right"><b>${won(D.total)}원</b></td><td></td></tr></table></div>
+        <div><canvas id="ctV" style="width:100%;border:1px solid var(--line);background:#fff"></canvas></div></div>
+      ${ov.length ? `<div class="card" style="background:#fff1f2;border-color:#fda4af;margin-top:8px;padding:10px"><b>낸 돈보다 많이 적혔어요</b><br>${ov.map(esc).join('<br>')}</div>` : ''}
+      <p class="muted" style="margin:8px 0 0">2026년에 낸 수련비부터는 초등 2학년까지(또는 12월 31일에 9세 미만)도 교육비 공제가 돼요. 2025년 분은 초등학교 들어가기 전 달까지예요.</p>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" id="ctL">다른 아이</button><div class="grow"></div><span class="muted">${!st.okName ? '같은 이름을 먼저 확인해 주세요' : wait.length ? `${wait.map(x => x.i + '월').join(', ')} 금액을 확인해 주세요` : !D.total ? '낸 기록이 없어요' : ''}</span><button class="btn ghost" id="ctC">닫기</button><button class="btn" id="ctG" ${can ? '' : 'disabled'}>PDF 저장</button></div>`);
+    r.querySelector('.box').style.width = 'min(1040px,100%)'; r.querySelector('.modal').onclick = null; r.querySelector('.modal').scrollTop = sc2; r.querySelector('.box').scrollTop = sc; const cv = r.querySelector('#ctV'); drawCert(cv, D, CERT.seal); cv.dataset.id = id;
+    const q = x => r.querySelector(x), edit = (m, a, ok) => { const x = R.L.find(y => y.m === m); st.ed[m] = { a: Math.max(0, Math.round(+a || 0)), ok, fp: x.fp }; draw(); };
+    if (q('#ctN')) q('#ctN').onchange = e => { st.okName = e.target.checked; draw(); };
+    q('#ctY').onchange = e => { st.year = +e.target.value; draw(); }; q('#ctF').onchange = e => { st.from = +e.target.value; if (st.to < st.from) st.to = st.from; draw(); }; q('#ctT').onchange = e => { st.to = +e.target.value; if (st.from > st.to) st.from = st.to; draw(); };
+    q('#ctD').onchange = e => { if (e.target.value) st.day = e.target.value; draw(); }; q('#ctA').onchange = e => { st.app = e.target.value; draw(); };
+    r.querySelectorAll('[data-a]').forEach(b => b.onchange = () => edit(b.dataset.a, b.value, true)); r.querySelectorAll('[data-g]').forEach(b => b.onclick = () => edit(b.dataset.g, R.L.find(x => x.m === b.dataset.g).guess, false)); r.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => edit(b.dataset.ok, R.L.find(x => x.m === b.dataset.ok).val, true));
+    q('#ctC').onclick = closeModal; q('#ctL').onclick = certPick;
+    q('#ctG').onclick = async e => { const btn = e.target; btn.disabled = true; btn.textContent = '저장 중…';
+      try { // 누르는 순간 기록에서 처음부터 다시 계산해서 화면과 같은지 봐요
+        const R2 = load(), D2 = data(R2); if (JSON.stringify(D2) !== JSON.stringify(D) || cv.dataset.id !== id || R2.L.some(x => x.use && !x.done) || overs(R2).length || D2.amts.reduce((a, b) => a + b, 0) !== D2.total) throw new Error('방금 기록이 바뀌었어요. 화면을 다시 확인해 주세요');
+        const c2 = document.createElement('canvas'); drawCert(c2, D2, CERT.seal); const pdf = await certPdf(c2, `${D2.year}년 교육비 납입증명서 ${D2.name}`), fix = {}; R2.L.forEach(x => { if (x.use && (x.lv === 'check' || x.val !== x.auto)) fix[x.m] = { a: x.val, fp: x.fp }; });
+        const log = { [String(Date.now())]: { id, name: D2.name, year: D2.year, total: D2.total, amts: D2.amts.join(','), day: D2.day } }; await setDoc(doc(db, 'config', 'cert'), { ...(Object.keys(fix).length ? { fix: { [id]: fix } } : {}), log }, { merge: true }); cfg.fix = cfg.fix || {}; cfg.fix[id] = { ...(cfg.fix[id] || {}), ...fix };
+        const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = `교육비납입증명서_${D2.name.replace(/[^가-힣A-Za-z0-9]/g, '')}_${D2.year}년_${D2.day.replace(/-/g, '')}.pdf`; document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 5000);
+        toast(`${D2.name} ${D2.year}년 증명서를 저장했어요 (합계 ${won(D2.total)}원)`); draw();
+      } catch(err){ console.error(err); alert('저장하지 않았어요: ' + (err.message || err)); draw(); } }; };
+  draw();
 }
 // 예전 '정도2관 수련비'(cash) 앱 자료: 같은 주소(yujongho0714.github.io)라 이 브라우저에 저장된 걸 바로 읽어요.
 async function tuImportOld(){
@@ -4651,7 +4656,7 @@ function rLife(p){
   const allN = active().length, weekRate = i => allN ? Math.round(active().filter(s => (done[s.id] || [])[i]).length / allN * 100) : 0;
   p.innerHTML = `
     <div class="row" style="margin-bottom:12px"><button class="btn ghost small" id="lfPrev">◀</button><h2 style="margin:0">${m.slice(0, 4)}년 ${+m.slice(5)}월 라이프 스킬</h2><button class="btn ghost small" id="lfNext">▶</button>
-      <div class="grow"></div><button class="btn ghost" id="lfPr1">🖨 미션지 (이름 빈칸)</button><button class="btn ghost" id="lfPrN">🖨 원생별 미션지 (${active().length}장)</button><button class="btn" id="lfSms">✉️ ${nowW ? nowW + '주차' : ''} 미션 문자</button><button class="btn ghost" id="lfX">📥 엑셀</button></div>
+      <div class="grow"></div><button class="btn ghost" id="lfPr1">미션지 만들기 · 인쇄</button><button class="btn ghost" id="lfPrN">이름 넣은 미션지 (${active().length}장)</button><button class="btn" id="lfSms">✉️ ${nowW ? nowW + '주차' : ''} 미션 문자</button><button class="btn ghost" id="lfX">📥 엑셀</button></div>
     <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:start">
       <div class="card" id="lfMis">
         <div class="row"><b>이달의 주제</b><input type="text" id="lfTheme" value="${esc(D.theme || '')}" placeholder="예: 감사하는 마음" class="grow"></div>
@@ -4682,10 +4687,15 @@ function rLife(p){
   $('#lfG').onchange = e => { LF.g = e.target.value; render(); };
   const qi = $('#lfQ'); const qf = () => { LF.q = qi.value; render(); setTimeout(() => { const n = $('#lfQ'); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); };
   qi.addEventListener('input', e => { if (!e.isComposing) qf(); }); qi.addEventListener('compositionend', qf);
-  $('#lfPr1').onclick = () => lfPrint(m, { ...D, missions: readMis() }, [null]);
-  $('#lfPrN').onclick = () => lfPrint(m, { ...D, missions: readMis() }, active().sort(byName));
+  $('#lfPr1').onclick = () => lfPoster(m, { ...D, missions: readMis() }, []);
+  $('#lfPrN').onclick = () => lfPoster(m, { ...D, missions: readMis() }, active().sort(byName));
   $('#lfX').onclick = () => exportXlsx([['이름', '학년', ...mis.map((_, i) => `${i + 1}주차`), '완료', '점수'], ...active().sort(byName).map(s => [s.name, gradeOf(s), ...mis.map((_, i) => (done[s.id] || [])[i] ? 'O' : ''), cnt(s), cnt(s) * pts])], `life_skill_${m}.xlsx`, `${+m.slice(5)}월 라이프스킬`);
   $('#lfSms').onclick = () => lfSms(m, readMis(), D.theme || '', nowW || 1);
+}
+/* 12/31 원래 쓰던 그림 미션지(수련계획표 프로그램)로 이어요. 미션 글과 이름은 이 브라우저 안에서만 넘겨요 */
+function lfPoster(m, D, kids){
+  try { localStorage.setItem('plan_from_life', JSON.stringify({ m, theme: D.theme || '', missions: D.missions, names: kids.map(s => s.name), t: Date.now() })); } catch {}
+  window.open('https://yujongho0714.github.io/plan/#mission', '_blank');
 }
 function lfPrint(m, D, kids){
   const W = Math.max(4, (D.missions || []).length), mis = Array.from({ length: W }, (_, i) => (D.missions || [])[i] || { title: '', desc: '' });
