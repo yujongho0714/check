@@ -42,8 +42,9 @@ function who(r, sameN, H, picks){
   const c = H.students.filter(s => nm(s.name) === r.bare); if (!c.length) return { miss: true };
   const pk = picks[`${r.mm}#${r.line}`];   // 고른 것은 그 달 그 줄에만
   if (pk === 'none') return { none: true }; if (pk && c.some(s => s.id === pk)) return { id: pk };
-  if (c.length === 1 && sameN.length === 1){ const s = c[0], tagAge = r.tag && r.mm.slice(0, 4) === H.now.slice(0, 4) ? H.ageOf(r.tag) : 0;
-    const bad = s.joinedMonth && s.joinedMonth > r.mm ? `입관은 ${s.joinedMonth}이에요` : s.status === 'LEFT' && s.leftMonth && s.leftMonth < r.mm ? `${s.leftMonth}에 퇴관했어요` : tagAge && H.ageKey(s) && H.ageKey(s) !== tagAge ? `학년이 달라요 (엑셀 ${r.tag})` : '';
+  if (c.length === 1 && sameN.length === 1){ const s = c[0], had = Object.keys(H.rowOf(r.mm, s.id) || {}).length > 0, tagAge = r.tag && r.mm.slice(0, 4) === H.now.slice(0, 4) ? H.ageOf(r.tag) : 0;
+    // 입관 달은 프로그램을 쓰기 시작한 달로 적힌 아이가 많아요. 그 달 수련비 기록이 이미 있으면 다니던 아이로 봐요
+    const bad = !had && s.joinedMonth && s.joinedMonth > r.mm ? `입관은 ${s.joinedMonth}이에요` : !had && s.status === 'LEFT' && s.leftMonth && s.leftMonth < r.mm ? `${s.leftMonth}에 퇴관했어요` : tagAge && H.ageKey(s) && H.ageKey(s) !== tagAge ? `학년이 달라요 (엑셀 ${r.tag})` : '';
     return bad ? { ask: [s.id], bad } : { id: s.id }; }
   let v = c; if (r.tag){ const g = c.filter(s => H.gradeOf(s) === r.tag || s.grade === r.tag || (H.ageOf(r.tag) && H.ageKey(s) === H.ageOf(r.tag))); if (g.length === 1 && sameN.filter(x => x.tag === r.tag).length === 1) return { id: g[0].id }; if (g.length) v = g; }
   if (sameN.length === 1){ const live = v.filter(s => !(s.status === 'LEFT' && (!s.leftMonth || s.leftMonth < r.mm)) && !(s.joinedMonth && s.joinedMonth > r.mm)); if (live.length === 1) return { id: live[0].id }; }
