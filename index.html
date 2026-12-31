@@ -2381,12 +2381,14 @@ function tuCalc(){
   TU.ab.forEach(a => { const k = absKind(a); if (k === 'other' || !a.studentId || !a.day || isOff(a.day)) return;   // 12/15 휴원·방학·주말은 차감 안 함
    const key = a.studentId + '|' + a.day.slice(0, 7); let o = absBy.get(key); if (!o) absBy.set(key, o = { sick: [], trip: [] }); o[k].push(a.day); });
   // 형제가 한 줄에 합쳐서 낸 경우(예: 김동현 335,000원): 나머지 형제도 그 달 납부로 봐요
-  const fams = familyGroups(S.students.filter(s => s.status !== 'LEFT')), sibSet = new Set(fams.flatMap(g => g.map(k => k.id)));
+  // 12/31 퇴관해도 다닌 달까지는 형제로 봐요 (형제가 합쳐 낸 달이 미납으로 바뀌지 않게)
+  const inGym = (s, m) => s.status !== 'LEFT' || (s.leftMonth || '') >= m;
+  const fams = familyGroups(S.students.filter(s => s.status !== 'LEFT' || s.leftMonth)), sibSet = new Set(familyGroups(S.students.filter(s => inGym(s, thisMonth()))).flatMap(g => g.map(k => k.id)));
   const cover = new Map(), keptOf = (s, m) => { const r = tuRow(m, s.id), k = m < thisMonth() && TU.docs[m] && TU.docs[m].snap; return (r.fee == null || r.fee === '') && k && k[s.id] != null ? +k[s.id] : null; },
     feeOf = (s, m) => { const r = tuRow(m, s.id), k = keptOf(s, m); return (r.fee != null && r.fee !== '') ? +r.fee : k != null ? k : (s.fee || feeRule(s, sibSet.has(s.id))); };
   fams.forEach(g => months.forEach(m => {
     const payer = g.find(s => tuRow(m, s.id).paid);   // 12/15 형제 중 한 명이라도 납부면 형제 모두 납부
-    if (payer) g.forEach(s => { if (s !== payer && !tuRow(m, s.id).paid) cover.set(s.id + '|' + m, payer.name); });
+    if (payer) g.forEach(s => { if (s !== payer && inGym(s, m) && !tuRow(m, s.id).paid) cover.set(s.id + '|' + m, payer.name); });
   }));
   const out = new Map();
   S.students.forEach(s => {
@@ -2573,7 +2575,7 @@ function rFee(p){
       <button class="btn ghost small" id="tuCfg">⚙️ 설정</button>
     </div>
     <div class="grid4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px">
-      <div class="card"><div class="muted">원생</div><div class="stat">${all.length}<small style="font-size:14px">명</small></div></div>
+      <div class="card" id="tuTot"><div class="muted">총 수련생</div><div class="stat">${active().length}<small style="font-size:14px">명</small></div><div class="muted">휴관 ${S.students.filter(s => s.status === 'LEAVE' && !isStaff(s)).length}명 · 퇴관 ${S.students.filter(s => s.status === 'LEFT' && !isStaff(s)).length}명 (따로 셈)<br>${+m.slice(5)}월 수련비 명단 ${all.length}명</div></div>
       <div class="card"><div class="muted">납부</div><div class="stat" style="color:var(--ok)">${paidN}<small style="font-size:14px">명</small></div><div class="muted">${won(got)}원</div></div>
       <div class="card" style="cursor:pointer" id="tuGoUnpaid"><div class="muted">미납</div><div class="stat" style="color:var(--bad)">${unpaidN}<small style="font-size:14px">명</small></div><div class="muted">${won(left)}원 남음 · 미납자 관리 ›</div></div>
       <div class="card"><div class="muted">결석 차감 (1일 ${won(cfg.perDay)}원)</div><div class="stat" style="color:var(--warn)">${all.filter(x => x.ded || x.carryIn).length}<small style="font-size:14px">명</small></div><div class="muted">병결 ${cfg.sickMax}일 · 여행 ${cfg.tripMax}일까지${all.filter(x => x.nded).length ? ` · 비고 차감 대상 ${all.filter(x => x.nded).length}명` : ''}</div></div>
@@ -3754,9 +3756,9 @@ function rStats(p){
   p.innerHTML = `
     <div class="row" style="margin-bottom:12px"><h2 style="margin:0">수련생 현황</h2><span class="muted">${today()} 기준</span><div class="grow"></div><button class="btn ghost" id="stPar">📤 부모님 성함 엑셀에서 가져오기</button><button class="btn ghost" id="stx">📥 현황 엑셀</button></div>
     <div class="stcards">
-      <div class="card click" id="stAct" title="재원생 전체 보기"><div class="muted">재원생 · 눌러서 보기</div><div class="stat">${act.length}<small>명</small></div></div>
+      <div class="card click" id="stAct" title="재원생 전체 보기"><div class="muted">총 수련생 (재원생) · 눌러서 보기</div><div class="stat">${act.length}<small>명</small></div></div>
       <div class="card click" id="stLeave" title="휴관 중인 원생 보기"><div class="muted">휴관 · 눌러서 보기</div><div class="stat" style="color:var(--warn)">${leave.length}<small>명</small></div></div>
-      <div class="card click" id="stLeft" title="퇴관 기록 보기"><div class="muted">${yr}년 새로 온 원생 · 그만둔 원생</div><div class="stat"><span style="color:var(--ok)">+${joinedThisYear}</span> <span style="color:var(--bad);font-size:22px">-${leftThisYear}</span></div></div>
+      <div class="card click" id="stLeft" title="퇴관 기록 보기"><div class="muted">퇴관 · 눌러서 보기</div><div class="stat" style="color:var(--bad)">${gone.length}<small>명</small></div><div class="muted">${yr}년 새로 온 원생 ${joinedThisYear}명 · 그만둔 원생 ${leftThisYear}명</div></div>
       <div class="card click" id="stFam" title="형제 가정 보기"><div class="muted">형제 가정 · 눌러서 보기</div><div class="stat" style="color:var(--blue)">${fams.length}<small>가정 · ${fams.reduce((a, g) => a + g.length, 0)}명</small></div></div>
     </div>
     <div class="card" style="margin:12px 0"><div class="row" style="margin-bottom:8px"><b>${onB ? '띠별' : '학년별'} 인원</b><span class="muted">막대를 누르면 그 ${onB ? '띠' : '학년'}만 보여요</span>${onB && SV.b ? `<button class="btn small ghost" id="stb0">전체 띠 보기</button>` : ''}${!onB && SV.g ? `<button class="btn small ghost" id="stg0">전체 학년 보기</button>` : ''}</div>
@@ -3783,7 +3785,7 @@ function rStats(p){
     const ph = s => s.phones.map((x, i) => `${plab(s, i)} ${prettyPhone(normPhone(x))}`).join(' / ');
     if (!window.XLSX) return toast('엑셀 도구를 못 불러왔어요');
     const wb = XLSX.utils.book_new(), add = (n, rows, w) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, n); };
-    add('요약', [['기준일', today()], ['재원생', act.length], ['휴관', leave.length], [`${yr}년 입관`, joinedThisYear], [`${yr}년 퇴관`, leftThisYear], ['형제 가정', fams.length], [], ['학년', '인원'], ...grades.map(g => [g, byG.get(g).length])], [14, 10]);
+    add('요약', [['기준일', today()], ['총 수련생 (재원생)', act.length], ['휴관', leave.length], ['퇴관', gone.length], [`${yr}년 입관`, joinedThisYear], [`${yr}년 퇴관`, leftThisYear], ['형제 가정', fams.length], [], ['학년', '인원'], ...grades.map(g => [g, byG.get(g).length])], [14, 10]);
     add('학년별 명단', [['학년', '이름', '나이', '띠', '보호자 연락처'], ...grades.flatMap(g => byG.get(g).sort(byName).map(s => [g, s.name, ageKey(s) || '', normBelt(s.belt), ph(s)]))], [10, 9, 6, 10, 40]);
     add('띠별 명단', [['띠', '이름', '나이', '급수', '줄넘기', '학년', '보호자 연락처'], ...belts.flatMap(b => byB.get(b).map(s => [b, s.name, ageKey(s) || '', beltGup(s), s.jumpGrade || '', gradeOf(s), ph(s)]))], [10, 9, 6, 8, 10, 10, 40]);
     add('형제', [['가정', '이름', '학년', '보호자 연락처'], ...fams.flatMap((g, i) => g.map(s => [i + 1, s.name, gradeOf(s), ph(s)]))], [6, 9, 10, 40]);
