@@ -84,7 +84,7 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       else if (REST.test(text)) st = 'skip';
       else if (word) st = 'paid';
       const nx = !pd && r.hv.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일[^\d]*([\d,]{5,})/); if (nx && st === 'unpaid' && !old){ st = 'paid'; pd = H.normPayDate(`${nx[1]}/${nx[2]}`, mm); am = +nx[3].replace(/\D/g, ''); }
-      let hold = false; if (st === 'unpaid' && !old && r.red){ st = 'skip'; hold = true; }
+      let hold = false; if (st === 'unpaid' && !old && r.red && /형제|남매|자매/.test(text)) odd.push({ mm, line: r.line, name: r.name, why: `휴관 색(분홍)인데 「${text}」라고 적혀 있어서 휴관으로 안 넣었어요` }); else if (st === 'unpaid' && !old && r.red){ st = 'skip'; hold = true; }
       if (t === use[use.length - 1]) (r.fill === 'A5A5A5' ? demo : notDemo).add(id);
       order.push({ id, fill: r.fill && !/^(FFFFFF|A5A5A5)$/.test(r.fill) && !r.fillRed ? r.fill : '', blank: r.blank, neg: NEG.test(text), line: r.line, name: r.name });
       const note = [hold ? '휴관 (엑셀에 빨간색 칠)' : '', r.hv, r.dTxt && r.dTxt !== r.hv ? `납입일 칸: ${r.dTxt}` : '', r.pTxt && r.pTxt !== r.hv ? `납입비 칸: ${r.pTxt}` : '', r.cTxt ? `카/계 칸: ${r.cTxt}` : '', st === 'paid' && !pd && r.amt ? '납입일 칸 빈칸' : ''].filter(Boolean).join(' · ');

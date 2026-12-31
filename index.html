@@ -290,7 +290,7 @@ if(/[?&]todo=1\b/.test(location.search)) window.__jdBackGuard=true;   // 올인�
 
 <script type="module" onerror="window.__jdNetFail&&window.__jdNetFail('err')">
 import { splitFamily, cellPrint, drawCert, certPdf } from './cert.js?v=4';
-import { readTables, planImport } from './tuimport.js?v=5';
+import { readTables, planImport } from './tuimport.js?v=6';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, collectionGroup, Timestamp, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -460,7 +460,7 @@ function toStudent(d){
   return { id: d.id, name: x.name || '', grade: x.grade || x.className || '', age: x.age || 0, ageYear: x.ageYear || 0,
     phones: x.phones || [], phoneLabels: x.phoneLabels || [], memo: x.memo || '', siblingKey: x.siblingKey || '', sibAlone: !!x.sibAlone, demo: !!x.demo,
     status: x.status || 'ACTIVE', statusReason: x.statusReason || '', joinedMonth: x.joinedMonth || '', leftMonth: x.leftMonth || '',
-    order: x.order || 0, attendNo: x.attendNo || '', school: x.school || '', fee: x.fee || 0, belt: x.belt || '', beltManual: !!x.beltManual,
+    order: x.order || 0, attendNo: x.attendNo || '', school: x.school || '', fee: x.fee || 0, belt: x.belt || '', beltManual: !!x.beltManual, breaks: Array.isArray(x.breaks) ? x.breaks : [],
     beltAt: x.beltAt || 0, jumpGrade: x.jumpGrade || '', staff: x.staff === true, inDay: x.inDay || '', outDay: x.outDay || '',
     mom: x.mom || '', dad: x.dad || '', leaveMonth: x.leaveMonth || '', wk: x.wk || '', wd: x.wd || '', joinedAt: x.joinedAt || 0 };
 }
@@ -1237,6 +1237,7 @@ function editStudent(s){
       <label>줄넘기 급</label><select id="fJump"><option value="">없음</option>${JUMP.map(g => `<option ${s.jumpGrade === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
       <label>학교</label><input type="text" id="fSchool" value="${esc(s.school)}">
       <label>상태</label><div class="row"><select id="fStatus">${[['ACTIVE','재원'],['LEAVE','휴관'],['LEFT','퇴관']].map(([k, l]) => `<option value="${k}" ${s.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="text" id="fReason" value="${esc(s.statusReason)}" placeholder="사유 (휴관·퇴관)" class="grow"></div>
+      <label id="fMonL">마지막으로 다닌 달</label><div class="row" id="fMonRow"><select id="fMon">${[...new Set([s.leaveMonth, s.leftMonth, ...Array.from({ length: 18 }, (_, i) => monthAdd(thisMonth(), 2 - i))].filter(Boolean))].sort().reverse().map(m => `<option value="${m}" ${m === thisMonth() ? 'selected' : ''}>${m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join('')}</select><span class="muted" id="fMonN"></span></div>
       <label>시범단</label><label style="color:var(--ink);font-weight:500"><input type="checkbox" id="fDemo" ${s.demo ? 'checked' : ''}> 시범단</label>
       <label>메모</label><input type="text" id="fMemo" value="${esc(s.memo)}">
     </div>
@@ -1248,7 +1249,7 @@ function editStudent(s){
   r.querySelector('#fBelt').oninput = () => { r.querySelector('#fLock').checked = true; };
   r.querySelector('#fAddPhone').onclick = () => r.querySelector('#fPhones').insertAdjacentHTML('beforeend', phoneRow('보호자', ''));
   r.querySelector('#fPhones').onclick = e => { const b = e.target.closest('[data-delp]'); if (b) b.parentElement.remove(); };
-  { const st = r.querySelector('#fStatus'), rs = r.querySelector('#fReason'); const upd = () => { const L = st.value === 'LEFT'; rs.placeholder = L ? '퇴관 사유 (꼭 적어 주세요)' : '사유 (휴관·퇴관일 때)'; rs.style.outline = L && !rs.value.trim() ? '2px solid var(--bad)' : ''; }; st.onchange = upd; rs.oninput = upd; upd(); }
+  { const st = r.querySelector('#fStatus'), rs = r.querySelector('#fReason'); const upd = () => { const L = st.value === 'LEFT'; rs.placeholder = L ? '퇴관 사유 (꼭 적어 주세요)' : '사유 (휴관·퇴관일 때)'; rs.style.outline = L && !rs.value.trim() ? '2px solid var(--bad)' : ''; const v = st.value, back = v === 'ACTIVE' && s.id && s.status !== 'ACTIVE'; r.querySelector('#fMonRow').style.display = r.querySelector('#fMonL').style.display = v === 'ACTIVE' && !back ? 'none' : ''; r.querySelector('#fMonL').textContent = back ? '다시 다니는 달' : '마지막으로 다닌 달'; if (upd.v !== v){ upd.v = v; r.querySelector('#fMon').value = (v === s.status && (v === 'LEAVE' ? s.leaveMonth : v === 'LEFT' ? s.leftMonth : '')) || thisMonth(); } r.querySelector('#fMonN').textContent = back ? '쉰 달은 미납으로 안 잡혀요 · 출결번호와 출석기록은 그대로예요' : '이 달까지 수련비 명단에 있어요 · 출결번호와 출석기록은 그대로 남아요'; }; st.onchange = upd; rs.oninput = upd; upd(); }
   r.querySelector('#fCancel').onclick = closeModal;
   if (!isNew) r.querySelector('#fSms').onclick = () => openChatWith(s);
   if (!isNew) r.querySelector('#fGold').onclick = () => sendGold([s]);
@@ -1276,14 +1277,15 @@ function editStudent(s){
     const phones = [], labels = [];
     r.querySelectorAll('.prow').forEach(row => { const n = normPhone(row.querySelector('.pn').value); if (n.length >= 9 && !phones.includes(n)){ phones.push(n); labels.push(row.querySelector('.pl').value.trim() || '보호자'); } });
     const no = r.querySelector('#fNo').value.trim();
-    const clash = no && active().find(x => x.attendNo === no && x.id !== s.id);
-    if (clash && !confirm(`출결번호 ${no}는 ${clash.name}도 쓰고 있어요. 그래도 저장할까요?`)) return;
+    const fam0 = x => x.siblingKey && x.siblingKey === s.siblingKey || x.phones.some(p => phones.includes(normPhone(p)));
+    const clash = no && (active().find(x => x.attendNo === no && x.id !== s.id) || S.students.find(x => x.status !== 'ACTIVE' && x.attendNo === no && x.id !== s.id && no !== s.attendNo && !fam0(x)));
+    if (clash && !confirm(`출결번호 ${no}는 ${clash.name}도 쓰고 있어요${clash.status === 'LEAVE' ? ' (휴관 중)' : clash.status === 'LEFT' ? ' (퇴관했지만 다시 올 수 있어 번호를 남겨 둠)' : ''}. 그래도 저장할까요?`)) return;
     const status = r.querySelector('#fStatus').value;
     if (status === 'LEFT' && !r.querySelector('#fReason').value.trim()){ toast('퇴관 사유를 적어 주세요 (수련생 현황에 남아요)'); r.querySelector('#fReason').focus(); r.querySelector('#fReason').style.outline = '2px solid var(--bad)'; return; }
     const data = { name, grade, age: ageV, ageYear: ageYearV, phones, phoneLabels: labels, memo: r.querySelector('#fMemo').value, siblingKey: s.siblingKey || '', demo: r.querySelector('#fDemo').checked,
       status, statusReason: status === 'ACTIVE' ? '' : r.querySelector('#fReason').value.trim(),
-      joinedMonth: s.joinedMonth || thisMonth(), leftMonth: status === 'LEFT' ? (s.status === 'LEFT' && s.leftMonth ? s.leftMonth : thisMonth()) : '',
-      leaveMonth: status === 'LEAVE' ? (s.status === 'LEAVE' && s.leaveMonth ? s.leaveMonth : thisMonth()) : '',   // 휴관한 달까지만 수련비 명단에 · 다음 달부터 빠짐
+      joinedMonth: isNew ? thisMonth() : s.joinedMonth || '', leftMonth: status === 'LEFT' ? r.querySelector('#fMon').value : '',
+      leaveMonth: status === 'LEAVE' ? r.querySelector('#fMon').value : '', ...backBreaks(s, status, r.querySelector('#fMon').value),   // 휴관한 달까지만 수련비 명단에 · 다음 달부터 빠짐
       mom: r.querySelector('#fMom').value.trim(), dad: r.querySelector('#fDad').value.trim(),
       order: s.order || 0, attendNo: no, school: r.querySelector('#fSchool').value.trim(), fee: s.fee || 0,
       belt: normBelt(r.querySelector('#fBelt').value), beltManual: r.querySelector('#fLock').checked, jumpGrade: r.querySelector('#fJump').value,
@@ -2350,11 +2352,19 @@ function dayRanges(days){
 }
 function tuMonths(){ const ms = new Set(Object.keys(TU.docs)); ms.add(thisMonth()); ms.add(TU.month); return [...ms].filter(m => /^\d{4}-\d{2}$/.test(m)).sort(); }
 function tuRow(m, id){ const d = TU.docs[m]; return (d && d.rows && d.rows[id]) || {}; }
+/* 12/31 쉬었다가 다시 다니는 아이: 쉰 달(breaks)은 수련비 명단 · 미납에서 빼요. 낸 달은 그대로 보여요 */
+const inBreak = (s, m) => (s.breaks || []).some(b => b && b.from <= m && m <= b.to);
+function backBreaks(s, status, mon){
+  if (status !== 'ACTIVE' || !s.id || s.status === 'ACTIVE') return {};
+  const L = s.status === 'LEAVE' ? s.leaveMonth : s.leftMonth, from = L ? monthAdd(L, 1) : '2000-01', to = monthAdd(mon, -1);
+  return from <= to ? { breaks: [...(s.breaks || []), { from, to, why: `${s.status === 'LEAVE' ? '휴관' : '퇴관'}${s.statusReason ? ' · ' + s.statusReason : ''}` }] } : {};
+}
 function tuShown(s, m){
   const r = tuRow(m, s.id);
   if (r.removed) return false;   // 12/4 이 달 명단에서 뺀 아이
   if (r.added) return true;      // 12/4 이 달 명단에 직접 넣은 아이
   if (r.paid) return true;
+  if (inBreak(s, m)) return false;
   // 12/4 휴관 · 퇴관 처리하면 다음 달부터는 (엑셀에서 가져온 달이어도) 명단에서 빠져요
   if (s.status === 'LEAVE' && s.leaveMonth && m > s.leaveMonth) return false;
   if (s.status === 'LEFT' && (!s.leftMonth || m > s.leftMonth)) return false;
@@ -2511,7 +2521,7 @@ const keepScroll = (p, fn) => { const sc = p.querySelector('.scroll'); const t =
 /* 12/15 원생 명단에는 있는데 수련비 명단에 없는 아이 — 몇 월부터 빠졌는지 · 왜 빠졌는지 */
 function tuMissing(m){
   const months = tuMonths().filter(x => x <= m);
-  return S.students.filter(s => s.status === 'ACTIVE' && !isStaff(s) && !tuShown(s, m)).map(s => {
+  return S.students.filter(s => s.status === 'ACTIVE' && !isStaff(s) && !inBreak(s, m) && !tuShown(s, m)).map(s => {
     let from = m; for (let i = months.indexOf(m) - 1; i >= 0; i--){ const pm = months[i]; if (s.joinedMonth && pm < s.joinedMonth) break; if (tuShown(s, pm)) break; from = pm; }
     const r = tuRow(from, s.id), D = TU.docs[from];
     const why = r.removed ? `${+from.slice(5)}월에 [빼기]로 뺌` : (D && D.listed) ? `${+from.slice(5)}월 수련비 엑셀 명단에 없었음` : s.joinedMonth && s.joinedMonth > m ? `입관 달이 ${s.joinedMonth}` : '';
@@ -4743,7 +4753,7 @@ function lfSms(m, mis, theme, w){
    PC 화면을 열면 하루 한 번 저절로 서버의 backup/<날짜> 에 담아요 (14일치 보관). 도장 계정만 볼 수 있어요.
    되살리기는 없어진 것 · 바뀐 것을 먼저 세어 보여 주고, 고른 것만 해요. 되살리기 직전 모습도 따로 담아 둬요. */
 const BKC = [['students', '원생'], ['tuition', '수련비'], ['absences', '결석 기록'], ['events', '등원 · 하원'], ['staffWork', '지도진 출결'], ['groups', '문자 그룹'], ['routes', '차량 노선'], ['growth', '성장 기록'], ['notes', '관찰일지'], ['life', '라이프 스킬'], ['edu', '인성교육'], ['notices', '오늘 안내'], ['busreq', '차량 신청'], ['spreq', '특강 신청'], ['config', '설정']];
-const BKF = ['name','grade','age','ageYear','phones','phoneLabels','memo','siblingKey','sibAlone','demo','status','statusReason','joinedMonth','leftMonth','leaveMonth','attendNo','school','fee','belt','beltManual','beltAt','jumpGrade','jumpAt','mom','dad','wk','wd','joinedAt'];
+const BKF = ['name','grade','age','ageYear','phones','phoneLabels','memo','siblingKey','sibAlone','demo','status','statusReason','breaks','joinedMonth','leftMonth','leaveMonth','attendNo','school','fee','belt','beltManual','beltAt','jumpGrade','jumpAt','mom','dad','wk','wd','joinedAt'];
 const bkEnc = v => v instanceof Timestamp ? { __ts: [v.seconds, v.nanoseconds] } : Array.isArray(v) ? v.map(bkEnc) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, bkEnc(v[k])])) : v;
 const bkDec = v => Array.isArray(v) ? v.map(bkDec) : v && typeof v === 'object' ? (v.__ts ? new Timestamp(v.__ts[0], v.__ts[1]) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bkDec(x)]))) : v;
 async function bkTake(evDays){
