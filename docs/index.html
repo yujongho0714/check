@@ -290,7 +290,7 @@ if(/[?&]todo=1\b/.test(location.search)) window.__jdBackGuard=true;   // 올인�
 
 <script type="module" onerror="window.__jdNetFail&&window.__jdNetFail('err')">
 import { splitFamily, cellPrint, drawCert, certPdf } from './cert.js?v=4';
-import { readTables, planImport } from './tuimport.js?v=6';
+import { readTables, planImport } from './tuimport.js?v=7';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, collection, collectionGroup, Timestamp, doc, onSnapshot, query, where, orderBy, limit, setDoc, updateDoc, addDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';

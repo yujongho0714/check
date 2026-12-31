@@ -58,7 +58,9 @@ function who0(r, sameN, H, picks){
 /* 계획 세우기. 돌려주는 값: months[달].rows[id] = 적을 내용 · ask · miss · left(지난달 날짜 남은 줄) · tot */
 export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
   const all = {}, use = tables.filter(t => useMonths.has(t.month)); tables.forEach(t => { if (useMonths.has(t.month) || use.some(u => prev(u.month) === t.month)) all[t.month] = readRows(XLSX, t, H); });
-  const recs = {}, extra = {}, ask = new Map(), miss = new Map(), left = [], twice = [], odd = [], tot = {}, wkSet = {}, demo = new Set(), notDemo = new Set();
+  // 분홍색인데 돈을 낸 달이 있는 아이는 분홍이 형제 표시라 휴관으로 보지 않아요
+  const pinkPaid = new Set(); tables.forEach(t => (all[t.month] || readRows(XLSX, t, H)).forEach(r => { if (r.red && (r.amt || r.date)) pinkPaid.add(r.bare); }));
+  const recs = {}, extra = {}, ask = new Map(), miss = new Map(), left = [], twice = [], odd = [], pink = [], tot = {}, wkSet = {}, demo = new Set(), notDemo = new Set();
   const addX = (mm, id, o) => { const e = ((extra[mm] = extra[mm] || {})[id] = extra[mm][id] || { notes: [] }); if (o.note) e.notes.push(o.note); if (o.paid && !e.paid) e.paid = o.paid; };
   const famRoot0 = new Map(); H.fams.forEach((g, i) => g.forEach(k => famRoot0.set(k.id, 'f' + i)));
   for (const t of use){
@@ -84,19 +86,21 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       else if (REST.test(text)) st = 'skip';
       else if (word) st = 'paid';
       const nx = !pd && r.hv.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일[^\d]*([\d,]{5,})/); if (nx && st === 'unpaid' && !old){ st = 'paid'; pd = H.normPayDate(`${nx[1]}/${nx[2]}`, mm); am = +nx[3].replace(/\D/g, ''); }
-      let hold = false; if (st === 'unpaid' && !old && r.red && /형제|남매|자매/.test(text)) odd.push({ mm, line: r.line, name: r.name, why: `휴관 색(분홍)인데 「${text}」라고 적혀 있어서 휴관으로 안 넣었어요` }); else if (st === 'unpaid' && !old && r.red){ st = 'skip'; hold = true; }
+      let hold = false; if (st === 'unpaid' && !old && r.red && (/형제|남매|자매/.test(text) || pinkPaid.has(r.bare))) pink.push({ mm, id, line: r.line, name: r.name }); else if (st === 'unpaid' && !old && r.red){ st = 'skip'; hold = true; }
       if (t === use[use.length - 1]) (r.fill === 'A5A5A5' ? demo : notDemo).add(id);
       order.push({ id, fill: r.fill && !/^(FFFFFF|A5A5A5)$/.test(r.fill) && !r.fillRed ? r.fill : '', blank: r.blank, neg: NEG.test(text), line: r.line, name: r.name });
       const note = [hold ? '휴관 (엑셀에 빨간색 칠)' : '', r.hv, r.dTxt && r.dTxt !== r.hv ? `납입일 칸: ${r.dTxt}` : '', r.pTxt && r.pTxt !== r.hv ? `납입비 칸: ${r.pTxt}` : '', r.cTxt ? `카/계 칸: ${r.cTxt}` : '', st === 'paid' && !pd && r.amt ? '납입일 칸 빈칸' : ''].filter(Boolean).join(' · ');
-      R[id] = { st, paid: st === 'paid' ? (pd || `${mm}-01`) : '', method: r.meth, amount: st === 'paid' ? am : null, note, name: r.name, line: r.line }; T.put++; T.amtPut += r.amt || 0; if (st === 'paid' && r.amt && am !== r.amt) throw new Error('금액이 바뀌었어요: ' + r.name); wkSet[id] = r;
+      R[id] = { st, paid: st === 'paid' ? (pd || `${mm}-01`) : '', method: r.meth, amount: st === 'paid' ? am : null, note, name: r.name, line: r.line, hold }; T.put++; T.amtPut += r.amt || 0; if (st === 'paid' && r.amt && am !== r.amt) throw new Error('금액이 바뀌었어요: ' + r.name); wkSet[id] = r;
       if (!NEG.test(text) && st === 'paid' && !DED.test(text) && !vague(text)) noteMonths(text, mm).forEach(x => { if (x !== mm) addX(x, id, { paid: pd || `${mm}-01`, note: `${+mm.slice(5)}월 시트에 「${text}」` }); });
       if (H.noteDed(r.hv)){ const dm = r.hv.replace(/\s+/g, '').match(/(\d{1,2})월에?차감/); if (dm && +dm[1] >= 1 && +dm[1] <= 12){ const mo = +dm[1], tgt = `${mo < +mm.slice(5) - 6 ? +mm.slice(0, 4) + 1 : +mm.slice(0, 4)}-${p2(mo)}`; if (tgt !== mm) addX(tgt, id, { note: `[차감 대상] ${+mm.slice(5)}월 비고: ${r.hv}` }); } }
     }
     // 형제는 원생 명단의 형제만. 같은 색 이웃 줄은 형제로 정하지 않고 알려만 줘요
     const fr = famRoot0; order.forEach((o, x) => { const q = order[x - 1]; if (!q || !o.fill || q.fill !== o.fill || o.line - q.line !== 1 || (fr.has(o.id) && fr.get(o.id) === fr.get(q.id))) return; const a = R[o.id], b = R[q.id]; if ((o.blank && !o.neg && a.st === 'unpaid' && b.st === 'paid') || (q.blank && !q.neg && b.st === 'unpaid' && a.st === 'paid')) odd.push({ mm, line: o.line, name: `${q.name} · ${o.name}`, why: '같은 색이라 형제 같은데 원생 명단에는 형제가 아니에요. 빈칸인 아이는 냄으로 안 넣었어요' }); });
-    order.forEach(o => { const rc = R[o.id]; if (rc.st !== 'unpaid' || !o.blank || o.neg) return; const f = fr.get(o.id); if (!f) return;
-      const payer = order.find(q => q !== o && fr.get(q.id) === f && R[q.id].st === 'paid' && R[q.id].amount !== 0); if (payer){ rc.st = 'paid'; rc.paid = R[payer.id].paid; rc.amount = 0; rc.sib = payer.id; rc.note = [rc.note, `형제 같이 납부 (${R[payer.id].name} 줄)`].filter(Boolean).join(' · '); } });
+    order.forEach(o => { const rc = R[o.id]; if (!(rc.st === 'unpaid' || rc.hold) || !o.blank || o.neg) return; const f = fr.get(o.id); if (!f) return;
+      const payer = order.find(q => q !== o && fr.get(q.id) === f && R[q.id].st === 'paid' && R[q.id].amount !== 0); if (payer && rc.hold && !(R[payer.id].amount >= 250000)) return;   // 휴관 색이면 형제가 둘 치를 냈을 때만 같이 낸 걸로
+      if (payer){ if (rc.hold) rc.note = rc.note.replace(/휴관 \(엑셀에 빨간색 칠\)( · )?/, ''); rc.st = 'paid'; rc.paid = R[payer.id].paid; rc.amount = 0; rc.sib = payer.id; rc.note = [rc.note, `형제 같이 납부 (${R[payer.id].name} 줄)`].filter(Boolean).join(' · '); } });
   }
+  pink.forEach(p => { if (recs[p.mm][p.id].st === 'unpaid') odd.push({ mm: p.mm, line: p.line, name: p.name, why: '분홍색(휴관 색)인데 형제 표시로도 쓰여서 휴관인지 미납인지 알 수 없어요. 미납으로 남겨 뒀어요' }); });
   // 지금 저장된 것과 견주기
   const months = {}, diff = [];
   [...new Set([...Object.keys(recs), ...Object.keys(extra)])].sort().forEach(mm => { const R = recs[mm] || {}, E = extra[mm] || {}, rows = {};
