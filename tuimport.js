@@ -1,7 +1,7 @@
 /* © 2026 유종호 (용인대 정도 태권도 2관). All rights reserved.
    12/31 수련비 엑셀 가져오기 — 읽고 따지는 부분만. 저장은 하지 않아요.
    한 줄 = 한 아이. 같은 이름이 둘이면 절대 합치지 않고 「누구 줄인지」 물어봐요. */
-import { noteMonths, vague, NEG } from './cert.js?v=3';
+import { noteMonths, vague, NEG } from './cert.js?v=4';
 
 const PAYW = /완료|결제|납부|납입|입금|완납|선납|이체/, REST = /퇴관|퇴원|휴관|휴원|이사|1관으로|무료|면제/, DED = /독감|감기|병결|여행|결석|차감|골절|수술|입원|부상/;
 const p2 = n => String(n).padStart(2, '0'), nm = t => String(t || '').replace(/\s+/g, ''), prev = m => { let [y, q] = m.split('-').map(Number); if (--q < 1){ q = 12; y--; } return `${y}-${p2(q)}`; };
@@ -76,7 +76,7 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       if (r.date && !r.amt && !word && r.date < `${mm}-01`){ const b = before && before.filter(x => x.bare === r.bare && x.date === r.date); if (!before || b.length) old = true; }
       // 「미납」인데 날짜나 금액도 있는 줄: 어느 쪽이 맞는지 몰라서 넣지 않아요
       if (NEG.test(text) && (r.date || r.amt)){ odd.push({ mm, line: r.line, name: r.name, why: `「${text}」인데 ${[r.date, r.amt ? r.amt.toLocaleString('ko-KR') + '원' : ''].filter(Boolean).join(' ')}도 적혀 있어요` }); T.odd++; T.amtOut += r.amt || 0; continue; }
-      if (r.amt && REST.test(text)){ odd.push({ mm, line: r.line, name: r.name, why: `「${text}」인데 ${r.amt.toLocaleString('ko-KR')}원도 적혀 있어요` }); T.odd++; T.amtOut += r.amt; continue; }
+      if (r.amt && (REST.test(text) || /환불|취소/.test(text))){ odd.push({ mm, line: r.line, name: r.name, why: `「${text}」인데 ${r.amt.toLocaleString('ko-KR')}원도 적혀 있어요` }); T.odd++; T.amtOut += r.amt; continue; }
       if (old){ left.push({ mm, id, name: r.name, date: r.date, line: r.line }); pd = ''; if (REST.test(text)) st = 'skip'; }
       else if (r.date || r.amt) st = 'paid';
       else if (NEG.test(text)) st = 'unpaid';
