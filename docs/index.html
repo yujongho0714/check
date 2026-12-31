@@ -462,7 +462,7 @@ function toStudent(d){
     status: x.status || 'ACTIVE', statusReason: x.statusReason || '', joinedMonth: x.joinedMonth || '', leftMonth: x.leftMonth || '',
     order: x.order || 0, attendNo: x.attendNo || '', school: x.school || '', fee: x.fee || 0, belt: x.belt || '', beltManual: !!x.beltManual, breaks: Array.isArray(x.breaks) ? x.breaks : [],
     beltAt: x.beltAt || 0, jumpGrade: x.jumpGrade || '', staff: x.staff === true, inDay: x.inDay || '', outDay: x.outDay || '',
-    mom: x.mom || '', dad: x.dad || '', leaveMonth: x.leaveMonth || '', wk: x.wk || '', wd: x.wd || '', joinedAt: x.joinedAt || 0 };
+    mom: x.mom || '', dad: x.dad || '', leaveMonth: x.leaveMonth || '', wk: x.wk || '', wd: x.wd || '', joinedAt: x.joinedAt || 0, firstMonth: x.firstMonth || '' };
 }
 // 관장 · 사범 · 코치는 학년 칸에 그렇게 적으면 수련생으로 안 세요 (명단 · 수련비 · 현황 · 다른 앱 모두)
 const isStaff = s => !!s && (s.staff === true || /^(관장|부관장|사범|코치)$/.test(String(s.grade || '').trim()));
@@ -2509,6 +2509,7 @@ function tuAbsSub(){
 }
 // 표에 입력 중이면 다시 그리지 않고, 입력이 끝나면 그리기
 function tuRefresh(){
+  if (S.tab === 'stats' && TU.loaded && !TU.stat){ TU.stat = 1; if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#panel input, .modal'))) render(); return; }
   if (S.tab !== 'fee' && S.tab !== 'unpaid') return;
   const a = document.activeElement; if (a && a.closest && a.closest('#tuBody, .modal')) { TU.dirty = true; return; }
   render();
@@ -3707,10 +3708,19 @@ function parentImport(){
     const b = writeBatch(db); ups.forEach(([s, p]) => b.update(doc(db, 'students', s.id), p)); await b.commit(); toast(`${ups.length}명 부모님 성함을 넣었어요`); };
   inp.click();
 }
+/* 12/31 처음 다닌 달: 입관 달이 2026-10인 아이는 이 앱에 처음 옮긴 달이라 못 믿어요 → 수련비 기록에서 가장 빠른 달.
+   이름이 같아 기록이 갈린 아이는 원생의 firstMonth(확인한 달)를 먼저 봐요. 모르면 빈칸 (새로 온 원생으로 안 셈) */
+const MOVED = '2026-10';
+function firstMonthOf(s){
+  if (s.firstMonth) return s.firstMonth;
+  const f = tuMonths().find(m => { const r = tuRow(m, s.id); return r.inSheet || r.paid; }) || '', j = s.joinedMonth === MOVED ? '' : s.joinedMonth;
+  return f && j ? (f < j ? f : j) : f || j;
+}
 function rStats(p){
+  tuStart();   // 수련비 기록이 다 오면 tuRefresh 가 한 번 더 그려요
   const act = active(), leave = S.students.filter(s => s.status === 'LEAVE'), fams = familyGroups(act);
   const yr = String(thisYear()), leftThisYear = S.students.filter(s => s.status === 'LEFT' && (s.leftMonth || '').startsWith(yr)).length;
-  const joinedThisYear = act.filter(s => (s.joinedMonth || '').startsWith(yr)).length;
+  const joinedThisYear = TU.loaded ? act.filter(s => firstMonthOf(s).startsWith(yr)).length : '…';
   const byG = new Map(); act.forEach(s => { const g = gradeOf(s) || '학년 미입력'; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(s); });
   const grades = [...byG.keys()].sort((a, b) => gradeRank(a) - gradeRank(b));
   const max = Math.max(1, ...grades.map(g => byG.get(g).length));
