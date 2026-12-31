@@ -6,7 +6,10 @@
 const add = (m, n) => { let [y, q] = m.split('-').map(Number); q += n; while (q > 12){ q -= 12; y++; } while (q < 1){ q += 12; y--; } return `${y}-${String(q).padStart(2, '0')}`; };
 const num = v => v == null || v === '' || isNaN(v) ? null : Math.round(+v);
 const OTHER = /도복|심사비|단증|승품|승단|국기원|특강|차량비|차비|보호대|티셔츠|띠값만|시합|대회|줄넘기 ?(구매|값)|교재/;
-export const NEG = /미납(?!\s*(?:결제|완료|정리))|미결제|미완료|안\s*냄|안\s*냈|못\s*냄/;
+export const NEG = /미납(?!\s*(?:결제|완료|정리))|미결제|미완료|안\s*냄|안\s*냈|못\s*냄|(?:납부|결제|납입|입금)\s*(?:을|를)?\s*안|(?<!차감\s*)안\s*함/;
+export const REST = /퇴관|퇴원|휴관|휴원|무료|면제/;
+/* 엑셀에 「완료」만 있어서 1일로 적어 둔 날짜인가 (진짜 1일에 낸 것과 구분) */
+const fake = (r, m) => r.paid === `${m}-01` && /완료|결제|납부|납입|입금|완납|선납|이체|빈칸/.test(r.note || '');
 /* 「9/10 입금」은 9월 10일인지 9 · 10월분인지 알 수 없어요. 이런 글로는 달을 정하지 않아요 */
 export const vague = t => /(?:^|[^\d월])\d{1,2}\s*\/\s*\d{1,2}(?![\d월])/.test(String(t || '').replace(/\d{2,4}\/\d{1,2}\/\d{1,2}/g, ''));
 const MULTI = /달\s*치|개월|까지|\d\s*[,·./~-]\s*\d+\s*월|\d{1,2}\s*월\s*[,·./~-]?\s*\d{1,2}\s*월/;
@@ -76,10 +79,11 @@ export function splitFamily({ fam, months, row, fee, due, on, name }){
     if (OTHER.test(p.note)){ lv = 'check'; why += ` · 비고 「${p.note}」 (수련비가 아닌 돈이 섞였을 수 있어요)`; }
     const stop = x => { lv = 'check'; why += ' · ' + x; };
     if (p.off) stop('휴관 · 면제나 명단에서 뺀 달인데 금액이 있어요');
+    if (REST.test(p.note)) stop(`비고에 「${p.note}」라고 적혀 있어요`);
     if (NEG.test(p.note)) stop(`비고에 「${p.note}」라고 적혀 있어요`);
     if (vague(p.note) && C.length > 1) stop(`비고 「${p.note}」가 날짜인지 몇 월분인지 알 수 없어요`);
     const gone = p.ms.filter(m => !C.some(c => c.id === p.id && c.m === m)); if (gone.length && C.length > 1) stop(`비고에 적힌 ${gone.map(ml).join(', ')}이 빠졌어요`);
-    for (const c of p.link){ const r = row(c.m, c.id) || {}; if (OTHER.test(r.note || '') && !/시트에 「/.test(r.note)) stop(`${who(c)} 비고 「${r.note}」`); if (NEG.test(r.note || '')) stop(`${who(c)} 비고에 「${r.note}」`); if (real(r.paid) && real(p.date) && r.paid !== p.date && r.paid !== `${c.m}-01` && p.date !== `${p.m}-01`) stop(`${who(c)} 납입일이 ${r.paid}로 달라요`); }
+    for (const c of p.link){ const r = row(c.m, c.id) || {}; if (r.skip || REST.test(r.note || '')) stop(`${who(c)}은 휴관 · 면제로 적혀 있어요`); if (OTHER.test(r.note || '') && !/시트에 「/.test(r.note)) stop(`${who(c)} 비고 「${r.note}」`); if (NEG.test(r.note || '')) stop(`${who(c)} 비고에 「${r.note}」`); if (real(r.paid) && real(p.date) && r.paid !== p.date && !fake(r, c.m) && !fake(row(p.m, p.id) || {}, p.m)) stop(`${who(c)} 납입일이 ${r.paid}로 달라요`); }
     if (!p.date){ lv = 'check'; why += ' · 납입일이 비어 있어요'; }
     if (sum(v) + left !== p.amt) throw new Error(`나눈 합계가 낸 돈과 달라요 (${K(p.id, p.m)})`);
     p.left = left; C.forEach((c, i) => { p.parts.push({ ...c, amt: v[i] });

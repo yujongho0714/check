@@ -1,9 +1,9 @@
 /* © 2026 유종호 (용인대 정도 태권도 2관). All rights reserved.
    12/31 수련비 엑셀 가져오기 — 읽고 따지는 부분만. 저장은 하지 않아요.
    한 줄 = 한 아이. 같은 이름이 둘이면 절대 합치지 않고 「누구 줄인지」 물어봐요. */
-import { noteMonths, vague } from './cert.js?v=2';
+import { noteMonths, vague, NEG } from './cert.js?v=3';
 
-const PAYW = /완료|결제|납부|납입|입금|완납|선납|이체/, NEG = /미납(?!\s*(결제|완료|정리))|미결제|미완료|안\s*냄|안\s*냈|못\s*냄|안\s*함/, REST = /퇴관|퇴원|휴관|휴원|이사|1관으로|무료|면제/, DED = /독감|감기|병결|여행|결석|차감|골절|수술|입원|부상/;
+const PAYW = /완료|결제|납부|납입|입금|완납|선납|이체/, REST = /퇴관|퇴원|휴관|휴원|이사|1관으로|무료|면제/, DED = /독감|감기|병결|여행|결석|차감|골절|수술|입원|부상/;
 const p2 = n => String(n).padStart(2, '0'), nm = t => String(t || '').replace(/\s+/g, ''), prev = m => { let [y, q] = m.split('-').map(Number); if (--q < 1){ q = 12; y--; } return `${y}-${p2(q)}`; };
 
 /* 시트에서 표 찾기 → [{sheet, month, a, i, h, ni, ws}] */
@@ -39,13 +39,17 @@ export function readRows(XLSX, t, H){
 
 /* 이름 → 원생. 확실할 때만 id, 아니면 ask */
 function who(r, sameN, H, picks){
+  const w = who0(r, sameN, H, picks); if (!w.id || w.picked) return w;
+  const s = H.students.find(k => k.id === w.id), had = Object.keys(H.rowOf(r.mm, s.id) || {}).length > 0, tagAge = r.tag && r.mm.slice(0, 4) === H.now.slice(0, 4) ? H.ageOf(r.tag) : 0;
+  // 입관 달은 프로그램을 쓰기 시작한 달로 적힌 아이가 많아요. 그 달 수련비 기록이 이미 있으면 다니던 아이로 봐요
+  const bad = !had && s.joinedMonth && s.joinedMonth > r.mm ? `입관은 ${s.joinedMonth}이에요` : !had && s.status === 'LEFT' && s.leftMonth && s.leftMonth < r.mm ? `${s.leftMonth}에 퇴관했어요` : tagAge && H.ageKey(s) && H.ageKey(s) !== tagAge ? `학년이 달라요 (엑셀 ${r.tag})` : '';
+  return bad ? { ask: [s.id], bad } : w;
+}
+function who0(r, sameN, H, picks){
   const c = H.students.filter(s => nm(s.name) === r.bare); if (!c.length) return { miss: true };
   const pk = picks[`${r.mm}#${r.line}`];   // 고른 것은 그 달 그 줄에만
-  if (pk === 'none') return { none: true }; if (pk && c.some(s => s.id === pk)) return { id: pk };
-  if (c.length === 1 && sameN.length === 1){ const s = c[0], had = Object.keys(H.rowOf(r.mm, s.id) || {}).length > 0, tagAge = r.tag && r.mm.slice(0, 4) === H.now.slice(0, 4) ? H.ageOf(r.tag) : 0;
-    // 입관 달은 프로그램을 쓰기 시작한 달로 적힌 아이가 많아요. 그 달 수련비 기록이 이미 있으면 다니던 아이로 봐요
-    const bad = !had && s.joinedMonth && s.joinedMonth > r.mm ? `입관은 ${s.joinedMonth}이에요` : !had && s.status === 'LEFT' && s.leftMonth && s.leftMonth < r.mm ? `${s.leftMonth}에 퇴관했어요` : tagAge && H.ageKey(s) && H.ageKey(s) !== tagAge ? `학년이 달라요 (엑셀 ${r.tag})` : '';
-    return bad ? { ask: [s.id], bad } : { id: s.id }; }
+  if (pk === 'none') return { none: true }; if (pk && c.some(s => s.id === pk)) return { id: pk, picked: true };
+  if (c.length === 1 && sameN.length === 1) return { id: c[0].id };
   let v = c; if (r.tag){ const g = c.filter(s => H.gradeOf(s) === r.tag || s.grade === r.tag || (H.ageOf(r.tag) && H.ageKey(s) === H.ageOf(r.tag))); if (g.length === 1 && sameN.filter(x => x.tag === r.tag).length === 1) return { id: g[0].id }; if (g.length) v = g; }
   if (sameN.length === 1){ const live = v.filter(s => !(s.status === 'LEFT' && (!s.leftMonth || s.leftMonth < r.mm)) && !(s.joinedMonth && s.joinedMonth > r.mm)); if (live.length === 1) return { id: live[0].id }; }
   return { ask: v.map(s => s.id) };
@@ -72,6 +76,7 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       if (r.date && !r.amt && !word && r.date < `${mm}-01`){ const b = before && before.filter(x => x.bare === r.bare && x.date === r.date); if (!before || b.length) old = true; }
       // 「미납」인데 날짜나 금액도 있는 줄: 어느 쪽이 맞는지 몰라서 넣지 않아요
       if (NEG.test(text) && (r.date || r.amt)){ odd.push({ mm, line: r.line, name: r.name, why: `「${text}」인데 ${[r.date, r.amt ? r.amt.toLocaleString('ko-KR') + '원' : ''].filter(Boolean).join(' ')}도 적혀 있어요` }); T.odd++; T.amtOut += r.amt || 0; continue; }
+      if (r.amt && REST.test(text)){ odd.push({ mm, line: r.line, name: r.name, why: `「${text}」인데 ${r.amt.toLocaleString('ko-KR')}원도 적혀 있어요` }); T.odd++; T.amtOut += r.amt; continue; }
       if (old){ left.push({ mm, id, name: r.name, date: r.date, line: r.line }); pd = ''; if (REST.test(text)) st = 'skip'; }
       else if (r.date || r.amt) st = 'paid';
       else if (NEG.test(text)) st = 'unpaid';
@@ -101,7 +106,7 @@ export function planImport({ XLSX, tables, useMonths, over, picks = {}, H }){
       if (over && r){ o.paid = by ? by.paid : null; o.amount = by && by.amount != null ? by.amount : null; o.method = (by && by.method) || r.method || null; o.note = note || null; o.skip = r.st === 'skip' ? true : null; }
       else { if (by && !cur.paid){ o.paid = by.paid; if (by.amount != null && cur.amount == null) o.amount = by.amount; if (by.method && !cur.method) o.method = by.method; }
         // 납입일만 있고 금액이 비어 있던 칸은 날짜가 같을 때 금액을 채워요
-        if (r && r.st === 'paid' && r.amount > 0 && cur.paid && cur.amount == null && (cur.paid === r.paid || cur.paid === `${mm}-01`)) o.amount = r.amount;
+        if (r && r.st === 'paid' && r.amount > 0 && cur.paid && cur.amount == null && cur.paid === r.paid) o.amount = r.amount;
         if (r && r.method && !cur.method && !o.method) o.method = r.method;
         if (note && !String(cur.note || '').includes(note)) o.note = [note, cur.note].filter(Boolean).join(' · ');
         if (r && r.st === 'skip' && !cur.skip && !cur.paid) o.skip = true; }
